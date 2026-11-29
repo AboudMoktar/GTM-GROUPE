@@ -85,6 +85,24 @@ const CAP = process.env.CAPTURES || '';
     const cl = S.lots['PK202612-1'].stkClos;
     out.push(['clôture « ajuster = oui » : réservations libérées, consommation et écart enregistrés, stock inchangé', !Object.keys(reservesLot('PK202612-1')).length && cl.ajuste && cl.lignes[R].conso === 30 && cl.lignes[R].ecart === r2(30 - th) && physiques()[R] === 70 && mvListe().some(m => m.t === 'V' && m.q === -70)]);
     delete S.lots['PK202612-1'].stkClos;
+    // import du stock initial : aperçu, anomalies, entrées traçables, pas de double import
+    const H = ['Code article', 'Désignation', 'Catégorie', 'Propriétaire', 'Unité', 'Quantité physique', 'Emplacement', 'N° de lot', 'Commentaire'];
+    const A = analyserImport([{name:'Stock initial', rows:[['titre'], [], H,
+      ['ESS-FIL-NOIR', '', '', '', 'cône', 12, 'Rayon 1', '', ''],
+      ['ESS-FIL-NOIR', '', '', '', 'cône', 3, 'Rayon 1', '', ''],
+      ['INCONNU-1', '', '', '', 'm', 5, '', '', ''],
+      ['ESS-TISSU-A', '', '', '', 'kg', 5, '', '', ''],
+      ['ESS-TISSU-A', '', '', 'TEK-TREND', 'm', '40,5', 'Magasin', 'L-77', ''],
+      ['ESS-PIECE', '', '', '', '', -2, '', '', ''],
+      ['ESS-PIECE', '', '', '', '', '', '', '', '']]}]);
+    const st = A.lignes.map(l => l.statut).join(',');
+    out.push(['import : contrôles (doublon, inconnue, unité, propriétaire, négatif, vide) ' + st, st === 'ok,erreur,erreur,erreur,avert,erreur,vide' && A.lignes[4].q === 40.5]);
+    const p0 = physiques()['ESS-FIL-NOIR'] || 0, n = importerStockInitial(A, 'essai.xlsx', 'IMP1');
+    const mi = mvListe().filter(m => m.st === 'init');
+    out.push(['import : une entrée « Stock initial » par ligne valide, propriétaire et emplacement gardés', n === 2 && mi.length === 2 && physiques()['ESS-FIL-NOIR'] === r2(p0 + 12) && mi.some(m => m.pr === 'TEK-TREND' && m.ref === 'ESS-TISSU-A' && m.emp === 'Magasin' && m.lotN === 'L-77') && S.scfg['imp-IMP1'].lignes === 2]);
+    let dbl = false; try { importerStockInitial(A, 'essai.xlsx', 'IMP1'); } catch (e) { dbl = true; }
+    out.push(['import : pas de double import', dbl && mvListe().filter(m => m.st === 'init').length === 2]);
+    const gm = modeleImportGrid(); out.push(['modèle d\'import : une ligne par article', gm.rows.length >= Object.keys(S.mat).length + 4]);
     // Sorties de la Gestion de stock : commande choisie, conso unitaire affichée
     window.parent.STOCK_ALLER = null; ui.stk = null; stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'GADH'; render();
     out.push(['sortie par commande en tête des Sorties, avec la conso unitaire', !!document.querySelector('#view .s2-ancien details.cu-det') && /Conso unitaire/.test(document.querySelector('#view .s2-ancien').textContent)]);
@@ -99,13 +117,16 @@ const CAP = process.env.CAPTURES || '';
   await qte.fill('5'); await p.click('text=Vérifier et valider');
   r.push(['confirmation avant validation', await p.locator('.s2-modale').isVisible()]);
   await p.click('.s2-modale button:has-text("Confirmer")');
-  r.push(['sortie enregistrée une seule fois', await p.evaluate(() => mvListe().filter(m => m.t === 'S' && m.ref === 'ESS-FIL-NOIR' && m.q === 5 && m.pr === 'TEK-TREND' && !!m.h).length === 1 && stockLignes().filter(x => x.ref === 'ESS-FIL-NOIR')[0].phys === 17)]);
+  r.push(['sortie enregistrée une seule fois', await p.evaluate(() => mvListe().filter(m => m.t === 'S' && m.ref === 'ESS-FIL-NOIR' && m.q === 5 && m.pr === 'TEK-TREND' && !!m.h).length === 1 && stockLignes().filter(x => x.ref === 'ESS-FIL-NOIR')[0].phys === 29)]);   // 22 + 12 (import) − 5
   if (CAP){
     for (const [sec, nom] of [['tb', 'tableau'], ['art', 'articles'], ['etat', 'stock'], ['mv', 'mouvements']]){
       await p.evaluate(x => stockAller(x), sec); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-${nom}-pc.png`, fullPage:true});
     }
     await p.evaluate(() => { stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'CONF'; render(); const d = document.querySelector('details.cu-det'); if (d) d.open = true; }); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-sorties-commande-pc.png`, fullPage:true});
     await p.evaluate(() => { try { reserverLot('PK202612-1', 'RESCAP', false); } catch (e) {} ui.s2Lot = 'PK202612-1'; stockAller('prod'); }); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-besoins-commande-pc.png`, fullPage:true});
+    await p.evaluate(() => { stockAller('rec'); const H = ['Code article', 'Désignation', 'Catégorie', 'Propriétaire', 'Unité', 'Quantité physique', 'Emplacement', 'N° de lot'];
+      ui.s2Vue = 'import'; ui.s2Imp = {nom:'Stock_initial_essai.xlsx', jeton:'CAP', A:analyserImport([{name:'Stock initial', rows:[H, ['ESS-FIL-NOIR', '', '', '', 'cône', 12, 'Rayon 1', ''], ['ESS-TISSU-A', '', '', 'TEK-TREND', 'm', 40.5, 'Magasin', 'L-77'], ['ESS-TISSU-A', '', '', '', 'kg', 5, '', ''], ['INCONNU-1', '', '', '', 'm', 5, '', ''], ['ESS-PIECE', '', '', '', '', '', '', '']]}])}; render(); });
+    await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-import-apercu-pc.png`, fullPage:true}); await p.evaluate(() => { ui.s2Imp = null; ui.s2Vue = null; });
     await p.setViewportSize({width:390, height:844}); await p.evaluate(() => stockAller('tb')); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-tableau-mobile.png`, fullPage:true});
   }
   // dans GTM : carte d'accueil, barre latérale à 12 sections, iframe vue=stock pilotée par la barre
