@@ -672,8 +672,9 @@ function sortedUnique(a){ return Array.from(new Set(a)).sort(); }
 /* nomenclature par libellé + taille. Avec un lot : le tissu 1 « figé » pour cette commande (S.lots[lot].tissus = {libellé: tissu})
    remplace celui de la nomenclature — une commande déjà coupée garde son tissu quand le tissu du modèle change ensuite. */
 function nomIndex(lot){
-  var m = {}, fige = lot ? ((S.lots[lot] || {}).tissus || null) : null;
-  S.nomen.forEach(function(n){ var x = n; if (fige && fige[n.lib] && fige[n.lib] !== n.t1){ x = {}; for (var k in n) x[k] = n[k]; x.t1 = fige[n.lib]; } m[refP(n.lib,n.size)] = x; });
+  var m = {}, fige = lot ? ((S.lots[lot] || {}).tissus || null) : null, cf = typeof coefFige === "function" ? coefFige(lot) : null, src = S.nomen;
+  if (cf){ var vus = {}; src = cf.nomen.map(function(a){ vus[a[1]] = 1; return {model:a[0], lib:a[1], size:a[2], t1:a[3], t2:a[4], cc:a[5], ca:a[6], ca2:a[7], colle:a[8] || 0}; }).concat(S.nomen.filter(function(n){ return !vus[n.lib]; })); }
+  src.forEach(function(n){ var x = n; if (fige && fige[n.lib] && fige[n.lib] !== n.t1){ x = {}; for (var k in n) x[k] = n[k]; x.t1 = fige[n.lib]; } m[refP(n.lib,n.size)] = x; });
   return m;
 }
 /* Gilet noir (homme et femme) : tissu « Renew Cult Noir » pour la coupe (PROGES) et l'assemblage (GADH), à partir du 13/11/2026.
@@ -937,6 +938,7 @@ function loadHost(){
   try { if (retirerSousVetementsSV()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { if (majBrassiere()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { if (giletRenewCult()) setTimeout(persist, 0); } catch (e) { console.error(e); }
+  try { if (figerCoefsExistants()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { conditionnementsFils(); } catch (e) {}
   /* facture d'export toujours à jour, y compris après une modification faite sur un autre appareil (19/11/2026) */
   if (typeof synchroFacturesExports === "function") synchroFacturesExports();
@@ -2189,7 +2191,7 @@ function vCmdSaisie(v, clients, cli, libs){
         vc.appendChild(jm);
       }
       vc.appendChild(el("div", {class:"actions"}, el("button", {class:"btn", text:"Voir les fiches de consommation", onclick:function(){ ui.tab = "fiche"; ui.fiche = "c"; render(); }}),
-        confirmBtn("Annuler la validation", "sec", function(){ commit(function(){ if (S.moves.some(function(m){ var l = lineById(m.lineId); return l && l.lot === ui.lot; })) throw new Error("Des étapes sont déjà enregistrées : impossible de rouvrir."); ensureLot(ui.lot); S.lots[ui.lot].ready = ""; }, "Commande rouverte"); })));
+        confirmBtn("Annuler la validation", "sec", function(){ commit(function(){ if (S.moves.some(function(m){ var l = lineById(m.lineId); return l && l.lot === ui.lot; })) throw new Error("Des étapes sont déjà enregistrées : impossible de rouvrir."); ensureLot(ui.lot); S.lots[ui.lot].ready = ""; delete S.lots[ui.lot].coef; }, "Commande rouverte"); })));
     } else {
       vc.appendChild(el("p", {class:"mut", text:"Relisez les quantités ci-dessus (tous les clients du lot). Quand tout est correct, validez pour calculer les consommations de coupe et d'assemblage."}));
       vc.appendChild(el("button", {class:"btn", text:"✔ Valider la commande et calculer les consommations", onclick:function(){ validateLot(ui.lot); }}));
@@ -2395,7 +2397,27 @@ function artNom(ref){ return art(ref).des; }
 function artUnite(ref){ return art(ref).u; }
 function artDec(ref, q){ var u = artUnite(ref); return /^(pi[eè]ce|pc|u|unit|carton|rouleau|bo[iî]te)/i.test(u) || (q % 1 === 0) ? 0 : (Math.abs(q * 10 % 1) > 0.001 ? 2 : 1); }
 function fq(ref, q){ return fmt(q, artDec(ref, q)) + " " + artUnite(ref); }
-function bomLignes(lib, size){ return ((S.bom || {})[lib] || []).filter(function(b){ return b[1] === "*" || normSize(b[1]) === size; }).map(function(b){ return {ref:b[0], sz:b[1], q:+b[2] || 0, et:b[3], lien:b[4] || ""}; }); }
+/* coefficients figés par commande (29/11/2026) : à la validation, la nomenclature des articles de la commande est recopiée dans S.lots[lot].coef ;
+   les besoins, l'état PERCKO et la fiche douane de cette commande les utilisent, même si la nomenclature change ensuite. */
+function coefFige(lot){ var c = lot && (S.lots[lot] || {}).coef; return c && c.nomen ? c : null; }
+function coefInstantane(lot){
+  var libs = {}; S.lines.forEach(function(l){ if (l.lot === lot) libs[l.lib] = 1; });
+  var nomen = S.nomen.filter(function(n){ return libs[n.lib]; }).map(function(n){ return [n.model, n.lib, n.size, n.t1, n.t2, n.cc, n.ca, n.ca2, n.colle || 0]; }), bom = {};
+  Object.keys(libs).forEach(function(lib){ if ((S.bom || {})[lib]) bom[lib] = S.bom[lib].map(function(b){ return b.slice(); }); });
+  return {d:today(), u:typeof utilisateur === "function" ? utilisateur() : "", nomen:nomen, bom:bom};
+}
+function coefFiger(lot, motif){
+  ensureLot(lot); var anc = S.lots[lot].coef, c = coefInstantane(lot);
+  c.hist = ((anc && anc.hist) || []).concat(anc ? [{d:anc.d, u:anc.u, motif:motif || ""}] : []).slice(-20);
+  S.lots[lot].coef = c;
+}
+/* commandes validées avant le 29/11/2026 : coefficients figés une seule fois, avec la nomenclature du jour */
+function figerCoefsExistants(){
+  if (VUE === "gadh" || lectureSeule() || (S.ajouts || {}).coefs20261129) return false;
+  sortedUnique(S.lines.map(function(l){ return l.lot; })).forEach(function(lot){ if (lotReady(lot) && !coefFige(lot)) coefFiger(lot); });
+  S.ajouts = S.ajouts || {}; S.ajouts.coefs20261129 = today(); return true;
+}
+function bomLignes(lib, size, lot){ var c = coefFige(lot), src = c && c.bom[lib] ? c.bom[lib] : (S.bom || {})[lib]; return (src || []).filter(function(b){ return b[1] === "*" || normSize(b[1]) === size; }).map(function(b){ return {ref:b[0], sz:b[1], q:+b[2] || 0, et:b[3], lien:b[4] || ""}; }); }
 
 /* besoin théorique d'une commande par article et par étape : {ref: {PROGES, GADH, CONF, EMB, tot}} */
 function besoinsMatieres(lot){
@@ -2405,7 +2427,7 @@ function besoinsMatieres(lot){
   if (c.colle) add(REF_COLLE_LEG, "GADH", c.colle);
   c.rows.forEach(function(r){
     var hg = horsGadh(r), tis = 0, refT = "";
-    bomLignes(r.lib, r.size).forEach(function(b){
+    bomLignes(r.lib, r.size, lot).forEach(function(b){
       var q = r.cut * (b.lien === "ca" ? r.ca : b.lien === "cc" ? r.cc : b.q);
       if (estBra(r) && b.ref === BRA_TISSU){ tis += q; refT = b.ref; }
       add(b.ref, hg && b.et === "GADH" ? "CONF" : b.et, q);   /* assemblage chez TEK-TREND */
@@ -2430,7 +2452,7 @@ function besoinsDetail(lot){
     }
     if (r.needColle && r.cut) add(REF_COLLE_LEG, "GADH", r.lib, r.size, r.cut, r.needColle / r.cut);
     var hg = horsGadh(r), tis = 0, refT = "";
-    bomLignes(r.lib, r.size).forEach(function(b){ var cu = b.lien === "ca" ? r.ca : b.lien === "cc" ? r.cc : b.q; if (estBra(r) && b.ref === BRA_TISSU){ tis += cu; refT = b.ref; } add(b.ref, hg && b.et === "GADH" ? "CONF" : b.et, r.lib, r.size, r.cut, cu); });
+    bomLignes(r.lib, r.size, lot).forEach(function(b){ var cu = b.lien === "ca" ? r.ca : b.lien === "cc" ? r.cc : b.q; if (estBra(r) && b.ref === BRA_TISSU){ tis += cu; refT = b.ref; } add(b.ref, hg && b.et === "GADH" ? "CONF" : b.et, r.lib, r.size, r.cut, cu); });
     if (estBra(r) && refT && BRA_TISSU_PC > tis) add(refT, "AUTRE", r.lib, r.size, r.cut, BRA_TISSU_PC - tis);
   });
   return o;
@@ -2567,24 +2589,66 @@ function cfRecu(cf){ var o = {}; mvListe().forEach(function(m){ if (m.t === "E" 
 function cfReliquats(cf){ var r = cfRecu(cf), o = {}; (cf.lignes || []).forEach(function(l){ var x = r2(Math.max(0, l.q - (r[l.ref] || 0))); if (x > 0) o[l.ref] = (o[l.ref] || 0) + x; }); return o; }
 function cfListe(){ return Object.keys(S.cf).map(function(k){ return S.cf[k]; }).sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; }); }
 /* état complet : par article, par commande */
+/* réservations (29/11/2026) : opération distincte de la sortie (mouvements « V », + réserve, − libère, sans effet sur le stock physique).
+   Réservé d'une commande = réservations − sorties nettes déjà faites (jamais négatif) ; rien pour une commande clôturée (suivi ou stock). */
+function lotStockOuvert(lot){ var L = S.lots[lot] || {}; return lotReady(lot) && !L.closed && !L.stkClos; }
+function reservesLot(lot){
+  var v = {}, o = {}; if (!lotStockOuvert(lot)) return o;
+  mvListe().forEach(function(m){ if (m.t === "V" && m.lot === lot) v[m.ref] = r2((v[m.ref] || 0) + m.q); });
+  var s = sortiesLot(lot); Object.keys(v).forEach(function(ref){ var r = r2(v[ref] - Math.max(0, (s[ref] || {}).tot || 0)); if (r > 0) o[ref] = r; });
+  return o;
+}
+function reservesTotales(){ var o = {}; lotsActifs().forEach(function(lot){ var r = reservesLot(lot); Object.keys(r).forEach(function(ref){ o[ref] = r2((o[ref] || 0) + r[ref]); }); }); return o; }
+/* réserver ce qui manque encore à la commande, dans la limite du stock libre ; libérer : tout ce qui reste réservé */
+function reserverLot(lot, jeton, liberer){
+  if (!lotStockOuvert(lot)) throw new Error("Commande non validée ou clôturée.");
+  var rl = reservesLot(lot), ops = [];
+  if (liberer) Object.keys(rl).forEach(function(ref){ ops.push({ref:ref, q:-rl[ref]}); });
+  else {
+    var b = besoinsMatieres(lot), s = sortiesLot(lot), phys = physiques(), rt = reservesTotales();
+    Object.keys(b).forEach(function(ref){
+      var reste = r2(Math.max(0, b[ref].tot - Math.max(0, (s[ref] || {}).tot || 0)) - (rl[ref] || 0)), libre = r2(Math.max(0, (phys[ref] || 0) - (rt[ref] || 0))), q = r2(Math.min(reste, libre));
+      if (q > 0) ops.push({ref:ref, q:q});
+    });
+  }
+  if (!ops.length) throw new Error(liberer ? "Rien n'est réservé pour cette commande." : "Rien à réserver : besoins déjà couverts ou stock libre épuisé.");
+  var n = 0; ops.forEach(function(o, i){ var id = (jeton || nid("K")) + "-" + i; if (S.mv[id]) return; stkEcrire("mv", id, {id:id, d:today(), t:"V", ref:o.ref, q:o.q, lot:lot, motif:liberer ? "libération" : "réservation", u:utilisateur(), ts:Date.now()}); n++; });
+  if (!n) throw new Error("Déjà enregistré.");
+  return n;
+}
+/* clôture côté stock (règle A, 29/11/2026) : libère les réservations ; si « ajuster », enregistre la consommation réelle et l'écart par matière.
+   Le stock physique ne change pas (chaque sortie et chaque retour sont déjà saisis). */
+function consoReelleLot(lot){
+  var b = besoinsMatieres(lot), o = {};
+  mvListe().forEach(function(m){ if (m.lot !== lot || (m.t !== "S" && m.t !== "R")) return; var x = o[m.ref] || (o[m.ref] = {sorti:0, ret:0}); if (m.t === "S") x.sorti = r2(x.sorti + m.q); else x.ret = r2(x.ret + m.q); });
+  Object.keys(b).forEach(function(ref){ o[ref] = o[ref] || {sorti:0, ret:0}; });
+  Object.keys(o).forEach(function(ref){ var x = o[ref]; x.th = r2((b[ref] || {}).tot || 0); x.conso = r2(x.sorti - x.ret); x.ecart = r2(x.conso - x.th); });
+  return o;
+}
+function cloturerStockLot(lot, ajuster, jeton){
+  var rl = reservesLot(lot); if (Object.keys(rl).length) reserverLot(lot, jeton, true);
+  ensureLot(lot); S.lots[lot].stkClos = {d:today(), u:utilisateur(), ajuste:!!ajuster};
+  if (ajuster) S.lots[lot].stkClos.lignes = consoReelleLot(lot);
+}
 function etatStock(){
-  var phys = physiques(), res = {}, parLot = {}, att = {}, besoinTot = {}, lots = lotsActifs();
+  var phys = physiques(), res = reservesTotales(), parLot = {}, att = {}, besoinTot = {}, besoinRest = {}, lots = lotsActifs();
   lots.forEach(function(lot){
     var b = besoinsMatieres(lot), s = sortiesLot(lot), o = parLot[lot] = {};
-    Object.keys(b).forEach(function(ref){ var r = r2(Math.max(0, b[ref].tot - ((s[ref] || {}).tot || 0))); besoinTot[ref] = r2((besoinTot[ref] || 0) + b[ref].tot); if (r > 0){ o[ref] = r; res[ref] = r2((res[ref] || 0) + r); } });
+    Object.keys(b).forEach(function(ref){ var r = r2(Math.max(0, b[ref].tot - ((s[ref] || {}).tot || 0))); besoinTot[ref] = r2((besoinTot[ref] || 0) + b[ref].tot); if (r > 0){ o[ref] = r; besoinRest[ref] = r2((besoinRest[ref] || 0) + r); } });
   });
   cfListe().forEach(function(cf){ if (cf.st !== "commandee") return; var r = cfReliquats(cf); Object.keys(r).forEach(function(ref){ att[ref] = r2((att[ref] || 0) + r[ref]); }); });
-  var refs = sortedUnique(Object.keys(S.mat).concat(Object.keys(phys), Object.keys(res), Object.keys(att)));
+  var refs = sortedUnique(Object.keys(S.mat).concat(Object.keys(phys), Object.keys(res), Object.keys(att), Object.keys(besoinRest)));
   var arts = refs.map(function(ref){
     var a = art(ref), p = phys[ref] || 0, rs = res[ref] || 0, at = att[ref] || 0, sp = S.sp[ref] || {}, seuil = +sp.seuil || 0;
-    return {ref:ref, des:a.des, fam:a.fam, u:a.u, phys:p, res:rs, dispo:r2(p - rs), att:at, manque:r2(Math.max(0, rs - p)), prev:r2(p + at - rs), besoin:besoinTot[ref] || 0,
-      seuil:seuil, sousSeuil:seuil > 0 && p <= seuil, rupture:p <= 0 && (rs > 0 || seuil > 0), fourn:sp.fourn || "", delai:+sp.delai || 0};
+    var br = besoinRest[ref] || 0;
+    return {ref:ref, des:a.des, fam:a.fam, u:a.u, phys:p, res:rs, dispo:r2(p - rs), att:at, manque:r2(Math.max(0, br - p)), prev:r2(p + at - br), besoin:besoinTot[ref] || 0, besoinRest:br,
+      seuil:seuil, sousSeuil:seuil > 0 && p <= seuil, rupture:p <= 0 && (br > 0 || seuil > 0), fourn:sp.fourn || "", delai:+sp.delai || 0};
   });
-  /* commandes : servies dans l'ordre de livraison avec le stock physique */
-  var reste = {}; Object.keys(phys).forEach(function(r){ reste[r] = Math.max(0, phys[r]); });
+  /* commandes : d'abord leurs réservations, puis le stock libre servi dans l'ordre de livraison */
+  var reste = {}; Object.keys(phys).forEach(function(r){ reste[r] = Math.max(0, phys[r] - (res[r] || 0)); });
   var cmd = lots.map(function(lot){
-    var o = parLot[lot], manq = [];
-    Object.keys(o).forEach(function(ref){ var dsp = reste[ref] || 0; if (dsp + 1e-9 < o[ref]) manq.push({ref:ref, q:r2(o[ref] - dsp)}); reste[ref] = Math.max(0, dsp - o[ref]); });
+    var o = parLot[lot], manq = [], rl = reservesLot(lot);
+    Object.keys(o).forEach(function(ref){ var besoin = Math.max(0, o[ref] - (rl[ref] || 0)), dsp = reste[ref] || 0; if (dsp + 1e-9 < besoin) manq.push({ref:ref, q:r2(besoin - dsp)}); reste[ref] = Math.max(0, dsp - besoin); });
     return {lot:lot, liv:(S.lots[lot] || {}).livraison || "", besoins:o, manque:manq, ok:!manq.length, rien:!Object.keys(o).length};
   });
   return {arts:arts, cmd:cmd, phys:phys};
@@ -3044,7 +3108,7 @@ function stkTableau(v, E){
     if (c.manque.length) d.appendChild(el("div", {class:"enl-d neg", text:"Manque : " + c.manque.map(function(m){ return artNom(m.ref) + " " + fq(m.ref, m.q); }).join(" · ")}));
     c1.appendChild(d);
   });
-  c1.appendChild(el("p", {class:"mut", style:"margin:6px 0 0;font-size:12px", text:"Stock servi dans l'ordre des dates de livraison. Réservé = besoin des commandes validées non clôturées − déjà sorti (calculé automatiquement)."}));
+  c1.appendChild(el("p", {class:"mut", style:"margin:6px 0 0;font-size:12px", text:"Réservé = quantités réservées pour les commandes (bouton « Réserver » dans Gestion de stock › Stock production) − déjà sorti. Manquant : le stock libre est servi dans l'ordre des dates de livraison."}));
   v.appendChild(c1);
   /* articles */
   var c2 = el("div", {class:"card"}, el("h2", {text:"Fiche stock par famille"}), el("div", {class:"row", style:"margin:6px 0"}, el("label", {text:"Famille"}, filtreFamille())));
@@ -3188,7 +3252,7 @@ function stkAffectation(v, E){
   }
   v.appendChild(c);
 }
-var MV_TYPES = {E:"Réception", S:"Sortie", R:"Retour", P:"Perte / rebut", A:"Ajustement"};
+var MV_TYPES = {E:"Réception", S:"Sortie", R:"Retour", P:"Perte / rebut", A:"Ajustement", V:"Réservation", T:"Transfert", Q:"Quarantaine"};
 function mvLibelle(m){
   var s = (m.corr ? "Annulation · " : "") + MV_TYPES[m.t];
   if (m.t === "S" || m.t === "R") s += " " + (m.lot || "") + (m.et ? " → " + etapeNom(m.et) : "");
@@ -4112,7 +4176,7 @@ function stateBar(sv, nc){
   return w;
 }
 function validateLot(lot){
-  var ok = commit(function(){ ensureLot(lot); S.lots[lot].ready = today(); });
+  var ok = commit(function(){ ensureLot(lot); S.lots[lot].ready = today(); coefFiger(lot); });
   if (ok){ toast("Commande validée : consommations calculées"); ui.tab = "fiche"; ui.fiche = "c"; render(); }
 }
 function vFlux(v){
