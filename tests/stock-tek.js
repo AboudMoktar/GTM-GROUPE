@@ -64,6 +64,27 @@ const CAP = process.env.CAPTURES || '';
     out.push(['détail des consommations = besoins de la commande (' + Object.keys(a).length + ' matières)' + (ko.length ? ' : ' + ko.slice(0, 6).join(' | ') : ''), ko.length === 0]);
     const pc = (d['ADH-VIX1711C-175'] || {}).GADH || [];
     out.push(['conso unitaire par taille (colle Pharma XXXL 0,33)', pc.some(x => x.size === 'XXXL' && x.cu === 0.33)]);
+    // coefficients figés : une modification de la nomenclature ne change pas les besoins d'une commande validée
+    coefFiger('PK202612-1'); const avant = besoinsMatieres('PK202612-1')['PAC-PACK-PHARMA-HOMME'].tot;
+    S.bom['PHARMA_HOMME COL V NOIR'].filter(b => b[0] === 'PAC-PACK-PHARMA-HOMME')[0][2] = 2;
+    out.push(['coefficients figés à la validation', besoinsMatieres('PK202612-1')['PAC-PACK-PHARMA-HOMME'].tot === avant]);
+    coefFiger('PK202612-1', 'essai'); out.push(['mise à jour volontaire des coefficients (historique gardé)', besoinsMatieres('PK202612-1')['PAC-PACK-PHARMA-HOMME'].tot === avant * 2 && S.lots['PK202612-1'].coef.hist.length === 1]);
+    S.bom['PHARMA_HOMME COL V NOIR'].filter(b => b[0] === 'PAC-PACK-PHARMA-HOMME')[0][2] = 1; coefFiger('PK202612-1', 'retour');
+    // réservations : distinctes de la sortie, sans effet sur le stock physique
+    const R = 'PAC-PACK-PHARMA-HOMME', th = besoinsMatieres('PK202612-1')[R].tot;   // 100 + 40 → pièces à couper
+    S.mv['init1'] = {id:'init1', d:'2026-11-28', t:'E', ref:R, q:100, ts:1};
+    const ph0 = physiques()[R]; reserverLot('PK202612-1', 'RES1', false);
+    out.push(['réserver : limité au stock libre, physique inchangé', reservesLot('PK202612-1')[R] === 100 && physiques()[R] === ph0 && etatStock().arts.filter(a => a.ref === R)[0].dispo === 0]);
+    let refus = false; try { reserverLot('PK202612-1', 'RES1', false); } catch (e) { refus = true; }
+    out.push(['pas de double réservation (même jeton ou rien de libre)', refus]);
+    enregistrerSortie('S', 'PK202612-1', 'EMB', '2026-11-29', '', '', {[R]:30}, false, 'SOR1');
+    out.push(['la sortie consomme la réservation', reservesLot('PK202612-1')[R] === 70 && physiques()[R] === 70]);
+    const lg = besoinsCommande('PK202612-1').filter(l => l.ref === R)[0];
+    out.push(['besoins de la commande : théorique, sorti, réservé, disponible, manquant', lg.th === th && lg.sorti === 30 && lg.res === 70 && lg.dispo === 0 && lg.manque === r2(th - 30 - 70) && lg.cuMin === 1 && lg.pcs > 0]);
+    cloturerStockLot('PK202612-1', true, 'CLO1');
+    const cl = S.lots['PK202612-1'].stkClos;
+    out.push(['clôture « ajuster = oui » : réservations libérées, consommation et écart enregistrés, stock inchangé', !Object.keys(reservesLot('PK202612-1')).length && cl.ajuste && cl.lignes[R].conso === 30 && cl.lignes[R].ecart === r2(30 - th) && physiques()[R] === 70 && mvListe().some(m => m.t === 'V' && m.q === -70)]);
+    delete S.lots['PK202612-1'].stkClos;
     // Sorties de la Gestion de stock : commande choisie, conso unitaire affichée
     window.parent.STOCK_ALLER = null; ui.stk = null; stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'GADH'; render();
     out.push(['sortie par commande en tête des Sorties, avec la conso unitaire', !!document.querySelector('#view .s2-ancien details.cu-det') && /Conso unitaire/.test(document.querySelector('#view .s2-ancien').textContent)]);
@@ -84,6 +105,7 @@ const CAP = process.env.CAPTURES || '';
       await p.evaluate(x => stockAller(x), sec); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-${nom}-pc.png`, fullPage:true});
     }
     await p.evaluate(() => { stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'CONF'; render(); const d = document.querySelector('details.cu-det'); if (d) d.open = true; }); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-sorties-commande-pc.png`, fullPage:true});
+    await p.evaluate(() => { try { reserverLot('PK202612-1', 'RESCAP', false); } catch (e) {} ui.s2Lot = 'PK202612-1'; stockAller('prod'); }); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-besoins-commande-pc.png`, fullPage:true});
     await p.setViewportSize({width:390, height:844}); await p.evaluate(() => stockAller('tb')); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-tableau-mobile.png`, fullPage:true});
   }
   // dans GTM : carte d'accueil, barre latérale à 12 sections, iframe vue=stock pilotée par la barre

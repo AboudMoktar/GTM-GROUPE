@@ -26,7 +26,7 @@ var STK_ST = {
   S:[["production", "Production"], ["coupe", "Coupe"], ["assemblage", "Assemblage"], ["confection", "Confection"], ["maintenance", "Maintenance (machine)"], ["autre", "Autre sortie (motif)"]],
   A:[["inventaire", "Ajustement d'inventaire"], ["correction", "Correction de stock"], ["regul", "Régularisation"]]
 };
-var STK_TYPES_N = {E:"Entrée", S:"Sortie", R:"Retour de production", P:"Mise au rebut", A:"Ajustement", T:"Transfert", Q:"Quarantaine"};
+var STK_TYPES_N = {E:"Entrée", S:"Sortie", R:"Retour de production", P:"Mise au rebut", A:"Ajustement", T:"Transfert", Q:"Quarantaine", V:"Réservation"};
 
 /* ---------- paramètres du module ---------- */
 function scfg(){ return (S.scfg && S.scfg.cfg) || {}; }
@@ -60,7 +60,7 @@ function stockLignes(){
   return out;
 }
 function stkStatut(l){ return l.rupture ? ["Rupture", "bad"] : l.dispo < 0 ? ["Insuffisant", "bad"] : l.sousSeuil ? ["Sous le minimum", "warn"] : l.smax && l.phys > l.smax ? ["Au-dessus du maximum", "info"] : ["Disponible", "ok"]; }
-function nomType(m){ var s = STK_TYPES_N[m.t] || MV_TYPES[m.t] || m.t, l = (STK_ST[m.t] || []).filter(function(x){ return x[0] === m.st; })[0]; if (m.t === "Q") s = m.q < 0 ? "Sortie de quarantaine" : "Mise en quarantaine"; if (m.t === "A") s = (l ? l[1] : "Ajustement"); else if (l) s += " · " + l[1]; return (m.corr ? "Annulation · " : "") + s; }
+function nomType(m){ var s = STK_TYPES_N[m.t] || MV_TYPES[m.t] || m.t, l = (STK_ST[m.t] || []).filter(function(x){ return x[0] === m.st; })[0]; if (m.t === "Q") s = m.q < 0 ? "Sortie de quarantaine" : "Mise en quarantaine"; if (m.t === "V") s = m.q < 0 ? "Libération de réservation" : "Réservation"; if (m.t === "A") s = (l ? l[1] : "Ajustement"); else if (l) s += " · " + l[1]; return (m.corr ? "Annulation · " : "") + s; }
 function heureDe(m){ return m.h || (m.ts ? new Date(m.ts).toTimeString().slice(0, 5) : ""); }
 
 /* ---------- petits éléments d'interface ---------- */
@@ -136,7 +136,7 @@ function s2Tableau(v){
   var cm = carteS2("Mouvements récents", "horloge", lienS2("Voir tous", "mv"));
   var rec = mvs.slice().sort(function(a, b){ return (b.ts || 0) - (a.ts || 0) || (a.d < b.d ? 1 : -1); }).slice(0, 6);
   cm.appendChild(rec.length ? tableS2([["Date"], ["Type"], ["Article"], ["Propriétaire"], ["Quantité", "n"], ["Référence"]], rec.map(function(m){
-    var e = mvEffet(m), t = m.t === "T" ? "info" : e > 0 ? "ok" : e < 0 ? "bad" : "info";
+    var e = mvEffet(m), t = (m.t === "T" || m.t === "V") ? "info" : e > 0 ? "ok" : e < 0 ? "bad" : "info";
     return el("tr", null, tdS2(dmy(m.d) + " " + heureDe(m)), tdS2(badgeS2(nomType(m).split(" · ")[0], t)), tdS2(artNom(m.ref)), tdS2(propBadge(mvProp(m))), tdS2((e > 0 ? "+" : "") + qS2(m.ref, e || m.q), "n " + t), tdS2(m.lot || m.doc || ""));
   })) : videS2("Aucun mouvement enregistré pour l'instant."));
   g1.appendChild(cm);
@@ -311,7 +311,7 @@ function s2Etat(v){
   c.appendChild(el("p", {class:"mut s2-compte", text:L.length + " ligne(s) · disponible = physique − réservé − indisponible"}));
   c.appendChild(L.length ? tableS2([["Article"], ["Catégorie"], ["Propriétaire"], ["Physique", "n"], ["Réservé", "n"], ["Indisponible", "n"], ["Disponible", "n"], ["Minimum", "n"], ["Emplacement"], ["État"]], L.map(function(l){
     var s = stkStatut(l);
-    return el("tr", {class:s[1] === "bad" ? "alerte" : ""}, tdS2(el("button", {class:"s2-nom", onclick:function(){ ui.s2Voir = l.ref; stockAller2("art"); }}, el("b", {text:l.des}), el("small", {text:l.ref}))), tdS2(l.cat), tdS2(propBadge(l.pr)),
+    return el("tr", {class:s[1] === "bad" ? "s2-alerte" : ""}, tdS2(el("button", {class:"s2-nom", onclick:function(){ ui.s2Voir = l.ref; stockAller2("art"); }}, el("b", {text:l.des}), el("small", {text:l.ref}))), tdS2(l.cat), tdS2(propBadge(l.pr)),
       tdS2(qS2(l.ref, l.phys), "n"), tdS2(l.res ? qS2(l.ref, l.res) : "—", "n"), tdS2(l.ind ? qS2(l.ref, l.ind) : "—", "n"), tdS2(qS2(l.ref, l.dispo), "n b" + (l.dispo < 0 ? " neg" : "")), tdS2(l.seuil ? qS2(l.ref, l.seuil) : "—", "n"), tdS2(l.empl || "—"), tdS2(badgeS2(s[0], s[1])));
   }), "s2-etat-t") : videS2("Aucun article ne correspond."));
   c.appendChild(el("p", {class:"mut s2-note", text:"Réservé = matières encore nécessaires aux commandes en cours (nomenclatures du suivi), comptées sur le propriétaire de l'article. Indisponible = en quarantaine."}));
@@ -322,9 +322,9 @@ function stockAller2(sec){ var voir = ui.s2Voir; ui.stk = sec; ui.stEdit = null;
 /* ---------- 4. Mouvements ---------- */
 function mvTable(ms){
   return tableS2([["Date"], ["Type"], ["Article"], ["Propriétaire"], ["Quantité", "n"], ["Emplacement"], ["Commande / doc."], ["Motif"], ["Par"], [""]], ms.map(function(m){
-    var e = mvEffet(m), cls = m.t === "T" || m.t === "Q" ? "info" : e > 0 ? "ok" : "bad", ann = mvAnnule(m.id);
+    var e = mvEffet(m), cls = (m.t === "T" || m.t === "Q" || m.t === "V") ? "info" : e > 0 ? "ok" : "bad", ann = mvAnnule(m.id);
     return el("tr", {class:ann || m.corr ? "annule" : ""}, tdS2(dmy(m.d) + (heureDe(m) ? " " + heureDe(m) : "")), tdS2(badgeS2(nomType(m), cls)), tdS2(el("span", null, el("b", {text:artNom(m.ref)}), el("small", {text:m.ref}))), tdS2(propBadge(mvProp(m))),
-      tdS2((m.t === "T" || m.t === "Q" ? "" : e > 0 ? "+" : "") + qS2(m.ref, m.t === "T" || m.t === "Q" ? m.q : e), "n " + cls), tdS2(m.t === "T" ? (m.emp || "?") + " → " + (m.emp2 || "?") : (m.emp || "")),
+      tdS2(((m.t === "T" || m.t === "Q" || m.t === "V") ? "" : e > 0 ? "+" : "") + qS2(m.ref, (m.t === "T" || m.t === "Q" || m.t === "V") ? m.q : e), "n " + cls), tdS2(m.t === "T" ? (m.emp || "?") + " → " + (m.emp2 || "?") : (m.emp || "")),
       tdS2([m.lot, m.doc, m.mach ? "machine " + m.mach : ""].filter(Boolean).join(" · ")), tdS2([m.motif, m.com].filter(Boolean).join(" · ")), tdS2(m.u || ""),
       tdS2(ann || m.corr || lectureSeule() ? (ann ? badgeS2("annulé", "gris") : null) : confirmBtn("Annuler", "sec", function(){ commit(function(){ annulerMouvement(m.id, "annulation depuis Gestion de stock"); }, "Écriture corrective enregistrée"); })));
   }), "s2-mv");
@@ -445,26 +445,73 @@ function s2Sorties(v){
   v.appendChild(c);
 }
 
-/* ---------- 8. Stock production (besoins par commande) ---------- */
+/* ---------- 8. Stock production : besoins par commande, réservations, clôture ---------- */
+/* lignes du tableau des besoins d'une commande (spécification 29/11/2026) */
+function besoinsCommande(lot){
+  var b = besoinsMatieres(lot), d = besoinsDetail(lot), so = sortiesLot(lot), rl = reservesLot(lot), phys = physiques(), rt = reservesTotales(), ind = indispoParProp(), out = [];
+  Object.keys(b).forEach(function(ref){
+    var lg = [], pcs = {}; Object.keys(d[ref] || {}).forEach(function(et){ (d[ref][et] || []).forEach(function(x){ lg.push(x); pcs[x.lib + "|" + x.size] = x.cut; }); });
+    var cus = lg.map(function(x){ return x.cu; }), npc = Object.keys(pcs).reduce(function(t, k){ return t + pcs[k]; }, 0);
+    var th = r2(b[ref].tot), sorti = r2(Math.max(0, (so[ref] || {}).tot || 0)), res = rl[ref] || 0, ph = phys[ref] || 0;
+    var iv = Object.keys(ind[ref] || {}).reduce(function(t, p){ return t + Math.max(0, ind[ref][p]); }, 0), dsp = r2(ph - (rt[ref] || 0) - iv);
+    var reste = r2(Math.max(0, th - sorti)), manque = r2(Math.max(0, reste - res - Math.max(0, dsp)));
+    out.push({ref:ref, des:artNom(ref), pr:propDe(ref), u:artUnite(ref), cuMin:cus.length ? Math.min.apply(null, cus) : 0, cuMax:cus.length ? Math.max.apply(null, cus) : 0, pcs:npc,
+      th:th, sorti:sorti, reste:reste, res:res, phys:ph, dispo:dsp, manque:manque});
+  });
+  return out.sort(function(a, c){ return stkCats().indexOf(art(a.ref).fam) - stkCats().indexOf(art(c.ref).fam) || (a.des < c.des ? -1 : 1); });
+}
+function cuTxt(l){ return l.cuMin === l.cuMax ? fmt(l.cuMin, 3) : fmt(l.cuMin, 3) + " – " + fmt(l.cuMax, 3); }
 function s2Production(v){
-  var E = etatStock(), lots = E.cmd;
+  var tous = sortedUnique(S.lines.map(function(l){ return l.lot; })).filter(lotReady), actifs = lotsActifs();
   var c = carteS2("Besoins en matières par commande", "doc");
-  if (!lots.length){ c.appendChild(videS2("Aucune commande en cours.")); v.appendChild(c); return; }
-  var lot = ui.s2Lot && lots.some(function(x){ return x.lot === ui.s2Lot; }) ? ui.s2Lot : lots[0].lot, s = sel(lots.map(function(x){ return [x.lot, x.lot + (x.ok ? " · matières disponibles" : " · " + x.manque.length + " manquante(s)")]; }), lot);
+  if (!tous.length){ c.appendChild(videS2("Aucune commande validée.")); v.appendChild(c); return; }
+  var lot = ui.s2Lot && tous.indexOf(ui.s2Lot) >= 0 ? ui.s2Lot : (actifs[0] || tous[tous.length - 1]), L = S.lots[lot] || {}, E = etatStock();
+  var s = sel(tous.slice().reverse().map(function(x){ var k = (E.cmd.filter(function(y){ return y.lot === x; })[0]); return [x, x + ((S.lots[x] || {}).closed || (S.lots[x] || {}).stkClos ? " · clôturée" : k ? (k.ok ? " · matières disponibles" : " · " + k.manque.length + " manquante(s)") : "")]; }), lot);
   s.addEventListener("change", function(){ ui.s2Lot = s.value; render(true); });
   c.appendChild(el("div", {class:"s2-filtres"}, s));
-  c.appendChild(el("div", {class:"s2-cmd-etat"}, lots.map(function(x){ return el("button", {class:"s2-pill " + (x.ok ? "ok" : "bad") + (x.lot === lot ? " on" : ""), text:x.lot + (x.ok ? " ✓" : " · " + x.manque.length + " manque"), onclick:function(){ ui.s2Lot = x.lot; render(true); }}); })));
-  var b = besoinsMatieres(lot), so = sortiesLot(lot), phys = physiques(), man = {}; ((lots.filter(function(x){ return x.lot === lot; })[0] || {}).manque || []).forEach(function(m){ man[m.ref] = m.q; });
-  var refs = Object.keys(b).sort(function(a, c2){ return artNom(a) < artNom(c2) ? -1 : 1; });
-  c.appendChild(refs.length ? tableS2([["Matière"], ["Propriétaire"], ["Besoin théorique", "n"], ["Déjà sorti", "n"], ["Reste à sortir (réservé)", "n"], ["Stock physique", "n"], ["Manquant", "n"]], refs.map(function(r){
-    var bt = r2(b[r].tot), sr = r2((so[r] || {}).tot || 0), rs = r2(Math.max(0, bt - sr));
-    return el("tr", {class:man[r] ? "alerte" : ""}, tdS2(el("span", null, el("b", {text:artNom(r)}), el("small", {text:r}))), tdS2(propBadge(propDe(r))), tdS2(qS2(r, bt), "n"), tdS2(qS2(r, sr), "n"), tdS2(qS2(r, rs), "n"), tdS2(qS2(r, phys[r] || 0), "n"), tdS2(man[r] ? qS2(r, man[r]) : "—", "n" + (man[r] ? " neg b" : "")));
+  c.appendChild(el("div", {class:"s2-cmd-etat"}, E.cmd.map(function(x){ return el("button", {class:"s2-pill " + (x.ok ? "ok" : "bad") + (x.lot === lot ? " on" : ""), text:x.lot + (x.ok ? " ✓" : " · " + x.manque.length + " manque"), onclick:function(){ ui.s2Lot = x.lot; render(true); }}); })));
+  /* état de la commande : coefficients, quantités, clôture */
+  var cf = coefFige(lot), npc = S.lines.filter(function(l){ return l.lot === lot; }).reduce(function(t, l){ return t + (+l.qty || 0); }, 0);
+  var ncut = S.lines.filter(function(l){ return l.lot === lot; }).reduce(function(t, l){ return t + cutQty(l.qty, l.model); }, 0);
+  c.appendChild(el("div", {class:"s2-info"}, el("b", {text:lot}), " · " + fmt(npc, 0) + " pièces commandées · " + fmt(ncut, 0) + " à couper (marge comprise) · validée le " + dmy(L.ready || "") +
+    (cf ? " · coefficients figés le " + dmy(cf.d) : " · coefficients : nomenclature actuelle") + (L.stkClos ? " · consommation clôturée le " + dmy(L.stkClos.d) : L.closed ? " · commande clôturée" : "")));
+  var B = besoinsCommande(lot);
+  c.appendChild(B.length ? tableS2([["Matière"], ["Propriétaire"], ["Unité"], ["Conso unitaire", "n"], ["Pièces à couper", "n"], ["Besoin théorique", "n"], ["Déjà sorti", "n"], ["Réservé", "n"], ["Stock physique", "n"], ["Disponible", "n"], ["Manquant", "n"]], B.map(function(l){
+    return el("tr", {class:l.manque ? "s2-alerte" : ""}, tdS2(el("span", null, el("b", {text:l.des}), el("small", {text:l.ref}))), tdS2(propBadge(l.pr)), tdS2(l.u), tdS2(cuTxt(l), "n"), tdS2(fmt(l.pcs, 0), "n"),
+      tdS2(qS2(l.ref, l.th), "n b"), tdS2(qS2(l.ref, l.sorti), "n"), tdS2(l.res ? qS2(l.ref, l.res) : "—", "n info"), tdS2(qS2(l.ref, l.phys), "n"), tdS2(qS2(l.ref, l.dispo), "n" + (l.dispo < 0 ? " neg" : "")), tdS2(l.manque ? qS2(l.ref, l.manque) : "—", "n" + (l.manque ? " neg b" : "")));
   }), "s2-prod") : videS2("Pas de nomenclature de matières pour cette commande."));
-  c.appendChild(el("p", {class:"mut s2-note", text:"Besoin théorique = nomenclature × quantités de la commande ; les commandes sont servies dans l'ordre de livraison. Les sorties se saisissent dans Sorties (par étape)."}));
+  c.appendChild(el("p", {class:"mut s2-note", text:"Besoin théorique = pièces à couper × consommation unitaire (coefficients figés à la validation de la commande). La validation de la commande ne touche pas au stock : la réservation est une action séparée, la sortie physique aussi (Sorties)."}));
+  if (!lectureSeule() && lotStockOuvert(lot)){
+    var jt = ui.s2JetonR || (ui.s2JetonR = nid("K")), act = el("div", {class:"actions s2-pied-f"});
+    act.appendChild(el("button", {class:"btn sec", text:"Saisir une sortie", onclick:function(){ ui.stLot = lot; ui.stT = "S"; ui.stQ = {}; stockAller2("sor"); }}));
+    if (Object.keys(reservesLot(lot)).length) act.appendChild(confirmBtn("Libérer les réservations", "sec", function(){ commit(function(){ reserverLot(lot, jt, true); ui.s2JetonR = null; }, "Réservations libérées"); }));
+    act.appendChild(confirmBtn("Réserver les matières disponibles", "", function(){ commit(function(){ var n = reserverLot(lot, jt, false); ui.s2JetonR = null; return n; }, "Matières réservées"); }));
+    act.appendChild(el("button", {class:"btn sec", text:"Clôturer la consommation…", onclick:function(){ s2Cloture(lot); }}));
+    if (cf) act.appendChild(confirmBtn("Mettre à jour les coefficients", "sec", function(){ commit(function(){ coefFiger(lot, "mise à jour depuis Gestion de stock"); }, "Coefficients mis à jour (nomenclature actuelle)"); }));
+    c.appendChild(act);
+  }
   v.appendChild(c);
-  var h = carteS2("Historique des consommations · " + lot, "horloge"), ms = mvListe().filter(function(m){ return m.lot === lot; }).sort(function(x, y){ return x.d < y.d ? 1 : -1; });
-  h.appendChild(ms.length ? mvTable(ms) : videS2("Aucune sortie ni retour pour cette commande."));
+  if (L.stkClos && L.stkClos.lignes){
+    var cl = carteS2("Consommation réelle à la clôture (" + dmy(L.stkClos.d) + ")", "ok"), lg = L.stkClos.lignes;
+    cl.appendChild(tableS2([["Matière"], ["Théorique", "n"], ["Sorti", "n"], ["Retourné", "n"], ["Consommé", "n"], ["Écart", "n"]], Object.keys(lg).map(function(ref){ var x = lg[ref];
+      return el("tr", null, tdS2(artNom(ref)), tdS2(qS2(ref, x.th), "n"), tdS2(qS2(ref, x.sorti), "n"), tdS2(qS2(ref, x.ret), "n"), tdS2(qS2(ref, x.conso), "n b"), tdS2((x.ecart > 0 ? "+" : "") + qS2(ref, x.ecart), "n" + (x.ecart > 0 ? " neg" : x.ecart < 0 ? " info" : ""))); })));
+    v.appendChild(cl);
+  }
+  var h = carteS2("Mouvements de la commande · " + lot, "horloge"), ms = mvListe().filter(function(m){ return m.lot === lot; }).sort(function(x, y){ return x.d < y.d ? 1 : -1; });
+  h.appendChild(ms.length ? mvTable(ms) : videS2("Aucune réservation, sortie ni retour pour cette commande."));
   v.appendChild(h);
+}
+/* clôture de la consommation : « Ajuster ? Oui / Non » (règle A : le stock physique ne bouge pas) */
+function s2Cloture(lot){
+  var o = el("div", {class:"s2-modale", role:"dialog"}), b = el("div", {class:"s2-modale-b"}), lg = consoReelleLot(lot), refs = Object.keys(lg).filter(function(r){ return lg[r].th || lg[r].conso; });
+  b.appendChild(el("h3", {text:"Clôturer la consommation · " + lot}));
+  b.appendChild(el("p", {class:"mut", text:"Les réservations restantes sont libérées. Ajuster : enregistre la consommation réelle (sorti − retourné) et l'écart avec le théorique, matière par matière. Le stock physique ne change pas."}));
+  b.appendChild(tableS2([["Matière"], ["Théorique", "n"], ["Consommé", "n"], ["Écart", "n"]], refs.map(function(r){ var x = lg[r]; return el("tr", null, tdS2(artNom(r)), tdS2(qS2(r, x.th), "n"), tdS2(qS2(r, x.conso), "n"), tdS2((x.ecart > 0 ? "+" : "") + qS2(r, x.ecart), "n")); })));
+  var fermer = function(){ o.remove(); }, jt = nid("K");
+  function go(aj){ return function(e){ e.target.disabled = true; fermer(); commit(function(){ cloturerStockLot(lot, aj, jt); }, aj ? "Consommation clôturée et ajustée" : "Consommation clôturée (sans ajustement)"); }; }
+  b.appendChild(el("p", {class:"s2-question", text:"Ajuster la consommation de la commande ?"}));
+  b.appendChild(el("div", {class:"actions"}, el("button", {class:"btn sec", text:"Annuler", onclick:fermer}), el("button", {class:"btn sec", text:"Non", onclick:go(false)}), el("button", {class:"btn", text:"Oui, ajuster", onclick:go(true)})));
+  o.appendChild(b); o.addEventListener("click", function(e){ if (e.target === o) fermer(); }); document.body.appendChild(o);
 }
 
 /* ---------- 9. Machines · 7. Inventaires · 10. Maintenance (étapes suivantes) ---------- */
@@ -505,7 +552,7 @@ function rapportsS2(){
     ["percko", "Matières appartenant à PERCKO", function(){ return grilleS2("Matières PERCKO", hE, L.filter(function(l){ return l.pr === "PERCKO"; }).map(ligne), lE); }],
     ["min", "Articles sous le stock minimum", function(){ return grilleS2("Articles sous le minimum ou en rupture", hE, L.filter(function(l){ return l.rupture || l.sousSeuil || l.dispo < 0; }).map(ligne), lE); }],
     ["valo", "Valorisation du stock TEK-TREND", function(){ var t = 0, R = L.filter(function(l){ return l.pr === "TEK-TREND"; }).map(function(l){ var v2 = r2(Math.max(0, l.phys) * l.prix); t += v2; return [l.ref, l.des, l.cat, l.u, l.phys, l.prix || "", v2]; }); R.push(["", "TOTAL", "", "", "", "", r2(t)]); return grilleS2("Valorisation du stock TEK-TREND", ["Code", "Désignation", "Catégorie", "Unité", "Quantité", "Prix d'achat", "Valeur"], R, [14, 34, 14, 8, 12, 12, 14]); }],
-    ["mv", "Historique des mouvements", function(){ return grilleS2("Historique des mouvements", ["Date", "Heure", "Type", "Code", "Article", "Propriétaire", "Quantité", "Unité", "Emplacement", "Commande", "Motif", "Document", "Par"], ms.map(function(m){ var e = mvEffet(m); return [dmyL(m.d), heureDe(m), nomType(m), m.ref, artNom(m.ref), mvProp(m), m.t === "T" || m.t === "Q" ? m.q : e, artUnite(m.ref), m.t === "T" ? (m.emp || "") + " → " + (m.emp2 || "") : m.emp || "", m.lot || "", m.motif || "", m.doc || "", m.u || ""]; }), [11, 7, 22, 14, 30, 12, 10, 8, 16, 12, 22, 14, 14]); }],
+    ["mv", "Historique des mouvements", function(){ return grilleS2("Historique des mouvements", ["Date", "Heure", "Type", "Code", "Article", "Propriétaire", "Quantité", "Unité", "Emplacement", "Commande", "Motif", "Document", "Par"], ms.map(function(m){ var e = mvEffet(m); return [dmyL(m.d), heureDe(m), nomType(m), m.ref, artNom(m.ref), mvProp(m), (m.t === "T" || m.t === "Q" || m.t === "V") ? m.q : e, artUnite(m.ref), m.t === "T" ? (m.emp || "") + " → " + (m.emp2 || "") : m.emp || "", m.lot || "", m.motif || "", m.doc || "", m.u || ""]; }), [11, 7, 22, 14, 30, 12, 10, 8, 16, 12, 22, 14, 14]); }],
     ["of", "Consommation par commande (OF)", function(){ var R = []; etatStock().cmd.forEach(function(x){ var b = besoinsMatieres(x.lot), so = sortiesLot(x.lot); Object.keys(b).forEach(function(r){ var sr = r2((so[r] || {}).tot || 0); R.push([x.lot, r, artNom(r), artUnite(r), r2(b[r].tot), sr, r2(Math.max(0, b[r].tot - sr))]); }); }); return grilleS2("Consommation par commande", ["Commande", "Code", "Matière", "Unité", "Besoin théorique", "Sorti", "Reste"], R, [14, 14, 32, 8, 14, 12, 12]); }]
   ];
 }
