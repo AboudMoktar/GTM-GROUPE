@@ -103,6 +103,20 @@ const CAP = process.env.CAPTURES || '';
     let dbl = false; try { importerStockInitial(A, 'essai.xlsx', 'IMP1'); } catch (e) { dbl = true; }
     out.push(['import : pas de double import', dbl && mvListe().filter(m => m.st === 'init').length === 2]);
     const gm = modeleImportGrid(); out.push(['modèle d\'import : une ligne par article', gm.rows.length >= Object.keys(S.mat).length + 4]);
+    // état de consommation PERCKO : quantités à couper × coefficients figés = besoins de la commande
+    const D = etatPerckoDonnees('PK202612-1', false), bm = besoinsMatieres('PK202612-1');
+    out.push(['état PERCKO : totaux = besoins théoriques de la commande', Object.keys(bm).every(r => Math.abs((D.tot[r] || 0) - bm[r].tot) < 0.05) && D.produits.length === 5]);
+    let okDoc = true; try { pdfBuild([etatPerckoGrid(D)]); xlsxBuild([{name:'Etat', grid:etatPerckoGrid(D)}]); } catch (e) { okDoc = e.message; }
+    out.push(['état PERCKO : PDF et Excel générés ' + (okDoc === true ? '' : okDoc), okDoc === true]);
+    // fiche douane : exports partiels d'une même commande, sans double comptage
+    S.exports = [{id:'X1', n:12, d:'2026-12-10', cl:'NEOLYS', st:'fini', cartons:[{id:'c1', n:1, it:[['P1', 50, 'PK202612-1']]}]},
+                 {id:'X2', n:13, d:'2026-12-20', cl:'NEOLYS', st:'cours', cartons:[{id:'c2', n:1, it:[['P1', 40, 'PK202612-1'], ['G1', 60, 'PK202612-1']]}, {id:'c3', n:2, it:[['P2', 10, 'PK202612-1']]}]}];
+    const F1 = ficheDouaneDonnees(S.exports[0]), F2 = ficheDouaneDonnees(S.exports[1]);
+    out.push(['douane : quantité exportée × coefficient (pack 1 par pièce, colle M 0,22)', F1.tot['PAC-PACK-PHARMA-HOMME'] === 50 && F1.tot['ADH-VIX1711C-175'] === r2(50 * 0.22) && F2.tot['PAC-PACK-PHARMA-HOMME'] === 50 && F2.tot['PAC-PACK-GILET-NOIR'] === 60]);
+    out.push(['douane : exports partiels séparés (P1 : 50 puis 40, jamais 90 deux fois)', F1.produits[0].q === 50 && F2.produits.filter(p => p.lib === 'PHARMA_HOMME COL V NOIR' && p.size === 'M')[0].q === 40 && !F2.fini]);
+    let okD = true; try { pdfBuild([ficheDouaneGrid(F2)]); xlsxBuild([{name:'Douane', grid:ficheDouaneGrid(F2)}]); } catch (e) { okD = e.message; }
+    out.push(['douane : PDF (zones signature, visa, cachet) ' + (okD === true ? '' : okD), okD === true && JSON.stringify(ficheDouaneGrid(F2).rows.map(r => r && r.cells && r.cells.map(c => c && c.v))).indexOf('Visa du douanier') >= 0]);
+    archiverDoc('douane', 'X2', 'pdf', F2); out.push(['archive des éditions par export', stkDocs().some(d => d.type === 'douane' && d.cle === 'X2' && d.D.tot['PAC-PACK-GILET-NOIR'] === 60)]);
     // Sorties de la Gestion de stock : commande choisie, conso unitaire affichée
     window.parent.STOCK_ALLER = null; ui.stk = null; stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'GADH'; render();
     out.push(['sortie par commande en tête des Sorties, avec la conso unitaire', !!document.querySelector('#view .s2-ancien details.cu-det') && /Conso unitaire/.test(document.querySelector('#view .s2-ancien').textContent)]);
@@ -127,6 +141,10 @@ const CAP = process.env.CAPTURES || '';
     await p.evaluate(() => { stockAller('rec'); const H = ['Code article', 'Désignation', 'Catégorie', 'Propriétaire', 'Unité', 'Quantité physique', 'Emplacement', 'N° de lot'];
       ui.s2Vue = 'import'; ui.s2Imp = {nom:'Stock_initial_essai.xlsx', jeton:'CAP', A:analyserImport([{name:'Stock initial', rows:[H, ['ESS-FIL-NOIR', '', '', '', 'cône', 12, 'Rayon 1', ''], ['ESS-TISSU-A', '', '', 'TEK-TREND', 'm', 40.5, 'Magasin', 'L-77'], ['ESS-TISSU-A', '', '', '', 'kg', 5, '', ''], ['INCONNU-1', '', '', '', 'm', 5, '', ''], ['ESS-PIECE', '', '', '', '', '', '', '']]}])}; render(); });
     await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-import-apercu-pc.png`, fullPage:true}); await p.evaluate(() => { ui.s2Imp = null; ui.s2Vue = null; });
+    await p.evaluate(() => { ui.s2Rap = 'douane'; ui.s2Exp = 'X2'; stockAller('rap'); }); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-fiche-douane-pc.png`, fullPage:true});
+    await p.evaluate(() => { ui.s2Rap = 'percko'; ui.s2Lot = 'PK202612-1'; stockAller('rap'); }); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-etat-percko-pc.png`});
+    const pdfs = await p.evaluate(() => { const F2 = ficheDouaneDonnees(S.exports[1]); return logoTekJpg().then(img => { const g = ficheDouaneGrid(F2); if (img) g.img = img; else g.anchors = null; const g2 = etatPerckoGrid(etatPerckoDonnees('PK202612-1', false)); if (img) g2.img = img; else g2.anchors = null; return [Array.from(pdfBuild([g])), Array.from(pdfBuild([g2]))]; }); });
+    require('fs').writeFileSync(`${CAP}/fiche-douane-essai.pdf`, Buffer.from(pdfs[0])); require('fs').writeFileSync(`${CAP}/etat-percko-essai.pdf`, Buffer.from(pdfs[1]));
     await p.setViewportSize({width:390, height:844}); await p.evaluate(() => stockAller('tb')); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-tableau-mobile.png`, fullPage:true});
   }
   // dans GTM : carte d'accueil, barre latérale à 12 sections, iframe vue=stock pilotée par la barre

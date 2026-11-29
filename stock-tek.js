@@ -485,6 +485,7 @@ function s2Production(v){
   if (!lectureSeule() && lotStockOuvert(lot)){
     var jt = ui.s2JetonR || (ui.s2JetonR = nid("K")), act = el("div", {class:"actions s2-pied-f"});
     act.appendChild(el("button", {class:"btn sec", text:"Saisir une sortie", onclick:function(){ ui.stLot = lot; ui.stT = "S"; ui.stQ = {}; stockAller2("sor"); }}));
+    act.appendChild(el("button", {class:"btn sec", text:"État PERCKO", onclick:function(){ ui.s2Rap = "percko"; ui.s2Lot = lot; ui.stk = "rap"; render(); }}));
     if (Object.keys(reservesLot(lot)).length) act.appendChild(confirmBtn("Libérer les réservations", "sec", function(){ commit(function(){ reserverLot(lot, jt, true); ui.s2JetonR = null; }, "Réservations libérées"); }));
     act.appendChild(confirmBtn("Réserver les matières disponibles", "", function(){ commit(function(){ var n = reserverLot(lot, jt, false); ui.s2JetonR = null; return n; }, "Matières réservées"); }));
     act.appendChild(el("button", {class:"btn sec", text:"Clôturer la consommation…", onclick:function(){ s2Cloture(lot); }}));
@@ -492,6 +493,15 @@ function s2Production(v){
     c.appendChild(act);
   }
   v.appendChild(c);
+  /* distinction des quantités (théorique, sorti, retourné, consommé, exporté, consommation douane) */
+  if (typeof ficheDouaneDonnees === "function"){
+    var cr = consoReelleLot(lot), dou = {}, pexp = 0;
+    (S.exports || []).forEach(function(e){ var D = ficheDouaneDonnees(e); D.produits.forEach(function(p){ if (p.lot === lot) pexp += p.q; }); D.lignes.forEach(function(x){ if (x.lot === lot) dou[x.ref] = r2((dou[x.ref] || 0) + x.q); }); });
+    var qc = carteS2("Quantités de la commande · " + fmt(pexp, 0) + " pièce(s) exportée(s)", "camembert");
+    qc.appendChild(tableS2([["Matière"], ["Théorique", "n"], ["Sorti", "n"], ["Retourné", "n"], ["Consommé (sorti − retourné)", "n"], ["Conso douane (exporté × coef.)", "n"]], Object.keys(cr).filter(function(r){ return cr[r].th || cr[r].sorti || dou[r]; }).sort(ordreMat).map(function(ref){ var x = cr[ref];
+      return el("tr", null, tdS2(artNom(ref)), tdS2(qS2(ref, x.th), "n"), tdS2(qS2(ref, x.sorti), "n"), tdS2(qS2(ref, x.ret), "n"), tdS2(qS2(ref, x.conso), "n b"), tdS2(dou[ref] ? qS2(ref, dou[ref]) : "—", "n info")); })));
+    v.appendChild(qc);
+  }
   if (L.stkClos && L.stkClos.lignes){
     var cl = carteS2("Consommation réelle à la clôture (" + dmy(L.stkClos.d) + ")", "ok"), lg = L.stkClos.lignes;
     cl.appendChild(tableS2([["Matière"], ["Théorique", "n"], ["Sorti", "n"], ["Retourné", "n"], ["Consommé", "n"], ["Écart", "n"]], Object.keys(lg).map(function(ref){ var x = lg[ref];
@@ -558,6 +568,10 @@ function rapportsS2(){
   ];
 }
 function s2Rapports(v){
+  var seg = el("div", {class:"s2-seg"}); [["stock", "Rapports de stock"], ["percko", "État de consommation PERCKO"], ["douane", "Fiches douane (exports)"]].forEach(function(x){ seg.appendChild(el("button", {class:(ui.s2Rap || "stock") === x[0] ? "on" : "", text:x[1], onclick:function(){ ui.s2Rap = x[0]; render(); }})); });
+  v.appendChild(seg);
+  if (ui.s2Rap === "percko"){ s2EtatPercko(v); return; }
+  if (ui.s2Rap === "douane"){ s2FicheDouane(v); return; }
   var c = carteS2("Rapports et exports", "doc");
   c.appendChild(el("div", {class:"s2-rapports"}, rapportsS2().map(function(r){
     return el("div", {class:"s2-rap"}, el("b", {text:r[1]}), el("span", {class:"s2-act"},
