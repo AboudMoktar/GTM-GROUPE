@@ -3288,10 +3288,12 @@ function stkSorties(v, E){
   if (!refs.length) c1.appendChild(el("p", {class:"mut", text:"Aucune matière prévue pour cette étape (nomenclature)."}));
   else {
     var t = el("table", {class:"stk enl"}), tb = el("tbody");
-    t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article · besoin de la commande"}), el("th", {text:ui.stT === "S" ? "À sortir" : "Retour"}))));
+    if (ui.stT === "S") c1.appendChild(el("p", {class:"mut", style:"margin:6px 0", text:"Quantités proposées = reste théorique de la commande pour cette étape (pièces à couper × consommation unitaire − déjà sorti). Modifiez-les si besoin avant de valider."}));
+    t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article · besoin de la commande"}), el("th", {text:ui.stT === "S" ? "À sortir (proposé)" : "Retour"}))));
     refs.forEach(function(ref){
       var b = (bes[ref] || {})[ui.stDest] || 0, dj = (sor[ref] || {})[ui.stDest] || 0, reste = r2(Math.max(0, b - dj)), st = E.phys[ref] || 0;
-      var inp = el("input", {type:"number", inputmode:"decimal", step:"0.01", min:"0", class:"ed", value:ui.stQ[ref] === undefined ? "" : ui.stQ[ref], placeholder:"0"});
+      /* sortie : quantité théorique restante proposée d'office, modifiable (29/11/2026) */
+      var inp = el("input", {type:"number", inputmode:"decimal", step:"0.01", min:"0", class:"ed", value:ui.stQ[ref] === undefined ? (ui.stT === "S" && reste ? String(reste) : "") : ui.stQ[ref], placeholder:"0"});
       inp.addEventListener("input", function(){ ui.stQ[ref] = inp.value; });
       ins[ref] = inp;
       tb.appendChild(el("tr", {class:reste || ui.stT === "R" ? "" : "ok"}, el("td", {class:"l"}, el("b", {text:artNom(ref)}),
@@ -3324,7 +3326,9 @@ function stkSorties(v, E){
         (t2 === "S" ? "Sortie enregistrée (" : "Retour enregistré (") + lot + " → " + etapeNom(et) + ")");
       if (!ok) bv.disabled = false;
     }});
-    c1.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, ui.stT === "S" ? el("button", {class:"btn sec", text:"Remplir avec le reste", onclick:function(){
+    c1.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, ui.stT === "S" ? el("button", {class:"btn sec", text:"Tout remettre à 0", onclick:function(){
+      refs.forEach(function(r){ ui.stQ[r] = ""; ins[r].value = ""; });
+    }}) : null, ui.stT === "S" ? el("button", {class:"btn sec", text:"Reproposer le théorique", onclick:function(){
       refs.forEach(function(r){ var x = r2(Math.max(0, ((bes[r] || {})[ui.stDest] || 0) - ((sor[r] || {})[ui.stDest] || 0))); ui.stQ[r] = x ? String(x) : ""; ins[r].value = ui.stQ[r]; });
     }}) : null, bv));
   }

@@ -119,6 +119,9 @@ const CAP = process.env.CAPTURES || '';
     archiverDoc('douane', 'X2', 'pdf', F2); out.push(['archive des éditions par export', stkDocs().some(d => d.type === 'douane' && d.cle === 'X2' && d.D.tot['PAC-PACK-GILET-NOIR'] === 60)]);
     // Sorties de la Gestion de stock : commande choisie, conso unitaire affichée
     window.parent.STOCK_ALLER = null; ui.stk = null; stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'GADH'; render();
+    { const ins = Array.from(document.querySelectorAll('#view .s2-ancien input.ed')), bm2 = besoinsMatieres('PK202612-1'), so2 = sortiesLot('PK202612-1');
+      const attendu = Object.keys(bm2).filter(r => bm2[r].GADH).map(r => r2(Math.max(0, bm2[r].GADH - ((so2[r] || {}).GADH || 0)))).filter(x => x > 0);
+      out.push(['sortie : quantités théoriques proposées d\'office (' + ins.length + ' matières)', ins.length > 0 && ins.length === attendu.length && ins.every(i => +i.value > 0)]); }
     out.push(['sortie par commande en tête des Sorties, avec la conso unitaire', !!document.querySelector('#view .s2-ancien details.cu-det') && /Conso unitaire/.test(document.querySelector('#view .s2-ancien').textContent)]);
     return out;
   }));
