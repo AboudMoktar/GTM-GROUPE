@@ -2303,7 +2303,9 @@ function colleBloc(q, env, rappel){
 /* rappel sous les totaux : d'où vient la quantité envoyée */
 function envoyeNote(lot, dest){
   return el("p", {class:"mut", style:"margin:8px 0 0;font-size:12px"}, "Qté envoyée = sorties du magasin pour cette commande vers " + dest + " (onglet Stock). ",
-    el("button", {class:"btn small sec", text:"Saisir une sortie", onclick:function(){ ui.tab = "stock"; ui.stSec = "sor"; ui.stT = "S"; ui.stLot = lot; ui.stDest = dest; ui.stQ = {}; render(); }}));
+    el("button", {class:"btn small sec", text:"Saisir une sortie", onclick:function(){
+      if (stockModule()){ try { window.parent.ouvrirStockSortie(lot, dest); return; } catch (e) {} }
+      ui.tab = "stock"; ui.stSec = "sor"; ui.stT = "S"; ui.stLot = lot; ui.stDest = dest; ui.stQ = {}; render(); }}));
 }
 function fabTable(title, sub, fabs, key, env){
   var fb = el("div", {class:"card fabcard"}, el("h2", {text:title}), el("div", {class:"mut", text:sub}));
@@ -2373,7 +2375,7 @@ var DEF_BOM = (function(){
   var l = [["ADH-VIX1711C-175", "*", 0, "GADH", "ca"], ["TIS-MONOSTRECH-NOIR", "*", 0.05, "CONF"], ["ACC-ATTACHE-NOIR", "*", 2, "CONF"]];
   return {"PHARMA_HOMME COL V NOIR": l, "PHARMA_FEMME COL V NOIR": l, "PHARMA_FEMME COL ROND NOIR": l};
 })();
-function etapeNom(e){ for (var i = 0; i < ETAPES_MAT.length; i++) if (ETAPES_MAT[i][0] === e) return ETAPES_MAT[i][1]; return e || ""; }
+function etapeNom(e){ var E = typeof etapesSortie === "function" ? etapesSortie() : ETAPES_MAT; for (var i = 0; i < E.length; i++) if (E[i][0] === e) return E[i][1]; return e || ""; }
 function slugRef(s){ return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, ""); }
 /* chaque tissu de la nomenclature de coupe a une référence article */
 function assurerTissus(){
@@ -2414,6 +2416,27 @@ function besoinsMatieres(lot){
   Object.keys(o).forEach(function(k){ var x = o[k]; Object.keys(x).forEach(function(e){ x[e] = r2(x[e]); }); });
   return o;
 }
+
+/* détail des besoins d'une commande (29/11/2026) : {ref: {étape: [{lib, size, cut, cu, q}]}} — mêmes règles que besoinsMatieres */
+function besoinsDetail(lot){
+  var c = conso(lot, "*"), o = {}, nom0 = nomIndex(lot);
+  function add(ref, et, lib, size, cut, cu){ if (!cut || !cu) return; var x = o[ref] || (o[ref] = {}), a = x[et] || (x[et] = []); a.push({lib:lib, size:size, cut:cut, cu:cu, q:r2(cut * cu)}); }
+  c.rows.forEach(function(r){
+    if (r.known && r.t1){
+      var n0 = nom0[refP(r.lib, r.size)];
+      if (r.cc && !(horsGadh(r) && n0 && !n0.cc)) add(refTissu(r.t1), "PROGES", r.lib, r.size, r.cut, r.cc);   /* coupe déjà dans la nomenclature des matières (hors GADH) */
+      if (r.ca) add(refTissu(r.t1), "GADH", r.lib, r.size, r.cut, r.ca);
+      if (r.t2 && r.ca2) add(refTissu(r.t2), "GADH", r.lib, r.size, r.cut, r.ca2);
+    }
+    if (r.needColle && r.cut) add(REF_COLLE_LEG, "GADH", r.lib, r.size, r.cut, r.needColle / r.cut);
+    var hg = horsGadh(r), tis = 0, refT = "";
+    bomLignes(r.lib, r.size).forEach(function(b){ var cu = b.lien === "ca" ? r.ca : b.lien === "cc" ? r.cc : b.q; if (estBra(r) && b.ref === BRA_TISSU){ tis += cu; refT = b.ref; } add(b.ref, hg && b.et === "GADH" ? "CONF" : b.et, r.lib, r.size, r.cut, cu); });
+    if (estBra(r) && refT && BRA_TISSU_PC > tis) add(refT, "AUTRE", r.lib, r.size, r.cut, BRA_TISSU_PC - tis);
+  });
+  return o;
+}
+/* étapes de sortie : celles de la nomenclature + celles ajoutées dans Gestion de stock › Paramètres */
+function etapesSortie(){ var x = ((S.scfg || {}).cfg || {}).etapes || []; return ETAPES_MAT.concat(x.filter(function(e){ return e && e[0]; })); }
 
 /* ---------- Nomenclature validée par Mokhtar le 21/10/2026 (fichier « Consommations par modèle » + PDF brassières et exosquelette) ----------
    Corrections validées : Sport femme coupe 0,47 (inchangé) ; tissu Sport renommé « REVOLUTIONAL MILD NOIR » ; gilet femme noir : MONOSTRECH NOIR et fils COL 9700 ;
@@ -2946,7 +2969,18 @@ function propositionsAchat(E){
 
 /* ---------- écran ---------- */
 var STK_SECTIONS = [["tb", "Tableau de bord"], ["aff", "Affectation"], ["sor", "Sorties"], ["ent", "Entrées"], ["ach", "Achats"], ["art", "Articles"], ["mv", "Mouvements"]];
+/* module « Gestion de stock » de GTM accessible (29/11/2026) : l'onglet Stock du suivi y renvoie */
+function stockModule(){ try { return !(typeof STOCK_VUE !== "undefined" && STOCK_VUE) && VUE !== "gadh" && !!(window.parent && window.parent !== window && typeof window.parent.ouvrirStockSortie === "function" && window.parent.stockModuleAccessible()); } catch (e) { return false; } }
 function vStock(v){
+  if (stockModule()){
+    var E0 = etatStock(), al = E0.arts.filter(function(a){ return a.rupture || a.sousSeuil; }).length, mq = E0.cmd.filter(function(c){ return !c.ok; }).length;
+    v.appendChild(el("div", {class:"card stk-lien"}, el("h2", {text:"Gestion de stock"}),
+      el("p", {class:"mut", text:"Le stock (articles, réceptions, sorties par commande, mouvements, inventaires, rapports) se gère désormais dans le module Gestion de stock de TEK-TREND. Mêmes données : rien n'a été déplacé."}),
+      el("p", null, el("b", {text:al + " alerte(s) de stock"}), " · ", el("b", {text:mq + " commande(s) avec matières manquantes"})),
+      el("div", {class:"actions"}, el("button", {class:"btn", text:"Ouvrir la Gestion de stock", onclick:function(){ try { window.parent.ouvrirStockSortie("", "", "tb"); } catch (e) {} }}),
+        el("button", {class:"btn sec", text:"Saisir une sortie", onclick:function(){ try { window.parent.ouvrirStockSortie(ui.lot || "", "PROGES"); } catch (e) {} }}))));
+    return;
+  }
   if (!stockDispo()){ v.appendChild(el("div", {class:"card"}, el("p", {class:"mut", text:"Le stock est réservé à TEK-TREND."}))); return; }
   if (!ui.stSec) ui.stSec = "tb";
   var seg = el("div", {class:"seg stk-seg"});
@@ -3179,9 +3213,9 @@ function stkSorties(v, E){
   sl.addEventListener("change", function(){ ui.stLot = sl.value; ui.stQ = {}; render(true); });
   c1.appendChild(el("div", {class:"row", style:"margin:6px 0"}, el("label", {text:"Commande"}, sl)));
   var sg = el("div", {class:"seg"});
-  DESTS.forEach(function(d){ sg.appendChild(el("button", {class:ui.stDest === d[0] ? "on" : "", text:d[1], onclick:function(){ ui.stDest = d[0]; ui.stQ = {}; render(true); }})); });
+  etapesSortie().forEach(function(d){ sg.appendChild(el("button", {class:ui.stDest === d[0] ? "on" : "", text:d[1], onclick:function(){ ui.stDest = d[0]; ui.stQ = {}; render(true); }})); });
   c1.appendChild(sg);
-  var bes = besoinsMatieres(ui.stLot), sor = sortiesLot(ui.stLot), refs = [], ins = {};
+  var bes = besoinsMatieres(ui.stLot), sor = sortiesLot(ui.stLot), refs = [], ins = {}, det = besoinsDetail(ui.stLot);
   Object.keys(bes).forEach(function(r){ if (bes[r][ui.stDest]) refs.push(r); });
   Object.keys(sor).forEach(function(r){ if (sor[r][ui.stDest] && refs.indexOf(r) < 0) refs.push(r); });
   refs.sort(function(a, b){ var fa = FAMILLES.indexOf(art(a).fam), fb = FAMILLES.indexOf(art(b).fam); return fa - fb || (artNom(a) < artNom(b) ? -1 : 1); });
@@ -3197,7 +3231,7 @@ function stkSorties(v, E){
       ins[ref] = inp;
       tb.appendChild(el("tr", {class:reste || ui.stT === "R" ? "" : "ok"}, el("td", {class:"l"}, el("b", {text:artNom(ref)}),
           el("div", {class:"enl-d"}, "Besoin " + fq(ref, b) + " · sorti " + fq(ref, dj) + " · ", ui.stT === "S" ? el("b", {class:reste ? "" : "okc", text:reste ? "reste " + fq(ref, reste) : "✔ complet"}) : null),
-          el("div", {class:"enl-d" + (st < 0 ? " neg" : "")}, "En stock : " + fq(ref, st))),
+          el("div", {class:"enl-d" + (st < 0 ? " neg" : "")}, "En stock : " + fq(ref, st)), consoDetail(ref, (det[ref] || {})[ui.stDest])),
         el("td", null, inp)));
     });
     t.appendChild(tb); c1.appendChild(el("div", {class:"tw"}, t));
@@ -3230,6 +3264,16 @@ function stkSorties(v, E){
     }}) : null, bv));
   }
   v.appendChild(c1);
+}
+/* consommations unitaires d'une matière pour une étape : par article et taille (pièces à couper × conso) */
+function consoDetail(ref, lignes){
+  if (!lignes || !lignes.length) return null;
+  var cus = sortedUnique(lignes.map(function(x){ return String(x.cu); })).map(Number), u = artUnite(ref), d = el("details", {class:"cu-det"});
+  d.appendChild(el("summary", {text:"Conso unitaire " + (cus.length > 1 ? fmt(Math.min.apply(null, cus), 3) + " à " + fmt(Math.max.apply(null, cus), 3) : fmt(cus[0], 3)) + " " + u + " / pièce · détail"}));
+  var t = el("table", {class:"stk cu-t"}), tb = el("tbody");
+  t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {text:"Taille"}), el("th", {text:"À couper"}), el("th", {text:"Conso / pièce"}), el("th", {text:"Théorique"}))));
+  lignes.slice().sort(function(a, b){ return a.lib < b.lib ? -1 : a.lib > b.lib ? 1 : 0; }).forEach(function(x){ tb.appendChild(el("tr", null, el("td", {class:"l", text:x.lib}), el("td", {text:x.size}), el("td", {text:fmt(x.cut, 0)}), el("td", {text:fmt(x.cu, 3)}), el("td", {text:fq(ref, x.q)}))); });
+  t.appendChild(tb); d.appendChild(t); return d;
 }
 function numStk(v){ var x = parseFloat(String(v || "").replace(",", ".")); return isNaN(x) ? 0 : x; }
 function stkEntrees(v, E){

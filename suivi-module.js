@@ -185,6 +185,14 @@ function renderStockFrame(main, sec){
   if(f && main.contains(f)){ try { f.contentWindow.stockAller(sec); return; } catch(e) {} }
   main.innerHTML = `<iframe id="stock-frame" class="suivi-frame suivi-tek stock-frame" src="./suivi-commandes.html?vue=stock#${sec}" title="Gestion de stock"></iframe>`;
 }
+/* depuis le Suivi des commandes (« Saisir une sortie », onglet Stock) : ouvre la Gestion de stock sur la commande */
+function stockModuleAccessible(){ try { return modulesDeSociete('tek').indexOf('stock') >= 0; } catch(e) { return false; } }
+function ouvrirStockSortie(lot, dest, sec){
+  window.STOCK_ALLER = {sec:sec || 'sor', lot:lot || '', dest:dest || ''};
+  if(activeModule !== 'stock') chooseModule('stock');
+  nav('stock-' + (sec || 'sor'));
+}
+window.ouvrirStockSortie = ouvrirStockSortie; window.stockModuleAccessible = stockModuleAccessible;
 function stockNotifier(){
   const f = document.getElementById('stock-frame');
   try { if(f && f.contentWindow && typeof f.contentWindow.stockRecharger === 'function') f.contentWindow.stockRecharger(); } catch(e) {}

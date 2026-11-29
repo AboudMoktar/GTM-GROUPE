@@ -22,7 +22,7 @@ var STK_SECS = [["tb", "Tableau de bord"], ["art", "Articles"], ["etat", "Stock 
 var STK_UNITES = ["pièce", "m", "kg", "g", "bobine", "cône", "rouleau", "boîte", "carton", "paire", "litre"];
 var STK_CATS_DEF = ["Fil", "Élastique", "Bouton pression", "Pièce de rechange", "Consommable"];
 var STK_ST = {
-  E:[["achat", "Achat TEK-TREND"], ["client", "Fourni par PERCKO"], ["conso", "Consommables"], ["autre", "Autre entrée"]],
+  E:[["achat", "Achat local TEK-TREND"], ["import", "Importation"], ["client", "Fourni par PERCKO"], ["conso", "Consommables"], ["autre", "Autre entrée"]],
   S:[["production", "Production"], ["coupe", "Coupe"], ["assemblage", "Assemblage"], ["confection", "Confection"], ["maintenance", "Maintenance (machine)"], ["autre", "Autre sortie (motif)"]],
   A:[["inventaire", "Ajustement d'inventaire"], ["correction", "Correction de stock"], ["regul", "Régularisation"]]
 };
@@ -89,12 +89,21 @@ function qS2(ref, q){ return fq(ref, q); }
 function videS2(t){ return el("p", {class:"mut s2-vide", text:t}); }
 
 /* ---------- navigation (appelée par GTM : barre latérale du module) ---------- */
-window.stockAller = function(sec){ if (!STK_SECS.some(function(s){ return s[0] === sec; })) sec = "tb"; ui.stk = sec; ui.stEdit = null; ui.s2Form = null; ui.s2Voir = null; render(); };
+/* demande venue du Suivi des commandes : {sec, lot, dest} (« Saisir une sortie ») */
+function stockDemande(){
+  var d = null; try { d = window.parent && window.parent.STOCK_ALLER; if (d) window.parent.STOCK_ALLER = null; } catch (e) {}
+  if (!d) return;
+  if (d.sec) ui.stk = d.sec;
+  if (d.lot){ ui.stLot = d.lot; ui.s2Lot = d.lot; }
+  if (d.dest) ui.stDest = d.dest;
+  if (d.sec === "sor"){ ui.stT = "S"; ui.stQ = {}; ui.s2Form = null; }
+}
+window.stockAller = function(sec){ if (!STK_SECS.some(function(s){ return s[0] === sec; })) sec = "tb"; ui.stk = sec; ui.stEdit = null; ui.s2Form = null; ui.s2Voir = null; ui.s2Vue = null; stockDemande(); render(); };
 window.stockRecharger = function(){ var a = document.activeElement; if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return; try { chargerStock(); render(true); } catch (e) {} };
 
 function stockVue(v){
   if (!S.mat || !S.lines){ v.appendChild(el("p", {class:"mut", text:"Chargement du stock…"})); return; }
-  if (!ui.stk){ var h = (location.hash || "").slice(1); ui.stk = STK_SECS.some(function(s){ return s[0] === h; }) ? h : "tb"; }
+  if (!ui.stk){ var h = (location.hash || "").slice(1); ui.stk = STK_SECS.some(function(s){ return s[0] === h; }) ? h : "tb"; stockDemande(); }
   var nom = (STK_SECS.filter(function(s){ return s[0] === ui.stk; })[0] || STK_SECS[0])[1];
   var hero = el("div", {class:"s2-hero"}, el("div", {class:"s2-hero-photo"}),
     el("div", {class:"s2-hero-tx"}, el("h1", {text:ui.stk === "tb" ? "Gestion de stock" : nom}), el("p", {text:"TEK-TREND" + (ui.stk === "tb" ? " · matières, consommables, machines" : " · Gestion de stock")})),
@@ -195,7 +204,14 @@ function s2Garde(l){
 function s2Articles(v){
   if (ui.stEdit){ s2Fiche(v, ui.stEdit); return; }
   if (ui.s2Voir){ s2ArticleDetail(v, ui.s2Voir); return; }
-  var c = carteS2("Articles", "boite", lectureSeule() ? null : el("button", {class:"btn small", text:"+ Nouvel article", onclick:function(){ ui.stEdit = "+"; render(); }}));
+  if (ui.s2Vue === "aff" || ui.s2Vue === "xls"){
+    v.appendChild(el("div", {class:"s2-retour"}, el("button", {class:"btn small sec", text:"← Articles", onclick:function(){ ui.s2Vue = null; render(); }})));
+    var z = el("div", {class:"s2-ancien"}); if (ui.s2Vue === "aff") stkAffectation(z, etatStock()); else z.appendChild(stockCompletCard()); v.appendChild(z); return;
+  }
+  var c = carteS2("Articles", "boite", lectureSeule() ? null : el("span", {class:"s2-act"},
+    el("button", {class:"btn small sec", text:"Affectation en masse", title:"Propriétaire, familles produit et visibilité client de tous les articles", onclick:function(){ ui.s2Vue = "aff"; render(); }}),
+    el("button", {class:"btn small sec", text:"Excel (export / import)", onclick:function(){ ui.s2Vue = "xls"; render(); }}),
+    el("button", {class:"btn small", text:"+ Nouvel article", onclick:function(){ ui.stEdit = "+"; render(); }})));
   c.appendChild(s2Filtres());
   var L = stockLignes(), par = {}; L.forEach(function(l){ (par[l.ref] = par[l.ref] || []).push(l); });
   var refs = Object.keys(S.mat).map(function(r){ var sp = S.sp[r] || {}; return {ref:r, des:S.mat[r][0], cat:S.mat[r][1], u:S.mat[r][2], pr:propDe(r), empl:sp.empl || "", actif:stkActif(r)}; })
@@ -241,6 +257,9 @@ function s2Fiche(v, ref0){
   var iE = el("input", {type:"text", value:sp0.empl || "", list:"s2-dl-e"}), iP = el("input", {type:"number", inputmode:"decimal", step:"0.001", value:sp0.prix || ""});
   var iAct = el("input", {type:"checkbox"}); iAct.checked = !sp0.inactif;
   var iDocs = el("input", {type:"text", value:sp0.docs || "", placeholder:"lien vers la fiche technique (facultatif)"});
+  var iCond = el("input", {type:"number", inputmode:"decimal", step:"0.01", value:sp0.cond || "", placeholder:"ex. 5000 (m par cône)"}), iDel = el("input", {type:"number", inputmode:"numeric", value:sp0.delai || "", placeholder:"jours"});
+  var iCv = el("input", {type:"checkbox"}); iCv.checked = !!sp0.clientVisible;
+  var idF = neuf ? "_neuf" : ref0, wFam = el("div", {class:"s2-ch"}, el("span", {text:"Familles produit PERCKO"}), famCheckboxes(idF, "s2-fam-"));
   var gCar = el("div", {class:"s2-champs"}), iCar = {};
   function majCar(){ gCar.innerHTML = ""; (CAR_PAR_CAT[iCat.value] || []).forEach(function(k){ iCar[k] = iCar[k] || el("input", {type:"text", value:car0[k] || ""}); gCar.appendChild(champ(CAR_LIB[k], iCar[k])); }); gCar.hidden = !gCar.children.length; }
   iCat.addEventListener("change", majCar);
@@ -250,7 +269,9 @@ function s2Fiche(v, ref0){
   c.appendChild(el("h4", {class:"s2-sous", text:"Identification"}));
   c.appendChild(el("div", {class:"s2-champs"}, champ("Code article", iRef, neuf ? "majuscules, sans espace : le code ne change plus ensuite" : ""), champ("Désignation", iDes), champ("Catégorie", iCat, "liste dans Paramètres"), champ("Sous-catégorie", iSf), champ("Propriétaire", iProp, "PERCKO ou TEK-TREND ; chaque mouvement garde aussi le sien"), champ("Unité de mesure", iU, nbMv ? "figée : " + nbMv + " mouvement(s)" : "")));
   c.appendChild(el("h4", {class:"s2-sous", text:"Approvisionnement et stock"}));
-  c.appendChild(el("div", {class:"s2-champs"}, champ("Fournisseur principal", iF), champ("Référence fournisseur", iRF), champ("Code-barres", iCb), champ("Stock minimum", iMin), champ("Stock maximum", iMax), champ("Emplacement principal", iE), wPrix));
+  c.appendChild(el("div", {class:"s2-champs"}, champ("Fournisseur principal", iF), champ("Référence fournisseur", iRF), champ("Code-barres", iCb), champ("Stock minimum", iMin), champ("Stock maximum", iMax), champ("Emplacement principal", iE), champ("Conditionnement", iCond, "quantité par cône, rouleau, carton…"), champ("Délai d'approvisionnement", iDel, "en jours"), wPrix));
+  c.appendChild(el("h4", {class:"s2-sous", text:"Client PERCKO"}));
+  c.appendChild(el("div", {class:"s2-champs"}, wFam, el("label", {class:"s2-coche"}, iCv, el("span", {text:"Visible dans l'état envoyé au client PERCKO"}))));
   c.appendChild(el("h4", {class:"s2-sous", text:"Caractéristiques"})); c.appendChild(gCar);
   c.appendChild(el("div", {class:"s2-champs"}, champ("Documents / fiche technique", iDocs), el("label", {class:"s2-coche"}, iAct, el("span", {text:"Article actif"}))));
   majCar(); majPrix();
@@ -268,7 +289,8 @@ function s2Fiche(v, ref0){
         /* on GARDE les autres réglages de l'article (familles produit, conditionnement, délai…) */
         var sp = JSON.parse(JSON.stringify(S.sp[ref] || {}));
         Object.assign(sp, {prop:iProp.value, sfam:cleanTxt(iSf.value), fourn:cleanTxt(iF.value), refF:cleanTxt(iRF.value), cb:cleanTxt(iCb.value), seuil:mn || 0, smax:mx || 0, empl:cleanTxt(iE.value),
-          prix:iProp.value === "TEK-TREND" ? numStk(iP.value) || 0 : 0, car:car, docs:cleanTxt(iDocs.value), inactif:!iAct.checked});
+          prix:iProp.value === "TEK-TREND" ? numStk(iP.value) || 0 : 0, car:car, docs:cleanTxt(iDocs.value), inactif:!iAct.checked,
+          cond:numStk(iCond.value) || 0, delai:Math.round(numStk(iDel.value)) || 0, clientVisible:!!iCv.checked, pfam:pfamArr(ref).filter(function(f){ return PERCKO_FAMILLES.indexOf(f) < 0; }).concat(famCheckboxesValeurs(idF, "s2-fam-"))});
         Object.keys(sp).forEach(function(k){ var x = sp[k]; if (!x || (Array.isArray(x) && !x.length) || (typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)) delete sp[k]; });
         if (JSON.stringify(sp) !== JSON.stringify(S.sp[ref] || {})) stkEcrire("sp", ref, Object.keys(sp).length ? sp : null);
         var old = S.mat[ref] || [], rec = [des, iCat.value, u]; if (old[3]) rec.push(old[3]);
@@ -415,12 +437,12 @@ function s2Receptions(v){
 }
 function s2Sorties(v){
   if (ui.s2Form){ s2Saisie(v, ui.s2Form); return; }
-  var c = carteS2("Sorties", "doc", lectureSeule() ? null : el("span", {class:"s2-act"}, el("button", {class:"btn small", text:"+ Sortie (production, maintenance, autre)", onclick:function(){ ui.s2Form = "S"; render(); }}), el("button", {class:"btn small sec", text:"Mise au rebut", onclick:function(){ ui.s2Form = "P"; render(); }})));
+  var E = etatStock(), z = el("div", {class:"s2-ancien"}); stkSorties(z, E); v.appendChild(z);
+  var c = carteS2("Autres sorties et dernières sorties", "doc", lectureSeule() ? null : el("span", {class:"s2-act"}, el("button", {class:"btn small", text:"+ Sortie (production, maintenance, autre)", onclick:function(){ ui.s2Form = "S"; render(); }}), el("button", {class:"btn small sec", text:"Mise au rebut", onclick:function(){ ui.s2Form = "P"; render(); }})));
   var rec = mvListe().filter(function(m){ return m.t === "S" || m.t === "P"; }).sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : (b.ts || 0) - (a.ts || 0); }).slice(0, 12);
-  c.appendChild(el("p", {class:"mut", text:"Sortie vers une commande, par étape (coupe, assemblage, confection, emballage) avec les besoins de la nomenclature : ci-dessous."}));
+  c.appendChild(el("p", {class:"mut", text:"Sorties sans commande : maintenance d'une machine, consommables, rebut, autre motif."}));
   c.appendChild(rec.length ? mvTable(rec) : videS2("Aucune sortie."));
   v.appendChild(c);
-  var E = etatStock(), z = el("div", {class:"s2-ancien"}); stkSorties(z, E); v.appendChild(z);
 }
 
 /* ---------- 8. Stock production (besoins par commande) ---------- */
@@ -504,11 +526,15 @@ function s2Parametres(v){
     var vals = (cfg[cle] && cfg[cle].length ? cfg[cle] : def).slice(), ta = el("textarea", {rows:"5"}); ta.value = vals.join("\n");
     return el("label", {class:"s2-ch"}, el("span", {text:titre}), ta, el("small", {text:aide}));
   }
+  var et0 = (cfg.etapes || []).map(function(e){ return e[1]; }), taE = el("textarea", {rows:"4"}); taE.value = et0.join("\n");
+  var bEt = el("label", {class:"s2-ch"}, el("span", {text:"Étapes de sortie ajoutées"}), taE, el("small", {text:"une par ligne, en plus de : " + ETAPES_MAT.map(function(e){ return e[1]; }).join(", ")}));
   var bC = bloc("Catégories ajoutées", "cats", STK_CATS_DEF, "une par ligne ; Tissu, Colle, Accessoire et Packaging existent toujours"), bU = bloc("Unités ajoutées", "unites", [], "une par ligne, en plus de : " + STK_UNITES.join(", ")), bE = bloc("Emplacements", "emps", [], "une par ligne (ex. Magasin A, Rayon 2, Atelier coupe)");
-  c.appendChild(el("div", {class:"s2-champs"}, bC, bU, bE));
+  c.appendChild(el("div", {class:"s2-champs"}, bC, bU, bE, bEt));
   if (!lectureSeule()) c.appendChild(el("div", {class:"actions s2-pied-f"}, el("button", {class:"btn", text:"✔ Enregistrer les paramètres", onclick:function(){
     var lire = function(b){ return sortedUniqueKeep(b.querySelector("textarea").value.split(/\n/).map(cleanTxt).filter(Boolean)); };
-    commit(function(){ stkEcrireCfg({cats:lire(bC), unites:lire(bU), emps:lire(bE), maj:today(), u:utilisateur()}); }, "Paramètres enregistrés");
+    var anc = {}; (cfg.etapes || []).forEach(function(e){ anc[e[1]] = e[0]; });
+    var etapes = lire(bEt).map(function(n){ return [anc[n] || "X-" + slugRef(n).slice(0, 20), n]; });
+    commit(function(){ stkEcrireCfg({cats:lire(bC), unites:lire(bU), emps:lire(bE), etapes:etapes, maj:today(), u:utilisateur()}); }, "Paramètres enregistrés");
   }})));
   v.appendChild(c);
 }

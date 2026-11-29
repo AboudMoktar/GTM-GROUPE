@@ -14,7 +14,7 @@ const CAP = process.env.CAPTURES || '';
     S.mat['ESS-PIECE'] = ['Courroie machine (essai)', 'Accessoire', 'pièce'];
     S.sp['ESS-FIL-NOIR'] = {prop:'TEK-TREND', seuil:10, prix:2.5};
     S.sp['ESS-TISSU-A'] = {prop:'PERCKO', seuil:5};
-    S.sp['ESS-PIECE'] = {prop:'TEK-TREND', seuil:1, pfam:['Gilet'], delai:7};
+    S.sp['ESS-PIECE'] = {prop:'TEK-TREND', seuil:1, pfam:['Brassière'], delai:7};
     const mv = (id, o) => { S.mv[id] = Object.assign({id, d:'2026-11-20', ts:Date.now()}, o); };
     mv('m1', {t:'E', ref:'ESS-FIL-NOIR', q:30});
     mv('m2', {t:'S', ref:'ESS-FIL-NOIR', q:8, st:'production'});
@@ -48,9 +48,27 @@ const CAP = process.env.CAPTURES || '';
     const iRF = Array.from(document.querySelectorAll('.s2-ch')).filter(c => /Référence fournisseur/.test(c.textContent))[0].querySelector('input'); iRF.value = 'REF-F-1';
     Array.from(document.querySelectorAll('.s2-pied-f .btn')).filter(x => /Enregistrer/.test(x.textContent))[0].click();
     const sp = S.sp['ESS-PIECE'];
-    out.push(['fiche article enregistrée sans perdre les réglages', champs.length > 5 && sp.refF === 'REF-F-1' && sp.delai === 7 && sp.pfam && sp.pfam[0] === 'Gilet' && sp.prop === 'TEK-TREND']);
+    out.push(['fiche article enregistrée sans perdre les réglages ' , champs.length > 5 && sp.refF === 'REF-F-1' && sp.delai === 7 && sp.pfam && sp.pfam[0] === 'Brassière' && sp.prop === 'TEK-TREND']);
     return out;
   });
+  // besoins par commande : le détail (conso unitaire × pièces à couper) redonne exactement les besoins de la nomenclature
+  r.push(...await p.evaluate(() => {
+    const out = []; normaliserAssemblage(); if (appliquerMajNomenclature()) assurerTissus(); majBrassiere(); giletRenewCult();
+    ['S', 'M', 'L', 'XL', 'XXL'].forEach(z => { if (!S.nomen.some(n => n.lib === 'BRASSIÈRE A-B' && n.size === z)) S.nomen.push({model:'BRASSIÈRE', lib:'BRASSIÈRE A-B', size:z, t1:'Renew Cult Noir', t2:'', cc:0, ca:0.287, ca2:0, colle:0}); });
+    if (!S.nomen.some(n => n.lib === 'EXOSQUELETTE')) S.nomen.push({model:'EXOSQUELETTE', lib:'EXOSQUELETTE', size:'TU', t1:'', t2:'', cc:0, ca:0, ca2:0, colle:0});
+    const L = (id, lib, sz, q) => ({id, lot:'PK202612-1', year:2026, client:'NEOLYS', model:modelOf(lib), lib, size:sz, qty:q, cc:0});
+    S.lines.push(L('P1', 'PHARMA_HOMME COL V NOIR', 'M', 100), L('P2', 'PHARMA_HOMME COL V NOIR', 'XXXL', 40), L('G1', 'Gilet homme noir', 'L', 60), L('B1', 'BRASSIÈRE A-B', 'M', 50), L('E1', 'EXOSQUELETTE', 'TU', 20));
+    S.lots['PK202612-1'] = {ready:'2026-11-29'};
+    const a = besoinsMatieres('PK202612-1'), d = besoinsDetail('PK202612-1'); let ko = [];
+    Object.keys(a).forEach(r => Object.keys(a[r]).forEach(e => { if (e === 'tot') return; const t = r2((d[r] && d[r][e] || []).reduce((x, y) => x + y.q, 0)); if (Math.abs(t - a[r][e]) > 0.02) ko.push(r + '/' + e + ' ' + t + '≠' + a[r][e]); }));
+    out.push(['détail des consommations = besoins de la commande (' + Object.keys(a).length + ' matières)' + (ko.length ? ' : ' + ko.slice(0, 6).join(' | ') : ''), ko.length === 0]);
+    const pc = (d['ADH-VIX1711C-175'] || {}).GADH || [];
+    out.push(['conso unitaire par taille (colle Pharma XXXL 0,33)', pc.some(x => x.size === 'XXXL' && x.cu === 0.33)]);
+    // Sorties de la Gestion de stock : commande choisie, conso unitaire affichée
+    window.parent.STOCK_ALLER = null; ui.stk = null; stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'GADH'; render();
+    out.push(['sortie par commande en tête des Sorties, avec la conso unitaire', !!document.querySelector('#view .s2-ancien details.cu-det') && /Conso unitaire/.test(document.querySelector('#view .s2-ancien').textContent)]);
+    return out;
+  }));
   // saisie d'une sortie avec confirmation et contrôle de quantité
   await p.evaluate(() => { stockAller('sor'); ui.s2Form = 'S'; render(); });
   await p.fill('.s2-ch input[data-lc-liste="s2-dl-art"]', 'ESS-FIL-NOIR'); await p.dispatchEvent('.s2-ch input[data-lc-liste="s2-dl-art"]', 'change');
@@ -65,6 +83,7 @@ const CAP = process.env.CAPTURES || '';
     for (const [sec, nom] of [['tb', 'tableau'], ['art', 'articles'], ['etat', 'stock'], ['mv', 'mouvements']]){
       await p.evaluate(x => stockAller(x), sec); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-${nom}-pc.png`, fullPage:true});
     }
+    await p.evaluate(() => { stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'CONF'; render(); const d = document.querySelector('details.cu-det'); if (d) d.open = true; }); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-sorties-commande-pc.png`, fullPage:true});
     await p.setViewportSize({width:390, height:844}); await p.evaluate(() => stockAller('tb')); await p.waitForTimeout(150); await p.screenshot({path:`${CAP}/stock-tableau-mobile.png`, fullPage:true});
   }
   // dans GTM : carte d'accueil, barre latérale à 12 sections, iframe vue=stock pilotée par la barre
@@ -84,6 +103,15 @@ const CAP = process.env.CAPTURES || '';
       r.push(['barre latérale : 12 sections', await q.evaluate(() => navItems().length === 12 && navItems()[0].tab === 'stock-tb')]);
       await q.evaluate(() => nav('stock-mv')); await q.waitForTimeout(300);
       r.push(['la barre change de section sans recharger l\'iframe', await q.evaluate(() => { const f = document.getElementById('stock-frame'); return f.contentWindow.ui.stk === 'mv' && !!f.contentWindow.document.querySelector('.s2-mv, .s2-vide'); })]);
+      await q.evaluate(() => nav('stock-tb')); await q.waitForTimeout(300);
+    }
+    if (nom === 'pc'){
+      // « Saisir une sortie » depuis une commande : la Gestion de stock s'ouvre sur les Sorties de la commande
+      await q.evaluate(() => { activeModule = 'commandes'; renderShell(); ouvrirStockSortie('PKX', 'GADH'); });
+      await q.waitForFunction(() => { const f = document.getElementById('stock-frame'); return f && f.contentWindow && f.contentWindow.ui && f.contentWindow.ui.stk === 'sor'; }, null, {timeout:20000}).catch(() => {});
+      const z = await q.evaluate(() => { const w = document.getElementById('stock-frame').contentWindow; return [activeModule, activeTab, w.ui.s2Lot, w.ui.stDest, !!window.STOCK_ALLER]; });
+      r.push(['« Saisir une sortie » ouvre Gestion de stock › Sorties sur la commande ', z.join('|') === 'stock|stock-sor|PKX|GADH|false']);
+      r.push(['onglet Stock du suivi : accès direct au module', await q.evaluate(() => stockModuleAccessible())]);
       await q.evaluate(() => nav('stock-tb')); await q.waitForTimeout(300);
     }
     if (CAP) await q.screenshot({path:`${CAP}/stock-gtm-${nom}.png`});

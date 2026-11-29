@@ -167,3 +167,14 @@ table.s2-t tbody tr:hover td{background:var(--s2-clair)}
   .s2-champs{grid-template-columns:1fr}
   .s2-filtres>select,.s2-filtres>input{flex:1 1 46%}
 }
+
+/* consommations unitaires dans la sortie par commande (29/11/2026) */
+.cu-det{margin-top:4px;font-size:12px}
+.cu-det summary{cursor:pointer;color:var(--s2-bleu,#1F5FBF);font-weight:500}
+.cu-det table.cu-t{margin-top:6px;font-size:12px;width:auto}
+.cu-det table.cu-t td,.cu-det table.cu-t th{padding:3px 8px}
+.s2-retour{margin:0 0 10px}
+.stk-lien p{margin:8px 0}
+html.vue-stock .s2-ancien table.stk td,html.vue-stock .s2-ancien table.stk td *,.cu-det,.cu-det *{text-transform:none!important;letter-spacing:normal}
+html.vue-stock .s2-ancien>.card{border:1px solid var(--line);border-radius:14px;box-shadow:var(--s2-ombre);background:var(--s2-carte)}
+html.vue-stock .s2-ancien>.card h2{color:var(--s2-navy)}
