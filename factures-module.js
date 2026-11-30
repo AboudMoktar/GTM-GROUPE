@@ -237,8 +237,16 @@ function renderFactListe(main){
   Object.values(l).forEach(f => { if(!f || f.statut !== 'emise') return; const t = factTotaux(f, l), st = factStatut(f, l);
     if(String(f.date || '').slice(0, 4) === kt.an){ if(f.type === 'avoir') kt.total -= t.ttc; else { kt.total += t.ttc; kt.paye += t.paye; kt.nb++; } }
     if(st === 'retard') kt.retard += t.reste; });
-  b.innerHTML = `
-    <div class="kpi-mini-grid fact-kpis">
+  /* TEK-TREND : carte principale (identité « Gestion du rendement », 30/11/2026), mêmes montants que les tuiles */
+  const heroF = soc === 'tek' && typeof tkHero === 'function' ? tkHero({
+    anneau:{pct:kt.total > 0 ? kt.paye / kt.total * 100 : null, lib:'Encaissé', etat:k.retard ? 'warn' : 'ok'},
+    chiffre:{val:fmtDT(kt.total), lib:'Facturés en ' + kt.an + ' · ' + kt.nb + ' facture(s)', icone:'euro'},
+    puces:[{val:fmtDT(k.aEncaisser), lib:'reste à encaisser', etat:k.aEncaisser ? 'warn' : 'ok', clic:"factFiltre='apayer'; nav('fact-liste')"},
+      {val:k.retard ? fmtDT(kt.retard) : '✓', lib:k.retard ? 'en retard' : 'aucun retard', etat:k.retard ? 'bad' : 'ok', clic:"factFiltre='retard'; nav('fact-liste')"},
+      {val:fmtDT(k.caMois), lib:'HT facturés ce mois', clic:"factFiltre='tous'; nav('fact-liste')"}],
+    devise:'Ensemble pour la performance'}) : '';
+  b.innerHTML = heroF + `
+    <div class="kpi-mini-grid fact-kpis"${heroF ? ' hidden style="display:none"' : ''}>
       <div onclick="factFiltre='tous'; nav('fact-liste')" class="kpi-mini"><div class="fk-v">${fmtDT(kt.total).replace(' €', '')}</div><div class="fk-l">€ facturés en ${kt.an}</div><div class="fk-s">${kt.nb} facture(s) · payé ${fmtDT(kt.paye)}</div></div>
       <div onclick="factFiltre='apayer'; nav('fact-liste')" class="kpi-mini"><div class="fk-v">${fmtDT(k.aEncaisser).replace(' €', '')}</div><div class="fk-l">€ reste à encaisser</div><div class="fk-s">${nb.apayer || 0} facture(s)</div></div>
       <div onclick="factFiltre='retard'; nav('fact-liste')" class="kpi-mini${k.retard ? ' fk-alerte' : ' fk-ok'}"><div class="fk-v">${k.retard ? fmtDT(kt.retard).replace(' €', '') : '✓'}</div><div class="fk-l">${k.retard ? '€ en retard' : 'aucun retard'}</div><div class="fk-s">${k.retard ? k.retard + ' facture(s) à plus de 30 jours' : 'tout est dans les délais'}</div></div>

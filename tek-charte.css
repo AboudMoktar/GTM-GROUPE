@@ -17,55 +17,50 @@
 }
 
 /* ---------- 1. Bandeau d'en-tête commun ---------- */
+/* Image officielle (30/11/2026) : bandeau-tek.jpg (ordinateur, 1120 px) et bandeau-tek-m.jpg (téléphone, 560 px),
+   partie photo de l'image TEK-TREND (atelier, cônes noir et gris) avec ses deux lignes diagonales bleues :
+   les lignes viennent de l'image, elles ne sont pas redessinées. Proportions gardées (cover), recadrage sur les cônes. */
 .tk-bandeau{display:none}
-html.tk-charte .tk-bandeau{display:block;position:relative;overflow:hidden;height:150px;margin:0 auto;max-width:1480px;
-  background:linear-gradient(100deg,#FFFFFF 0%,#F5F9FF 40%,#EAF2FD 100%);border-bottom:1px solid var(--tk-ligne)}
-html.tk-charte .tk-bd-tx{position:relative;z-index:3;height:100%;display:flex;flex-direction:column;justify-content:center;padding:0 32px;max-width:52%}
-html.tk-charte .tk-bd-tx h1{margin:0;font-size:38px;line-height:1.05;font-weight:800;letter-spacing:-.02em;color:var(--tk-marine);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-html.tk-charte .tk-bd-tx p{margin:6px 0 0;font-size:19px;font-style:italic;font-weight:600;color:var(--tk-marine-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-html.tk-charte .tk-bd-tx i{display:block;width:72px;height:4px;border-radius:4px;margin-top:12px;background:var(--tk-vif)}
-/* photo : coupe en biais, fondu vers le titre */
-html.tk-charte .tk-bd-photo{position:absolute;z-index:1;top:0;right:0;bottom:0;width:56%;background:url('./bandeau-tek.jpg') 70% 50% / cover no-repeat;
-  -webkit-clip-path:polygon(15% 0,100% 0,100% 100%,0 100%);clip-path:polygon(15% 0,100% 0,100% 100%,0 100%)}
-html.tk-charte .tk-bd-photo::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(234,242,253,.55) 0%,rgba(234,242,253,0) 30%)}
-/* deux lignes diagonales parallèles, bleu clair → bleu */
-html.tk-charte .tk-bd-l{position:absolute;z-index:2;top:-20%;bottom:-20%;border-radius:4px;transform:skewX(-31deg);transform-origin:bottom left;
-  background:linear-gradient(180deg,#A9CBFA 0%,#5E98EE 55%,#2E6FD6 100%)}
-html.tk-charte .tk-bd-l1{left:calc(44% - 34px);width:9px;opacity:.9}
-html.tk-charte .tk-bd-l2{left:calc(44% - 10px);width:4px;opacity:.75}
+html.tk-charte .tk-bandeau{display:block;position:relative;overflow:hidden;height:196px;margin:0 auto;max-width:1480px;
+  background:radial-gradient(120% 160% at 0% 100%,#D6E6FB 0%,rgba(214,230,251,0) 55%),linear-gradient(100deg,#FFFFFF 0%,#F2F7FE 45%,#E6EFFC 100%);border-bottom:1px solid var(--tk-ligne)}
+html.tk-charte .tk-bd-tx{position:relative;z-index:3;height:100%;display:flex;flex-direction:column;justify-content:center;padding:0 36px;max-width:56%}
+html.tk-charte .tk-bd-tx h1{margin:0;font-size:46px;line-height:1.05;font-weight:800;letter-spacing:-.02em;color:var(--tk-marine);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.tk-charte .tk-bd-tx p{margin:8px 0 0;font-size:21px;font-style:italic;font-weight:500;color:var(--tk-marine-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.tk-charte .tk-bd-tx i{display:block;width:150px;height:6px;border-radius:6px;margin-top:16px;background:linear-gradient(90deg,var(--tk-vif) 0%,var(--tk-vif) 45%,rgba(29,111,229,0) 100%)}
+html.tk-charte .tk-bd-photo{position:absolute;z-index:1;top:0;right:0;bottom:0;width:min(52%,620px);background:url('./bandeau-tek.jpg') 62% 58% / cover no-repeat;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 9%);mask-image:linear-gradient(90deg,transparent 0%,#000 9%)}
+html.tk-charte .tk-bd-l{display:none}
 @media (min-width:1024px){
-  html.tk-charte .tk-bandeau{margin-top:var(--top-h,56px)}
+  html.tk-charte .tk-bandeau{margin-top:var(--top-h,56px);border-radius:0 0 18px 18px;width:calc(100% - 64px)}
   html.tk-charte.tk-avec-bandeau main{padding-top:20px !important}
-  html.tk-charte .tk-bandeau{border-radius:0 0 18px 18px;width:calc(100% - 64px)}
 }
-@media (min-width:1024px) and (max-width:1279px){ html.tk-charte .tk-bandeau{width:calc(100% - 48px)} html.tk-charte .tk-bd-tx h1{font-size:32px} }
+@media (min-width:1024px) and (max-width:1279px){
+  html.tk-charte .tk-bandeau{width:calc(100% - 48px);height:176px}
+  html.tk-charte .tk-bd-tx h1{font-size:36px} html.tk-charte .tk-bd-tx p{font-size:18px}
+  html.tk-charte .tk-bd-photo{width:min(50%,520px)}
+}
 @media (max-width:1023px){
-  html.tk-charte .tk-bandeau{height:104px;border-radius:0;width:100%;max-width:none;margin:0}
-  html.tk-charte .tk-bd-tx{padding:0 16px;max-width:62%}
-  html.tk-charte .tk-bd-tx h1{font-size:24px}
-  html.tk-charte .tk-bd-tx p{font-size:14px;margin-top:3px}
-  html.tk-charte .tk-bd-tx i{width:48px;height:3px;margin-top:8px}
-  html.tk-charte .tk-bd-photo{width:46%}
-  html.tk-charte .tk-bd-l1{left:calc(54% + 4px);width:6px}
-  html.tk-charte .tk-bd-l2{left:calc(54% + 20px);width:3px}
+  html.tk-charte .tk-bandeau{height:112px;border-radius:0;width:100%;max-width:none;margin:0}
+  html.tk-charte .tk-bd-tx{padding:0 16px;max-width:60%}
+  html.tk-charte .tk-bd-tx h1{font-size:25px}
+  html.tk-charte .tk-bd-tx p{font-size:14px;margin-top:4px}
+  html.tk-charte .tk-bd-tx i{width:70px;height:4px;margin-top:9px}
+  html.tk-charte .tk-bd-photo{width:min(48%,300px);background-image:url('./bandeau-tek-m.jpg');background-position:66% 55%}
   html.tk-charte.tk-avec-bandeau:not(.tk-cadre) main{padding-top:12px !important}
   /* téléphone : les sous-modules en cadre (Suivi des commandes, Gestion de stock) gardent tout l'écran entre les deux barres */
   html.tk-charte.tk-cadre .tk-bandeau{display:none}
 }
 @media (max-width:480px){
-  html.tk-charte .tk-bandeau{height:84px}
-  html.tk-charte .tk-bd-tx{max-width:70%;padding:0 14px}
+  html.tk-charte .tk-bandeau{height:92px}
+  html.tk-charte .tk-bd-tx{max-width:64%;padding:0 14px}
   html.tk-charte .tk-bd-tx h1{font-size:19px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
   html.tk-charte .tk-bd-tx p{font-size:12.5px}
   html.tk-charte .tk-bd-tx i{display:none}
-  html.tk-charte .tk-bd-photo{width:38%}
-  html.tk-charte .tk-bd-l1{left:calc(62% - 4px);width:5px}
-  html.tk-charte .tk-bd-l2{left:calc(62% + 10px);width:2px}
+  html.tk-charte .tk-bd-photo{width:44%}
 }
 html.tk-charte[data-theme="dark"] .tk-bandeau{background:linear-gradient(100deg,#111A2B 0%,#14223A 60%,#18294A 100%);border-color:#223049}
 html.tk-charte[data-theme="dark"] .tk-bd-tx h1{color:#E8EFFA}
 html.tk-charte[data-theme="dark"] .tk-bd-tx p{color:#9CC3F5}
-html.tk-charte[data-theme="dark"] .tk-bd-photo::after{background:linear-gradient(90deg,rgba(20,34,58,.6) 0%,rgba(20,34,58,0) 35%)}
 @media print{ .tk-bandeau,.tk-pied{display:none !important} }
 
 /* ---------- 2. Barre d'état (ordinateur) ---------- */
@@ -134,6 +129,6 @@ html.tk-charte[data-theme="dark"] .rh2-hero{background:linear-gradient(100deg,#1
 
 /* ---------- 6. Sous-modules en cadre (Suivi des commandes, Gestion de stock) : le cadre tient sous le bandeau, la page ne défile pas ---------- */
 @media (min-width:1024px){
-  html.tk-charte main .suivi-frame{height:calc(100vh - 56px - 150px - 20px - 42px) !important;min-height:360px}
+  html.tk-charte main .suivi-frame{height:calc(100vh - 56px - 196px - 20px - 42px) !important;min-height:360px}
   html.tk-charte main:has(.suivi-frame){padding-bottom:42px !important}
 }

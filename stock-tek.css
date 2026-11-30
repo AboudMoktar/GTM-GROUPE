@@ -193,3 +193,5 @@ table.s2-imp td small{display:block;color:var(--mut);font-size:11.5px;margin-top
 .s2-tete-doc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;margin:6px 0}
 .s2-tete-doc .s2-info{margin:0;flex:1}
 table.s2-t tr.s2-sel td{background:var(--s2-clair)}
+/* tableau de bord : la carte principale reprend les tuiles (30/11/2026) */
+.s2-kpis.s2-kpis-sec{display:none}

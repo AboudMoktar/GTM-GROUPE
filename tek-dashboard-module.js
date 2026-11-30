@@ -121,6 +121,26 @@ function tdChaineResume(T){
 function tdJauge(titre, valeur, dest){
   return `<div onclick="chooseModule('${dest}')" style="cursor:pointer;">${ddJaugeP(titre, valeur)}</div>`;
 }
+/* carte principale (identité « Gestion du rendement », 30/11/2026) : mêmes valeurs que les jauges d'avant,
+   hiérarchisées — rendement et pièces du jour en grand, puis chaîne, présence et commandes. Aucun calcul nouveau. */
+function tdHero(D){
+  if(typeof tkHero !== 'function') return '';
+  const pct = v => (typeof tkHeroPct === 'function' ? tkHeroPct(v) : (v == null ? '—' : Math.round(v) + ' %'));
+  const et = v => v == null ? 'nul' : v >= 90 ? 'ok' : v >= 70 ? 'warn' : 'bad';
+  const rp = D.prod.pieces ? D.prod.rend : null;
+  return tkHero({
+    clic:"chooseModule('rendement')",
+    anneau:{pct:rp, lib:'Rendement'},
+    chiffre:{val:D.prod.pieces, lib:'Pièces produites aujourd\'hui', icone:'cube'},
+    puces:[
+      {val:pct(D.chaine.rend), lib:'rendement chaîne', etat:et(D.chaine.rend), clic:"chooseModule('chaine')"},
+      {val:pct(D.emp.presence), lib:'présence', etat:et(D.emp.presence), clic:"chooseModule('rh')"},
+      {val:pct(D.cmd.avancement), lib:'avancement commandes', etat:'', clic:"chooseModule('commandes')"}
+    ],
+    barre:D.prod.obj ? {pct:D.prod.pieces / D.prod.obj * 100, lib:'Objectif : ' + D.prod.obj + ' pièces', badge:pct(rp), badgeLib:'de l\'objectif'} : null,
+    devise:'Ensemble pour la performance'
+  });
+}
 function tdRender(main){
   let D;
   try { D = tdDonnees(); } catch(e) { console.error('Tableau de bord TEK-TREND', e); main.innerHTML = '<div class="card"><div class="dd-vide">Tableau de bord indisponible pour le moment.</div></div>'; return; }
@@ -128,17 +148,11 @@ function tdRender(main){
   main.innerHTML = `
     <div class="pg-tete"><div><h2 class="pg-titre">Tableau de bord TEK-TREND</h2><div class="pg-sous">${esc(jour)}</div></div></div>
     <div class="td-wrap">
-      <div class="dd-jauges4">
-        ${tdJauge('Rendement production', D.prod.pieces ? D.prod.rend : null, 'rendement')}
-        ${tdJauge('Rendement chaîne', D.chaine.rend, 'chaine')}
-        ${tdJauge('Présence du personnel', D.emp.presence, 'rh')}
-        ${tdJauge('Avancement commandes', D.cmd.avancement, 'commandes')}
-      </div>
+      ${tdHero(D)}
       <div class="dd-boites">
-        ${ddBoite(D.prod.pieces, 'Pièces produites', 'ok', "chooseModule('rendement')")}
-        ${ddBoite(D.prod.arrets, 'Arrêts signalés', D.prod.arrets ? 'bad' : 'nul', "chooseModule('rendement')")}
         ${ddBoite(D.emp.present + '/' + D.emp.total, 'Présents', 'ok', "chooseModule('rh')")}
         ${ddBoite(D.emp.absent + D.emp.conge + D.emp.maladie + D.emp.autorisee + D.emp.injustifiee + D.emp.autre, 'Absents (toutes causes)', 'bad', "chooseModule('rh')")}
+        ${ddBoite(D.prod.arrets, 'Arrêts signalés', D.prod.arrets ? 'bad' : 'nul', "chooseModule('rendement')")}
         ${ddBoite(D.cmd.nb, 'Commandes en cours', 'nul', "chooseModule('commandes')")}
         ${ddBoite(D.cmd.gadh, 'Lots chez la GADH', D.cmd.gadh ? 'bad' : 'nul', "chooseModule('commandes')")}
       </div>

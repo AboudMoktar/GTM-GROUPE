@@ -72,7 +72,14 @@ function renderChaineTableau(m){
   const cl = t.calc.filter(x => x.c.obj > 0).sort((a, b) => (b.c.rend || 0) - (a.c.rend || 0));
   const maxv = Math.max(1, ...per.map(p => Math.max(p.q, p.o)));
   const graphe = per.length ? `<div style="display:flex;align-items:flex-end;gap:5px;height:130px;">${per.map(p => `<div style="flex:1;text-align:center;font-size:9px;color:var(--ink-soft);"><div style="height:100px;display:flex;align-items:flex-end;justify-content:center;gap:2px;"><i style="width:45%;background:#2563EB;height:${Math.round(p.q / maxv * 100)}%;border-radius:4px 4px 0 0;" title="Pièces ${p.q}"></i><i style="width:45%;background:var(--surface-3);height:${Math.round(p.o / maxv * 100)}%;border-radius:4px 4px 0 0;" title="Objectif ${p.o}"></i></div>${p.date.slice(8)}/${p.date.slice(5, 7)}</div>`).join('')}</div><div style="font-size:11px;color:var(--ink-soft);margin-top:4px;">Bleu : pièces · Gris : objectif</div>` : buildEmptyState('Pas encore de saisie', 'Les jours saisis dans la Fiche apparaîtront ici.');
-  m.innerHTML = `<div class="card">${scTitre('Suivi chaîne — aujourd\'hui', `<button class="btn btn-primary" onclick="fcDate=null;nav('fiche-chaine')">Saisir la fiche</button>`)}${fcKpisHTML(t)}</div>
+  /* carte principale (identité « Gestion du rendement », 30/11/2026) : valeurs du jour déjà calculées (scTotalJour) */
+  const hero = typeof tkHero === 'function' && activeSociete === 'tek' ? tkHero({
+    anneau:{pct:t.rend, lib:'Rendement chaîne'},
+    chiffre:{val:t.q, lib:'Pièces chaîne aujourd\'hui', icone:'chaine'},
+    puces:[{val:t.pres + '/' + t.n, lib:'ouvrières présentes', etat:'ok'}, {val:t.p + ' min', lib:'pertes', etat:t.p ? 'bad' : ''}],
+    barre:t.o ? {pct:t.q / t.o * 100, lib:'Objectif chaîne : ' + t.o + ' pièces', badge:tkHeroPct(t.rend), badgeLib:'de l\'objectif'} : null,
+    devise:'Ensemble pour la performance'}) : '';
+  m.innerHTML = hero + `<div class="card">${scTitre('Suivi chaîne — aujourd\'hui', `<button class="btn btn-primary" onclick="fcDate=null;nav('fiche-chaine')">Saisir la fiche</button>`)}${fcKpisHTML(t)}</div>
     <div class="card" style="margin-top:12px;">${scTitre('Par ouvrière (aujourd\'hui)')}${cl.length ? cl.map(x => scBarreLigne(x.e.nom + ' · ' + x.poste, x.c.qty + '/' + x.c.obj + ' · ' + Math.round(x.c.rend || 0) + ' %', x.c.rend || 0)).join('') : buildEmptyState('Aucune donnée', 'Aucune ouvrière avec objectif aujourd\'hui.')}</div>
     <div class="card" style="margin-top:12px;">${scTitre('14 derniers jours')}${graphe}</div>`;
 }

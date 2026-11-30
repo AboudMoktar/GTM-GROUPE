@@ -517,6 +517,13 @@ function renderRHDashboard(container){
       </div>
     </section>
 
+    ${typeof tkHero === 'function' && typeof activeSociete !== 'undefined' && activeSociete === 'tek' ? tkHero({
+      anneau:{pct:effectif && nonRenseignes.length < effectif ? tauxPresence : null, lib:'Présence'},
+      chiffre:{val:presents.length + ' / ' + effectif, lib:'Présents ' + (isToday ? 'aujourd\'hui' : 'le ' + date.split('-').reverse().join('/')), icone:'equipe'},
+      puces:[{val:retards.length, lib:'retards', etat:retards.length ? 'warn' : '', clic:'rhShowRetards()'}, {val:totalAbsents, lib:'absents', etat:totalAbsents ? 'bad' : '', clic:'rhShowAbsents()'}, {val:nbAnomalies, lib:'à traiter', etat:nbAnomalies ? 'bad' : 'ok'}],
+      barre:effectif ? {pct:(effectif - nonRenseignes.length) / effectif * 100, lib:'Pointage : ' + (effectif - nonRenseignes.length) + ' / ' + effectif + ' renseignés', badge:nonRenseignes.length, badgeLib:'non renseignés'} : null,
+      devise:'Ensemble plus loin'}) : ''}
+
     <div class="rh2-kpis">
       ${kpi('bleu', IC.team, effectif, 'Effectif', '', 'rhShowEffectif()')}
       ${kpi('vert', IC.ok, presents.length, 'Présents', effectif ? tauxPresence + ' % de l\'effectif' : '', 'rhShowPresents()')}

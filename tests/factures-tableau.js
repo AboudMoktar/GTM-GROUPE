@@ -46,8 +46,9 @@ const CAPTURES = process.env.CAPTURES || '';
     // retour à la liste
     await p.evaluate(() => percVueSet('liste')); await p.waitForTimeout(300);
     if (!mob) {
-      const k = await p.evaluate(() => Array.from(document.querySelectorAll('.fact-kpis .kpi-mini')).map(x => x.innerText.replace(/\s+/g, ' ').trim()));
-      r.push(['en-tête : total de l\'année, reste à encaisser, retards (montant et nombre), ce mois', k.length === 4 && /^1 950,00 € facturés en 2026 3 facture\(s\) · payé 1 050,00 €$/.test(k[0]) && /^901,00 € reste à encaisser 2 facture\(s\)$/.test(k[1]) && /^901,00 € en retard 2 facture\(s\)/.test(k[2])]);
+      // 30/11/2026 : TEK-TREND, la carte principale (identité « Gestion du rendement ») reprend les montants des tuiles
+      const h = await p.evaluate(() => { const x = document.querySelector('#main .tkh'); return x ? x.innerText.replace(/\s+/g, ' ').trim() : ''; });
+      r.push(['en-tête : total de l\'année, payé, reste à encaisser, retards, ce mois (' + h.slice(0, 160) + ')', /1 950,00 €/.test(h) && /Facturés en 2026 · 3 facture\(s\)/.test(h) && /901,00 € reste à encaisser/.test(h) && /901,00 € en retard/.test(h) && /ENCAISSÉ/i.test(h) && /53,8 %/.test(h)]);
     }
     if (CAPTURES) await p.screenshot({path: CAPTURES + '/factures-liste-' + w + '.png'});
     if (!mob) r.push(['retour à la vue Liste', await p.evaluate(() => !document.querySelector('.pt-t') && !!document.querySelector('.fact-ligne'))]);

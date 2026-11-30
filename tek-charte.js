@@ -37,7 +37,7 @@
     if (!b || b.nextElementSibling !== main){
       if (b) b.remove();
       b = document.createElement('div'); b.id = 'tk-bandeau'; b.className = 'tk-bandeau no-print'; b.setAttribute('role', 'banner');
-      b.innerHTML = '<div class="tk-bd-tx"><h1></h1><p></p><i></i></div><div class="tk-bd-l tk-bd-l1"></div><div class="tk-bd-l tk-bd-l2"></div><div class="tk-bd-photo" aria-hidden="true"></div>';
+      b.innerHTML = '<div class="tk-bd-tx"><h1></h1><p></p><i></i></div><div class="tk-bd-photo" aria-hidden="true"></div>';
       main.parentNode.insertBefore(b, main);
     }
     var titre = TK_MODULES[activeModule] || (typeof SOCIETES !== 'undefined' && SOCIETES.tek ? SOCIETES.tek.nom : 'TEK-TREND');
