@@ -36,9 +36,14 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['commandes enregistrées proposées', await p.locator('.xp-cmd .sx-chip').count() === 2]);
   await p.locator('.xp-cmd .sx-chip', {hasText: 'PK202610'}).click(); await p.waitForTimeout(150);
   r.push(['tableau : les modèles de la commande (+ exosquelettes et brassières, toujours proposés)', await p.evaluate(() => [...document.querySelectorAll('.xp-mx tbody tr')].filter(tr => !/exosquelette|brassi/i.test(tr.textContent)).length) === 1 && await cell('Lyne Pro Homme Gris', 'S').count() === 1 && await p.locator('text=Afficher tous les modèles').count() === 1]);
-  r.push(['reste du retour GADH en gris dans la case', await cell('Lyne Pro Homme Gris', 'S').getAttribute('placeholder') === '8']);
+  r.push(['quantité de la commande restant à emballer en gris dans la case', await cell('Lyne Pro Homme Gris', 'S').getAttribute('placeholder') === '20']);
+  const lim = await p.evaluate(() => cutQty(20, 'M'));
+  await cell('Lyne Pro Homme Gris', 'S').fill(String(lim + 1));
+  r.push(['au-delà de la quantité prévue à la coupe : case rouge', await cell('Lyne Pro Homme Gris', 'S').getAttribute('class') === 'trop']);
+  await cell('Lyne Pro Homme Gris', 'S').fill(String(lim));
+  r.push(['jusqu\'à la quantité à couper : pas de rouge', await cell('Lyne Pro Homme Gris', 'S').getAttribute('class') === 'plein']);
   await cell('Lyne Pro Homme Gris', 'S').fill('12'); await cell('Lyne Pro Homme Gris', 'M').fill('5');
-  r.push(['saisie libre, dépassement en rouge, total à jour', await cell('Lyne Pro Homme Gris', 'S').getAttribute('class') === 'trop' && (await p.locator('.xp-sticky .xp-tot').textContent()) === '17']);
+  r.push(['saisie libre, total à jour', (await p.locator('.xp-sticky .xp-tot').textContent()) === '17']);
   await p.click('text=Afficher tous les modèles'); await p.waitForTimeout(150);
   r.push(['tous les modèles du catalogue sur demande', await p.locator('.xp-mx tbody tr').count() >= 5 && await cell('Lyne Pro Homme Gris', 'S').inputValue() === '12']);
   // 3. commande pas encore enregistrée

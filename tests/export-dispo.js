@@ -22,13 +22,17 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   });
   r.push(['disponible = retour − déjà expédié', d.s === 50 && d.m === 50]);
   const cell = (sz) => p.locator('.xp-mx input[title^="LYNE PRO HOMME GRIS · ' + sz + ' "]');
-  r.push(['chiffre gris = disponible', await cell('S').getAttribute('placeholder') === '50' && await cell('M').getAttribute('placeholder') === '50']);
-  r.push(['info : déjà emballé ou expédié', /déjà emballé ou expédié 30, disponible 50/.test(await cell('S').getAttribute('title'))]);
+  // 30/11/2026 : chiffre gris = commandé restant à emballer ; rouge = au-delà de la quantité prévue à la coupe
+  r.push(['chiffre gris = commandé restant à emballer', await cell('S').getAttribute('placeholder') === '70' && await cell('M').getAttribute('placeholder') === '100']);
+  const limS = await p.evaluate(() => cutQty(100, 'M') - 30);
+  r.push(['info : déjà emballé ou expédié, reste, maximum prévu', new RegExp('déjà emballé ou expédié 30, reste à emballer 70, maximum prévu \\(coupe\\) ' + limS).test(await cell('S').getAttribute('title'))]);
+  await cell('S').fill(String(limS + 1));
+  r.push(['au-delà de la coupe prévue : rouge', await cell('S').getAttribute('class') === 'trop']);
   await cell('S').fill('70'); await cell('M').fill('20');
-  r.push(['dépassement signalé en rouge', await cell('S').getAttribute('class') === 'trop' && await cell('M').getAttribute('class') === 'plein']);
+  r.push(['dans la quantité prévue : pas de rouge', await cell('S').getAttribute('class') === 'plein' && await cell('M').getAttribute('class') === 'plein']);
   await p.locator('button', {hasText: 'Valider et carton suivant'}).click(); await p.waitForTimeout(500);
-  r.push(['dépassement permis : carton enregistré', await p.evaluate(() => S.exports[0].cartons.length === 1)]);
-  r.push(['carton suivant : disponible recalculé', await cell('S').getAttribute('placeholder') === '' && await cell('M').getAttribute('placeholder') === '30']);
+  r.push(['carton enregistré', await p.evaluate(() => S.exports[0].cartons.length === 1)]);
+  r.push(['carton suivant : reste à emballer recalculé', await cell('S').getAttribute('placeholder') === '' && await cell('M').getAttribute('placeholder') === '80']);
   // pièces mises en carton : « Emballée, prête à expédier » ; état de commande : une seule colonne « Emballés, prêts à expédier »
   const st = await p.evaluate(() => { const t = stageTotals(); return {s:t.S1, m:t.M1, col:(() => { const g = pkExports.etatCommandeGrid(null, 'PK202611'), h = g.rows[2].cells.map(x => x ? x.v : ''), i = h.indexOf('Emballés,\nprêts à expédier\nle 21/11'), rS = g.rows.find(r => r.cells[2] && r.cells[2].v === 'S'); return i > 0 && !h.some(v => /^Prêt à expédier le/.test(String(v))) && rS.cells[i].v === 70; })()}; });
   r.push(['carton enregistré : pièces « Emballée, prête à expédier »', st.s.emb === 100 && st.m.emb === 20 && !st.s.pret && !st.m.pret]);
