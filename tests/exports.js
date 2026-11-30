@@ -47,13 +47,15 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   await cell('Gilet Homme Noir', 'L').fill('7');
   r.push(['total du carton (deux commandes)', (await p.locator('.xp-sticky .xp-tot').textContent()) === '24']);
   r.push(['poids automatique : 12 kg (moins de 90 pièces)', await p.inputValue('.xp-cedit .xp-kg') === '12']);
-  await p.click('text=✔ Valider et carton suivant'); await p.waitForTimeout(300);
+  r.push(['bouton de validation dans le bandeau, nombre de pièces en direct', (await p.locator('.xp-sticky button.xp-valh').textContent()) === '✔ Valider · 24 pc' && !(await p.locator('.xp-sticky button.xp-valh').isDisabled())]);
+  await p.locator('.xp-sticky button.xp-valh2').click(); await p.waitForTimeout(300);
   ({ex: E} = await etat()); let c1 = E[0].cartons[0];
   const q = (c, id, lot, lib, sz) => c.it.filter(x => (id ? x[0] === id : (!x[0] && x[2] === lot && x[3] === lib && x[4] === sz))).reduce((a, x) => a + x[1], 0);
   r.push(['pièces rattachées à leur commande, ou libres', q(c1, 'A_S') === 12 && q(c1, 'A_M') === 5 && q(c1, null, 'PK202612', 'Gilet homme noir', 'L') === 7]);
   let mv = (await etat()).mv;
   r.push(['carton : seules les pièces des commandes enregistrées vont au suivi', mv.filter(m => m.ct === c1.id && m.stage === 'emb').reduce((a, m) => a + m.qty, 0) === 17]);
   r.push(['carton suivant ouvert (N°2, même commande)', /Carton N°2/.test(await p.locator('.xp-sticky').textContent()) && await p.locator('.xp-cmd .sx-chip.on', {hasText: 'PK202612'}).count() === 1]);
+  r.push(['carton vide : validation du bandeau grisée', await p.locator('.xp-sticky button.xp-valh').isDisabled()]);
   await cell('Gilet Homme Noir', 'L').fill('7');
   await p.locator('.xp-cmd .sx-chip', {hasText: /^PK202610$/}).click(); await p.waitForTimeout(150);
   await cell('Lyne Pro Homme Gris', 'M').fill('5');
