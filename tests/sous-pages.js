@@ -35,7 +35,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   if (ko.length) console.log(ko.join('\n'));
   // fil d'Ariane complet
   await p.evaluate(() => { activeSociete = 'tek'; activeModule = 'rendement'; renderShell(); nav('historique'); }); await p.waitForTimeout(300);
-  r.push(['fil d\'Ariane « TEK-TREND / Gestion Rendement / Historique »', await p.evaluate(() => [...document.querySelectorAll('#tb-titre > span:not(.tb-sep)')].map(x => x.textContent).join(' / ') === 'TEK-TREND / Gestion Rendement / Historique')]);
+  r.push(['fil d\'Ariane « TEK-TREND / Gestion du rendement / Historique »', await p.evaluate(() => [...document.querySelectorAll('#tb-titre > span:not(.tb-sep)')].map(x => x.textContent).join(' / ') === 'TEK-TREND / Gestion du rendement / Historique')]);
   // la maison ramène au choix du module, les liens du bas restent
   await p.click('.topbar .tb-maison'); await p.waitForTimeout(400);
   r.push(['la maison ramène au choix du module TEK-TREND', await p.evaluate(() => !!document.querySelector('.gtmh-mod') && activeSociete === 'tek')]);

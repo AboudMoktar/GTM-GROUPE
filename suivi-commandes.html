@@ -552,7 +552,7 @@ table.sheet td.mdl{font-size:12px}
 </style>
 <link rel="stylesheet" href="./suivi-refonte.css">
 <link rel="stylesheet" href="./stock-tek.css">
-<script>if(/[?&]vue=stock\b/.test(location.search))document.documentElement.classList.add("vue-stock");</script>
+<script>if(/[?&]vue=stock\b/.test(location.search))document.documentElement.classList.add("vue-stock");try{if(window.parent!==window&&window.parent.tkCharteAppliquer)document.documentElement.classList.add("embarque");}catch(e){}</script>
 <script>
 (function(){var r=document.documentElement;function sync(){try{var P=window.parent.document.documentElement;var w=P.getAttribute('data-soc')||'';if((r.getAttribute('data-soc')||'')!==w){w?r.setAttribute('data-soc',w):r.removeAttribute('data-soc');}var t=P.getAttribute('data-theme');if(t&&r.getAttribute('data-theme')!==t)r.setAttribute('data-theme',t);}catch(e){}}sync();setInterval(sync,500);})();
 </script>
