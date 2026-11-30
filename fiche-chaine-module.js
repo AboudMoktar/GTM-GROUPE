@@ -5,6 +5,10 @@ let fcDate = null;
 const fcListe = (v) => Array.isArray(v) ? v.filter(x => x !== null && x !== undefined) : (v && typeof v === 'object' ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []);
 function fcParams(){ const p = getJSON('fc_params', null) || {}; return {chain:p.chain ? fcListe(p.chain) : null, obj:p.obj || {}, poste:p.poste || {}, postes:fcListe(p.postes), polyv:fcListe(p.polyv)}; }
 function fcSaveParams(p){ setJSON('fc_params', p); }
+// Saisie réservée aux opératrices SUR MACHINE (30/11/2026) : finition, contrôle, emballage, ménage, distribution…
+// n'apparaissent ni dans la fiche ni dans les listes de choix. Poste RH non renseigné : gardée (à préciser dans RH).
+function fcMachine(e){ const p = String((e && e.poste) || '').trim(); return !p || /machine/i.test(p); }
+function fcActifs(){ return activeEmployees().filter(([id, e]) => fcMachine(e)); }
 // Jour : modèles en cours (plusieurs possibles), affectations « modèle:poste » → ouvrières, postes validés
 function fcJour(date){
   const d = getJSON('fc_' + date, null) || {}; let modeles = fcListe(d.modeles); if(!modeles.length && d.modele) modeles = [d.modele];
@@ -20,7 +24,7 @@ function fcSaveModeles(l){ setJSON('fc_modeles', l); }
 // en cours de journée (heure de changement enregistrée) : sa cadence s'ajoute à celle du poste, uniquement pendant la période où elle y est.
 function fcAff(date){
   const jour = fcJour(date), mods = fcModeles(), sel = jour.modeles.map(id => mods.find(m => m.id === id)).filter(Boolean); if(!sel.length) return null;
-  const actifs = {}; activeEmployees().forEach(([id, e]) => { actifs[id] = e; }); const poly = new Set(fcParams().polyv), vu = {};
+  const actifs = {}; fcActifs().forEach(([id, e]) => { actifs[id] = e; }); const poly = new Set(fcParams().polyv), vu = {};
   const modeles = sel.map(mod => ({mod, ops:mod.ops.map((op, i) => { const cle = mod.id + ':' + i, emps = (jour.aff[cle] || op.emps || []).filter(id => actifs[id] && !poly.has(id) && !vu[id]);
     emps.forEach(id => { vu[id] = 1; }); return {nom:op.nom, cadence:op.cadence, cle, i, emps, vols:[], valide:!!jour.valid[cle], cad:parseFloat(op.cadence) > 0 ? parseFloat(op.cadence) : getObjHoraireOp(), defs:op.emps || []}; })}));
   const opParCle = {}; modeles.forEach(g => g.ops.forEach(o => { opParCle[o.cle] = {g, o}; }));
@@ -32,12 +36,14 @@ function fcAff(date){
   modeles.forEach(g => g.ops.forEach(o => o.emps.forEach(id => { entries.push({key:id, id, e:actifs[id], mid:g.mod.id, mnom:g.mod.nom, i:o.i, cle:o.cle, poste:o.nom, cad:o.cad, poly:false, segs:null}); })));
   voles.forEach(v => { const par = {}; v.tl.forEach((x, k) => { (par[x.cle] = par[x.cle] || []).push([x.t, k + 1 < v.tl.length ? v.tl[k + 1].t : 1440]); });
     Object.keys(par).forEach(cle => { const {g, o} = opParCle[cle]; o.vols.push({id:v.id, segs:par[cle]}); entries.push({key:v.id + '@' + cle, id:v.id, e:actifs[v.id], mid:g.mod.id, mnom:g.mod.nom, i:o.i, cle, poste:o.nom, cad:o.cad, poly:true, segs:par[cle]}); }); });
+  // Poste (opération) sans ouvrière affectée : une ligne de saisie au nom du poste (objectif = cadence du poste).
+  modeles.forEach(g => g.ops.forEach(o => { if(!o.emps.length && !o.vols.length) entries.push({key:'op_' + o.cle.replace(/[^\w]/g, '_'), id:null, op:true, e:{nom:o.nom}, mid:g.mod.id, mnom:g.mod.nom, i:o.i, cle:o.cle, poste:o.nom, cad:o.cad, poly:false, segs:null}); }));
   entries.sort((a, b) => (a.mid === b.mid ? 0 : (modeles.findIndex(g => g.mod.id === a.mid) - modeles.findIndex(g => g.mod.id === b.mid))) || a.i - b.i || (a.poly ? 1 : 0) - (b.poly ? 1 : 0));
   return {modeles, entries, poly, jour, opParCle};
 }
 // Sans modèle (ancien mode) : une ligne par ouvrière, poste saisi à la main
 function fcOuvrieres(){
-  const p = fcParams(), actifs = activeEmployees();
+  const p = fcParams(), actifs = fcActifs();
   if(p.chain && p.chain.length){ const m = {}; actifs.forEach(([id, e]) => { m[id] = e; }); return p.chain.filter(id => m[id]).map(id => [id, m[id]]); }
   return actifs;
 }
@@ -59,7 +65,7 @@ const fcEstRef = (nom) => FC_POSTE_REF.test(String(nom || '').normalize('NFD').r
 // Totaux : par modèle, pièces de la chaîne = DERNIER poste, objectif = poste GOULOT (jamais la somme des postes).
 // Plusieurs modèles en cours = plusieurs chaînes parallèles : on additionne les chaînes.
 function fcTotaux(date, jour){
-  const A = fcAff(date), calc = fcEntries(date).map(en => ({key:en.key, id:en.id, e:en.e, mid:en.mid, mnom:en.mnom, i:en.i, poste:en.poste, poly:en.poly, c:fcCalcul(en, date, jour)}));
+  const A = fcAff(date), calc = fcEntries(date).map(en => ({key:en.key, id:en.id, op:!!en.op, e:en.e, mid:en.mid, mnom:en.mnom, i:en.i, poste:en.poste, poly:en.poly, c:fcCalcul(en, date, jour)}));
   const defs = A ? A.modeles.map(g => ({id:g.mod.id, nom:g.mod.nom, ops:g.ops.map(o => o.nom)})) : [{id:null, nom:'', ops:fcPostesOrdre()}];
   const groupes = defs.map(d => {
     const par = d.ops.map((n, i) => { const l = calc.filter(x => A ? (x.mid === d.id && x.i === i) : x.poste === n), q = l.reduce((t, x) => t + x.c.qty, 0), o = l.reduce((t, x) => t + x.c.obj, 0); return {nom:n, n:l.length, q, o, rend:o > 0 ? q / o * 100 : null}; });
@@ -70,7 +76,7 @@ function fcTotaux(date, jour){
     return {id:d.id, nom:d.nom, par, dernier, goulot, q:dernier.q, o, rend:o > 0 ? dernier.q / o * 100 : null};
   });
   const q = groupes.reduce((t, g) => t + g.q, 0), o = groupes.reduce((t, g) => t + g.o, 0), un = groupes.length === 1 ? groupes[0] : null, ids = {}, idp = {};
-  calc.forEach(x => { ids[x.id] = 1; if(x.c.etat.cls === 'good' || x.c.etat.cls === 'warn') idp[x.id] = 1; });
+  calc.forEach(x => { if(!x.id) return; ids[x.id] = 1; if(x.c.etat.cls === 'good' || x.c.etat.cls === 'warn') idp[x.id] = 1; });
   return {calc, groupes, par:un ? un.par : [], dernier:un ? un.dernier : {nom:'', n:0}, goulot:un ? un.goulot : null, q, o, rend:o > 0 ? q / o * 100 : null,
     p:calc.reduce((t, x) => t + x.c.pertes, 0), pres:Object.keys(idp).length, n:Object.keys(ids).length};
 }
@@ -103,14 +109,14 @@ function fcCalcul(en, date, jour){
   const e = en.e, slots = getSlotsForDate(date), row = (jour.rows[en.key] || {}), h = row.h || {}, objh = en.cad;
   let qty = 0, obj = 0;
   const det = slots.map(s => {
-    const frac = (typeof rhSlotFraction === 'function') ? rhSlotFraction(e.nom, date, s.start, s.end) : 1;
+    const frac = (!en.op && typeof rhSlotFraction === 'function') ? rhSlotFraction(e.nom, date, s.start, s.end) : 1;
     const ov = en.segs ? en.segs.reduce((t, g) => t + Math.max(0, Math.min(s.end, g[1]) - Math.max(s.start, g[0])), 0) : s.minutes;
     const o = Math.round(objh * frac * ov / 60), q = parseInt(h[s.label]) || 0;
     qty += q; obj += o; return {label:s.label, q, o, frac:(ov < s.minutes && frac > 0) ? Math.min(frac, ov / s.minutes) : frac, ov, saisi:(h[s.label] !== undefined && String(h[s.label]) !== '')};
   });
   const hs = det.reduce((t, d) => t + (d.saisi ? d.ov * Math.min(1, d.frac) / 60 : 0), 0), rythme = hs > 0 ? qty / hs : null;
   const pertes = (row.pertes || []).reduce((t, p) => t + (parseInt(p.min) || 0), 0);
-  return {qty, obj, rythme, rend: obj > 0 ? qty / obj * 100 : null, pertes, det, etat:fcEtat(en.id, date), objh, listePertes:row.pertes || []};
+  return {qty, obj, rythme, rend: obj > 0 ? qty / obj * 100 : null, pertes, det, etat:en.op ? {label:'Saisie par poste', cls:''} : fcEtat(en.id, date), objh, listePertes:row.pertes || []};
 }
 const fcRy = (r) => r === null || r === undefined ? '—' : (Math.round(r * 10) / 10).toString().replace('.', ',');
 const fcPct = (r) => r === null ? '—' : Math.round(r) + ' %';
@@ -125,7 +131,7 @@ function renderFicheChaine(container){
   }
   const TT = fcTotaux(date, jour), calc = TT.calc, NC = slots.length + 7;
   const ligne = (x) => { const lk = !!jour.lock._all; return `<tr id="fc-r-${x.key}"${lk ? ' class="fc-lk"' : ''}>
-      <td class="fc-nom"><b>${esc(x.e.nom)}${x.poly ? ' <span class="fc-vol" title="Volante (équilibrage)">⚖</span>' : ''}</b><span class="hour-rend ${x.c.etat.cls}">${esc(x.c.etat.label)}</span>${AF ? `<span class="fc-poste-l">${esc(x.poste)}</span>` : `<input class="fc-poste" list="fc-postes-dl" value="${esc(x.poste === 'Sans poste' ? '' : x.poste)}" placeholder="Poste" ${edit ? '' : 'disabled'} onchange="fcPosteSet('${x.id}',this.value)" title="Poste (modifiable)">`}</td>
+      <td class="fc-nom"><b>${esc(x.e.nom)}${x.poly ? ' <span class="fc-vol" title="Volante (équilibrage)">⚖</span>' : ''}</b><span class="hour-rend ${x.c.etat.cls}">${esc(x.c.etat.label)}</span>${AF ? `<span class="fc-poste-l">${x.op ? 'Opération · aucune ouvrière affectée' : esc(x.poste)}</span>` : `<input class="fc-poste" list="fc-postes-dl" value="${esc(x.poste === 'Sans poste' ? '' : x.poste)}" placeholder="Poste" ${edit ? '' : 'disabled'} onchange="fcPosteSet('${x.id}',this.value)" title="Poste (modifiable)">`}</td>
       <td><input class="fc-objh" type="number" min="0" step="0.5" value="${x.c.objh}" ${edit && !AF ? '' : 'disabled'} onchange="fcObjHSet('${x.id}',this.value)" title="${AF ? 'Cadence du poste (réglée dans le modèle)' : 'Objectif par heure'}"></td>
       ${x.c.det.map(d => `<td><input class="fc-q${d.frac < 1 ? ' fc-red' : ''}" data-slot="${esc(d.label)}" enterkeyhint="next" type="number" min="0" inputmode="numeric" value="${d.saisi ? (jour.rows[x.key].h[d.label]) : ''}" placeholder="${d.o}" ${edit && !lk && d.frac > 0 && d.ov > 0 ? '' : 'disabled'} onchange="fcSaisir('${x.key}','${d.label}',this.value)" title="Objectif ${d.o}"></td>`).join('')}
       <td class="fc-tot" id="fc-q-${x.key}">${x.c.qty}</td><td class="fc-tot" id="fc-o-${x.key}">${x.c.obj}</td>
@@ -150,7 +156,7 @@ function renderFicheChaine(container){
     </div>
     <div id="fc-zone"></div>
     <datalist id="fc-postes-dl">${[...new Set(activeEmployees().map(([i, e]) => (e.poste || '').trim()).concat(fcParams().postes).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-    <div class="card" style="padding:6px;"><div class="fc-scroll"><table class="fc-t"><thead><tr><th style="text-align:left;">Ouvrière</th><th>Obj/h</th>${slots.map(s => `<th>${s.label.replace(' - ', '<br>')}</th>`).join('')}<th>Total</th><th>Objectif</th><th>Rythme<br>/h</th><th>Rend.</th><th>Pertes</th></tr></thead>
+    <div class="card" style="padding:6px;"><div class="fc-scroll"><table class="fc-t"><thead><tr><th style="text-align:left;">${AF ? 'Ouvrière / poste' : 'Ouvrière'}</th><th>Obj/h</th>${slots.map(s => `<th>${s.label.replace(' - ', '<br>')}</th>`).join('')}<th>Total</th><th>Objectif</th><th>Rythme<br>/h</th><th>Rend.</th><th>Pertes</th></tr></thead>
       <tbody>${lignes || `<tr><td colspan="${slots.length + 7}" style="padding:20px;text-align:center;color:var(--ink-soft);">${mods.length ? 'Choisissez le ou les modèles en cours (bouton en haut) : ses postes et ouvrières apparaissent ici.' : 'Aucun modèle : créez-les dans Params (opérations, cadences, ouvrières).'}</td></tr>`}</tbody></table></div></div>`;
 }
 function fcGrpHTML(g){ return `<b>${esc(g.nom)}</b> · chaîne : ${g.q} / ${g.o} <span class="hour-rend ${fcCls(g.rend)}">${fcPct(g.rend)}</span>${g.goulot ? ' · goulot : ' + esc(g.goulot.nom) : ''}`; }
@@ -200,7 +206,7 @@ window.fcPerteAjout = function(id){
 };
 window.fcPerteSuppr = function(id, i){ const jour = fcJour(fcDate), row = jour.rows[id]; if(!row || !row.pertes) return; row.pertes.splice(i, 1); fcSaveJour(fcDate, jour); fcPertes(id); };
 window.fcChoisir = function(){
-  const actifs = activeEmployees(), p = fcParams(), sel = p.chain ? new Set(p.chain) : new Set(actifs.map(([id]) => id));
+  const actifs = fcActifs(), p = fcParams(), sel = p.chain ? new Set(p.chain) : new Set(actifs.map(([id]) => id));
   document.getElementById('fc-zone').innerHTML = `<div class="modal-backdrop" onclick="if(event.target===this) fcFermer()"><div class="modal-sheet">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;"><h3 style="margin:0;">Ouvrières de la chaîne</h3><button class="icon-btn" onclick="fcFermer()">✕</button></div>
     <div style="max-height:50vh;overflow:auto;">${actifs.map(([id, e]) => `<label style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border-soft);"><input type="checkbox" class="fc-ck" value="${id}" ${sel.has(id) ? 'checked' : ''}> ${esc(e.nom)}<span style="color:var(--ink-soft);font-size:11px;">${esc(e.poste || '')}</span></label>`).join('')}</div>
@@ -229,7 +235,7 @@ window.fcAffPoste = function(k){
   k = Math.max(0, Math.min(steps.length - 1, k || 0)); const st = steps[k], o = st.o, em = getEmployees(), poly = A.poly, slots = getSlotsForDate(fcDate);
   if(fcVolMin === null || !slots.some(x => x.start === fcVolMin)) fcVolMin = fcVolHeureDefaut();
   const ou = {}; A.modeles.forEach(g => g.ops.forEach(p => p.emps.forEach(id => { ou[id] = p; })));
-  const pool = activeEmployees().filter(([id]) => fcDispo(id, fcDate));
+  const pool = fcActifs().filter(([id]) => fcDispo(id, fcDate));
   const nbValides = steps.filter(x => x.o.valide).length;
   let corps;
   if(o.valide){
@@ -285,7 +291,7 @@ window.fcAffecter = function(){
     <div style="display:flex;gap:8px;margin-top:12px;"><button class="btn btn-ghost fc-btn" onclick="fcPolyPick(-2)">⚖ Volantes…</button><button class="btn btn-primary" style="flex:1;" onclick="fcFermer()">Terminer</button></div></div></div>`;
 };
 window.fcPolyPick = function(k){
-  const em = activeEmployees(), p = fcParams(), sel = new Set(p.polyv);
+  const em = fcActifs(), p = fcParams(), sel = new Set(p.polyv);
   document.getElementById('fc-zone').innerHTML = `<div class="modal-backdrop" onclick="if(event.target===this) fcFermer()"><div class="modal-sheet">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"><h3 style="margin:0;">⚖ Volantes</h3><button class="icon-btn" onclick="fcFermer()">✕</button></div>
     <div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">Une volante équilibre la chaîne : elle reste disponible pour tous les postes, change de poste en cours de journée, et sa cadence s'ajoute au poste où elle se trouve.</div>
@@ -308,10 +314,10 @@ window.fcChoisirOk = function(){ const p = fcParams(); p.chain = [...document.qu
 // Données exportables (Excel / PDF) : même moteur que les rapports RH
 function fcDonnees(date){
   const slots = getSlotsForDate(date), jour = fcJour(date), T = fcTotaux(date, jour);
-  const lignes = T.calc.map(x => { const c = x.c; return [x.mnom, x.e.nom || '', x.poste + (x.poly ? ' (volante)' : ''), c.etat.label].concat(c.det.map(d => d.saisi ? d.q : '')).concat([c.qty, c.obj, c.rend === null ? '' : Math.round(c.rend), c.pertes, c.listePertes.map(p => p.min + ' min ' + (p.motif || '')).join(' ; ')]); });
+  const lignes = T.calc.map(x => { const c = x.c; return [x.mnom, x.op ? '' : (x.e.nom || ''), x.poste + (x.poly ? ' (volante)' : ''), c.etat.label].concat(c.det.map(d => d.saisi ? d.q : '')).concat([c.qty, c.obj, c.rend === null ? '' : Math.round(c.rend), c.pertes, c.listePertes.map(p => p.min + ' min ' + (p.motif || '')).join(' ; ')]); });
   const res = [['Pièces chaîne', T.q], ['Objectif chaîne', T.o], ['Rendement', T.o ? Math.round(T.q / T.o * 100) + ' %' : '—'], ['Pertes', T.p + ' min']];
   T.groupes.forEach(g => { res.push([(g.nom || 'Chaîne') + ' — chaîne', g.q + '/' + g.o + (g.goulot ? ' (goulot ' + g.goulot.nom + ')' : '')]); g.par.forEach(x => res.push(['   Poste ' + x.nom, x.q + '/' + x.o])); });
-  return {titre:'Fiche chaîne — ' + date.split('-').reverse().join('/'), fichier:'fiche_chaine_' + date, ids:T.calc.map(x => x.id),
+  return {titre:'Fiche chaîne — ' + date.split('-').reverse().join('/'), fichier:'fiche_chaine_' + date, ids:T.calc.filter(x => x.id).map(x => x.id),
     entetes:['Modèle', 'Ouvrière', 'Poste', 'État du jour'].concat(slots.map(s => s.label)).concat(['Total pièces', 'Objectif ajusté', 'Rendement %', 'Pertes (min)', 'Détail des pertes']), lignes, resume:res};
 }
 const fcRrOrigine = window.rrDonnees;
