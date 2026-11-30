@@ -2432,6 +2432,11 @@ function renderStats(container){
   const worstDay = activeDays.length ? activeDays.reduce((a,b)=>b.rend<a.rend?b:a) : null;
 
   const noEvolutionData = activeDays.length === 0;
+  // Heures travaillées, absences, graphique combiné et analyse (30/11/2026) : calculés sur la période choisie
+  // par rapports-production-module.js (mêmes chiffres que le PDF et l'Excel). Aucune formule de rendement modifiée.
+  let PD = null, ANA = null;
+  try { if(!rangeError && typeof rpTekPeriode === 'function'){ PD = rpTekPeriode(statRangeStart, statRangeEnd); ANA = PD.jours.length ? rpAnalyse(PD) : null; } } catch(e) { PD = null; }
+  const JSEM = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
   const noHourlyData = valsHourly.every(v=>v===0) || dateEndHours.length===0;
 
   container.innerHTML = `
@@ -2460,13 +2465,48 @@ function renderStats(container){
       <div onclick="if('${bestDay ? bestDay.iso : ''}'){ histDate='${bestDay ? bestDay.iso : ''}'; histViewMode='jour'; nav('historique'); }" class="kpi kpi-ic"><div class="kpi-ic-badge green">${ICONS.crown}</div><div><div class="kpi-ic-label">Meilleur jour</div><div class="kpi-ic-value" style="font-size:14px;">${bestDay.iso.split('-').reverse().join('/')}<br>${bestDay.total} PC (${Math.round(bestDay.rend)}%)</div></div></div>
       <div onclick="if('${worstDay ? worstDay.iso : ''}'){ histDate='${worstDay ? worstDay.iso : ''}'; histViewMode='jour'; nav('historique'); }" class="kpi kpi-ic"><div class="kpi-ic-badge red">${ICONS.pause}</div><div><div class="kpi-ic-label">Jour le plus faible</div><div class="kpi-ic-value" style="font-size:14px;">${worstDay.iso.split('-').reverse().join('/')}<br>${worstDay.total} PC (${Math.round(worstDay.rend)}%)</div></div></div>
       ` : ''}
+      ${PD ? `
+      <div class="kpi kpi-ic" id="st-heures"><div class="kpi-ic-badge blue">${ICONS.clock || ICONS.calendarCheck}</div><div><div class="kpi-ic-label">Heures travaillées</div><div class="kpi-ic-value">${rpH(PD.heures)}${PD.jours.length ? ` <span style="font-size:12px;color:var(--ink-faint);">· ${rpH(PD.heures / PD.jours.length)} / jour</span>` : ''}</div></div></div>
+      <div class="kpi kpi-ic" id="st-habs"><div class="kpi-ic-badge ${PD.hAbs ? 'red' : 'green'}">${ICONS.pause}</div><div><div class="kpi-ic-label">Heures d'absence</div><div class="kpi-ic-value">${rpH(PD.hAbs)}${PD.hOps + PD.hAbs > 0 ? ` <span style="font-size:12px;color:var(--ink-faint);">· ${Math.round(PD.hAbs / (PD.hOps + PD.hAbs) * 100)} %</span>` : ''}</div></div></div>
+      <div class="kpi kpi-ic"><div class="kpi-ic-badge blue">${ICONS.box}</div><div><div class="kpi-ic-label">Pièces par heure</div><div class="kpi-ic-value">${PD.pph ? (Math.round(PD.pph * 10) / 10).toLocaleString('fr-FR') : '—'}</div></div></div>` : ''}
     </div>
 
+    ${PD && typeof rpGraphique === 'function' ? `
+    <h2>Production et rendement par jour</h2>
+    <div class="card" id="st-graph">${noEvolutionData ? buildEmptyState("Aucune production sur cette période", "Essayez d'élargir la plage de dates.") : `<div style="overflow-x:auto;"><div style="min-width:${Math.max(520, PD.jours.length * 26)}px;">${rpGraphique(PD)}</div></div>`}</div>
+    ` : `
     <h2>Évolution du Rendement</h2>
     <div class="card">${noEvolutionData ? buildEmptyState("Aucune production sur cette période", "Essayez d'élargir la plage de dates.") : buildNativeChart(rendLabelsDyn, rendValsDyn, 'blue')}</div>
 
     <h2>Production Totale (pièces/jour)</h2>
     <div class="card">${noEvolutionData ? buildEmptyState("Aucune production sur cette période") : buildNativeChart(labelsDyn, valsDyn, 'green')}</div>
+    `}
+
+    ${ANA ? `
+    <h2>${esc(ANA.titre)}</h2>
+    <div class="card st-analyse" id="st-analyse">
+      <ul class="st-ana-l">${ANA.points.map(p => `<li class="st-${p.k}">${esc(p.t)}</li>`).join('')}</ul>
+      <div class="st-ana-t">Points d'action</div>
+      <ul class="st-ana-l">${ANA.actions.map(a => `<li class="st-act">${esc(a)}</li>`).join('')}</ul>
+    </div>` : ''}
+
+    ${PD && PD.jours.length ? `
+    <h2>Détail par jour</h2>
+    <div class="card" id="st-jours"><div class="rd-table"><table class="rd-classement">
+      <thead><tr><th>Date</th><th class="num" style="text-align:right;">Pièces</th><th class="num" style="text-align:right;">Objectif</th><th class="num" style="text-align:right;">Rendement</th><th class="num" style="text-align:right;">Heures travaillées</th><th class="num" style="text-align:right;">H. absence</th><th>Absences</th></tr></thead>
+      <tbody>${PD.jours.map(j => `<tr>
+        <td style="white-space:nowrap;">${JSEM[new Date(j.iso + 'T12:00:00').getDay()]} ${j.iso.split('-').reverse().join('/')}</td>
+        <td style="text-align:right;font-family:var(--mono);font-weight:700;">${j.total}</td>
+        <td style="text-align:right;font-family:var(--mono);">${j.obj}</td>
+        <td style="text-align:right;"><span class="hour-rend ${rendClass(j.rend)}">${Math.round(j.rend)}%</span></td>
+        <td style="text-align:right;font-family:var(--mono);">${rpH(j.h)}</td>
+        <td style="text-align:right;font-family:var(--mono);">${j.hAbs ? rpH(j.hAbs) : '<span style="color:var(--ink-faint);">—</span>'}</td>
+        <td>${j.abs.map(n => `<span class="rd-badge rd-b-absente">${esc(n)}</span>`).join(' ')}${j.part.map(n => ` <span class="rd-badge" title="Autorisation">${esc(n)} (aut.)</span>`).join('')}</td>
+      </tr>`).join('')}
+      <tr style="font-weight:800;border-top:2px solid var(--line);"><td>Total</td><td style="text-align:right;font-family:var(--mono);">${PD.total}</td><td style="text-align:right;font-family:var(--mono);">${PD.obj}</td><td style="text-align:right;">${PD.obj ? Math.round(PD.total / PD.obj * 100) + '%' : '—'}</td><td style="text-align:right;font-family:var(--mono);">${rpH(PD.heures)}</td><td style="text-align:right;font-family:var(--mono);">${rpH(PD.hAbs)}</td><td>${PD.absences ? PD.absences + ' j-opératrice' : ''}</td></tr>
+      </tbody></table></div>
+      <div class="rd-legende">Heures travaillées : heures de la journée de travail (créneaux du jour). Heures d'absence : heures des postes occupés non travaillées (absence, retard, autorisation).</div>
+    </div>` : ''}
 
     <h2>Classement des Opératrices</h2>
     <div class="card">
