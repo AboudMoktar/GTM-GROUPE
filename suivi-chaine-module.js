@@ -161,7 +161,7 @@ window.scOpSuppr = (i) => scModMaj(c => { c.ops.splice(i, 1); });
 window.scOpInsere = (i) => scModMaj(c => { c.ops.splice(i + 1, 0, {nom:'', cadence:0, emps:[]}); });
 window.scOpMove = (i, d) => scModMaj(c => { const j = i + d; if(j < 0 || j >= c.ops.length) return; const t = c.ops[i]; c.ops[i] = c.ops[j]; c.ops[j] = t; });
 window.scPick = function(i){
-  const c = scDraft; if(!c) return; const em = activeEmployees(), ou = {}; c.ops.forEach((o, k) => (o.emps || []).forEach(id => { ou[id] = k; }));
+  const c = scDraft; if(!c) return; const em = (typeof fcActifs === "function" ? fcActifs() : activeEmployees()), ou = {}; c.ops.forEach((o, k) => (o.emps || []).forEach(id => { ou[id] = k; }));
   document.getElementById('fc-zone').innerHTML = `<div class="modal-backdrop" onclick="if(event.target===this) fcFermer()"><div class="modal-sheet">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"><h3 style="margin:0;">${esc(c.ops[i].nom)}</h3><button class="icon-btn" onclick="fcFermer()">✕</button></div>
     <div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">Touchez une ouvrière pour l'ajouter ou la retirer de ce poste.</div>
