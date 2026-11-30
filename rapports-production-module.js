@@ -52,7 +52,7 @@ function rpTekPeriode(debut, fin){
   const jours = rpJours(debut, fin, 370).map(iso => {
     const d = getDay(iso), t = computeTotals(d), obj = getObjForDay(d), ops = getOpsForDate(iso), H = obj > 0 ? rpTekHeures(iso, d) : {hJour:0, hOps:0, hAbs:0, postes:0, abs:[], part:[]};
     return {iso, total:t.totalGeneral || 0, obj:obj || 0, arrets:t.arrets || 0, rend:obj > 0 ? t.totalGeneral / obj * 100 : null, perOp:OP_KEYS.map(k => t[k] || 0), ops,
-      h:H.hOps, hJour:H.hJour, hAbs:H.hAbs, abs:H.abs, part:H.part};
+      h:H.hJour, hOps:H.hOps, hJour:H.hJour, hAbs:H.hAbs, abs:H.abs, part:H.part};
   });
   const travailles = jours.filter(j => j.obj > 0), actifs = travailles.filter(j => j.total > 0);
   const parNom = {};
@@ -61,9 +61,9 @@ function rpTekPeriode(debut, fin){
   const meilleur = actifs.length ? actifs.reduce((a, b) => b.rend > a.rend ? b : a) : null, faible = actifs.length ? actifs.reduce((a, b) => b.rend < a.rend ? b : a) : null;
   // absences par opératrice (jours d'absence entière, jours avec autorisation) sur les jours avec production
   const absNom = {}; actifs.forEach(j => { j.abs.forEach(n => { (absNom[n] = absNom[n] || {nom:n, abs:0, part:0}).abs++; }); j.part.forEach(n => { (absNom[n] = absNom[n] || {nom:n, abs:0, part:0}).part++; }); });
-  const heures = actifs.reduce((s, j) => s + j.h, 0), hAbs = actifs.reduce((s, j) => s + j.hAbs, 0);
-  return {debut, fin, jours:actifs, total, obj, arrets:actifs.reduce((s, j) => s + j.arrets, 0), heures, hAbs, absences:actifs.reduce((s, j) => s + j.abs.length, 0),
-    pph:heures > 0 ? total / heures : null, absNom:Object.values(absNom).sort((a, b) => b.abs - a.abs || b.part - a.part),
+  const heures = actifs.reduce((s, j) => s + j.h, 0), hOps = actifs.reduce((s, j) => s + j.hOps, 0), hAbs = actifs.reduce((s, j) => s + j.hAbs, 0);
+  return {debut, fin, jours:actifs, total, obj, arrets:actifs.reduce((s, j) => s + j.arrets, 0), heures, hOps, hAbs, absences:actifs.reduce((s, j) => s + j.abs.length, 0),
+    pph:heures > 0 ? total / heures : null, pphOp:hOps > 0 ? total / hOps : null, absNom:Object.values(absNom).sort((a, b) => b.abs - a.abs || b.part - a.part),
     rend:actifs.length ? actifs.reduce((s, j) => s + j.rend, 0) / actifs.length : null, nbTravailles:travailles.length, meilleur, faible,
     classement:Object.values(parNom).sort((a, b) => b.total - a.total)};
 }
@@ -128,8 +128,9 @@ function rpAnalyse(D){
   if(sem.length >= 2){ const b = sem.reduce((a, c) => c.r > a.r ? c : a), f = sem.reduce((a, c) => c.r < a.r ? c : a);
     A.push({k:'info', t:`Meilleure semaine : du ${rpFr(b.iso)} (${rpPct(b.r)}, ${rpN(b.total)} pièces) ; semaine la plus faible : du ${rpFr(f.iso)} (${rpPct(f.r)}, ${rpN(f.total)} pièces).`}); }
   const ref = typeof getObjHoraireOp === 'function' ? getObjHoraireOp() : null;
-  if(D.heures > 0) A.push({k:ref && D.pph < ref * 0.9 ? 'warn' : 'ok', t:`Heures travaillées : ${rpH(D.heures)} (${rpH(D.heures / J.length)} par jour en moyenne), soit ${(Math.round(D.pph * 10) / 10).toLocaleString('fr-FR')} pièces par heure opératrice${ref ? ' pour une cadence de référence de ' + ref + ' pièces/h (' + rpPct(D.pph / ref * 100) + ')' : ''}.`});
-  const dispo = D.heures + D.hAbs, tAbs = dispo > 0 ? D.hAbs / dispo * 100 : 0, plus = D.absNom[0];
+  const f1 = v => (Math.round(v * 10) / 10).toLocaleString('fr-FR');
+  if(D.heures > 0) A.push({k:ref && D.pphOp < ref * 0.9 ? 'warn' : 'ok', t:`Heures travaillées : ${rpH(D.heures)} sur ${J.length} jour(s) (${rpH(D.heures / J.length)} par jour en moyenne), soit ${f1(D.pph)} pièces par heure pour la ligne${D.pphOp ? ' et ' + f1(D.pphOp) + ' pièces par heure et par opératrice présente' : ''}${ref && D.pphOp ? ' (cadence de référence ' + ref + ' pièces/h : ' + rpPct(D.pphOp / ref * 100) + ')' : ''}.`});
+  const dispo = D.hOps + D.hAbs, tAbs = dispo > 0 ? D.hAbs / dispo * 100 : 0, plus = D.absNom[0];
   A.push({k:tAbs > 8 ? 'bad' : tAbs > 3 ? 'warn' : 'ok', t:D.hAbs > 0 ? `Absences : ${rpH(D.hAbs)} d'absence (${rpPct(tAbs)} des heures disponibles), ${D.absences} jour(s)-opératrice d'absence entière${plus && plus.abs ? ' ; la plus concernée : ' + plus.nom + ' (' + plus.abs + ' j' + (plus.part ? ', ' + plus.part + ' autorisation(s)' : '') + ')' : ''}. L'objectif a été réduit d'autant.` : 'Absences : aucune heure d\'absence sur les jours de production.'});
   const sam = J.filter(j => new Date(j.iso + 'T12:00:00').getDay() === 6), sem5 = J.filter(j => new Date(j.iso + 'T12:00:00').getDay() !== 6);
   if(sam.length && sem5.length){ const rs = sam.reduce((s, j) => s + j.total, 0) / Math.max(1, sam.reduce((s, j) => s + j.obj, 0)) * 100, rw = sem5.reduce((s, j) => s + j.total, 0) / Math.max(1, sem5.reduce((s, j) => s + j.obj, 0)) * 100;
@@ -141,7 +142,7 @@ function rpAnalyse(D){
   const act = [];
   if(D.rend !== null && D.rend < 85) act.push('Rendement sous 85 % : revoir les jours faibles' + (faibles.length ? ' (' + faibles.slice(0, 4).map(j => rpFr(j.iso).slice(0, 5)).join(', ') + ')' : '') + ' avec la cheffe de ligne : causes, équilibrage des postes, arrêts.');
   if(tAbs > 5) act.push('Absentéisme de ' + rpPct(tAbs) + ' : prévoir des remplaçantes ou la polyvalence sur les postes clés' + (plus && plus.abs ? ', suivre la situation de ' + plus.nom : '') + '.');
-  if(ref && D.pph && D.pph < ref * 0.9) act.push('Productivité horaire inférieure à la cadence de référence : vérifier les temps de gamme et les pertes entre postes.');
+  if(ref && D.pphOp && D.pphOp < ref * 0.9) act.push('Productivité horaire inférieure à la cadence de référence : vérifier les temps de gamme et les pertes entre postes.');
   if(J.length >= 4){ const m = Math.floor(J.length / 2), moy = a => a.reduce((s, j) => s + (j.rend || 0), 0) / a.length; if(moy(J.slice(m)) < moy(J.slice(0, m)) - 2) act.push('Baisse en fin de période : identifier la cause (modèle, absences, matières) avant le mois suivant.'); }
   if(!act.length) act.push('Objectifs tenus : maintenir l\'organisation actuelle et partager les bonnes pratiques des meilleures journées.');
   return {titre, points:A, actions:act, mois};
@@ -262,7 +263,7 @@ window.rpTekPeriodePdf = function(debut, fin){
       ${D.absNom.map(o => `<tr><td>${esc(o.nom)}</td><td class="n">${o.abs || ''}</td><td class="n">${o.part || ''}</td></tr>`).join('')}</tbody></table>` : ''}
     ${(() => { const A = rpAnalyse(D); return `<h2>${esc(A.titre)}</h2><div class="ana"><ul style="margin:0;padding-left:16px;">${A.points.map(p => `<li class="${p.k}">${esc(p.t)}</li>`).join('')}</ul>
       <div style="font-weight:bold;font-size:10px;margin:6px 0 2px;">Points d'action</div><ul style="margin:0;padding-left:16px;">${A.actions.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>`; })()}
-    <p class="note">Heures travaillées = somme des heures de présence des opératrices sur les créneaux de la journée ; heures d'absence = postes occupés × heures de la journée − heures travaillées. Le rendement moyen est la moyenne des rendements des jours avec production. Chaque jour, la production est attribuée à l'opératrice qui occupait réellement le poste.${memes ? '' : ' L\'équipe a changé pendant la période : les colonnes indiquent les postes.'}</p>`;
+    <p class="note">Heures travaillées = heures de la journée de travail (créneaux du jour, ex. 8 h 30 en semaine, 4 h le samedi) ; heures d'absence = heures des postes occupés non travaillées (absence, retard, autorisation) ; pièces / heure = production ÷ heures travaillées. Le rendement moyen est la moyenne des rendements des jours avec production. Chaque jour, la production est attribuée à l'opératrice qui occupait réellement le poste.${memes ? '' : ' L\'équipe a changé pendant la période : les colonnes indiquent les postes.'}</p>`;
   rpPdf('tek', 'Statistiques de production', 'Période ' + rpPeriodeTxt(debut, fin), corps, rpNomFichier('tek', 'Statistiques', debut, fin));
 };
 window.rpTekPeriodeExcel = function(debut, fin){

@@ -30,11 +30,12 @@ const AUJ = '2026-11-30';
     set('attendance_2026-11-24', {e3:{status:'absent'}}); set('attendance_2026-11-25', {e3:{status:'absent'}});
   });
   const D = await p.evaluate(() => { const D = rpTekPeriode('2026-11-01', '2026-11-30'); return {n:D.jours.length, heures:D.heures, hAbs:D.hAbs, absences:D.absences, absNom:D.absNom,
-    j24:D.jours.find(j => j.iso === '2026-11-24'), j23:D.jours.find(j => j.iso === '2026-11-23'), rend:D.rend, total:D.total, obj:D.obj,
+    j24:D.jours.find(j => j.iso === '2026-11-24'), j23:D.jours.find(j => j.iso === '2026-11-23'), j28:D.jours.find(j => j.iso === '2026-11-28'), rend:D.rend, total:D.total, obj:D.obj,
     ref:(() => { let t = 0, o = 0; for(let d = 1; d <= 30; d++){ const iso = '2026-11-' + String(d).padStart(2, '0'), x = getDay(iso), c = computeTotals(x), ob = getObjForDay(x); if(ob > 0 && c.totalGeneral > 0){ t += c.totalGeneral; o += ob; } } return {t, o}; })()}; });
   r.push(['totaux et objectif = calcul existant', D.total === D.ref.t && D.obj === D.ref.o && D.total > 0]);
-  r.push(['heures du 23 : 4 opératrices × heures de la journée, aucune absence', D.j23.h === D.j23.hJour * 4 && D.j23.hAbs === 0]);
-  r.push(['24/11 : Marwa absente, 3 × heures de la journée et heures d\'absence = 1 poste', D.j24.abs.join() === 'Marwa Test' && D.j24.h === D.j24.hJour * 3 && D.j24.hAbs === D.j24.hJour]);
+  r.push(['heures du 23 = heures de la journée (8 h 30), aucune absence', D.j23.h === 8.5 && D.j23.hAbs === 0]);
+  r.push(['samedi 28 = 4 h', D.j28.h === 4]);
+  r.push(['24/11 : Marwa absente, 8 h 30 travaillées, 8 h 30 d\'absence (1 poste)', D.j24.abs.join() === 'Marwa Test' && D.j24.h === 8.5 && D.j24.hAbs === 8.5]);
   r.push(['absences par opératrice : Marwa 2 jours', D.absences === 2 && D.absNom[0].nom === 'Marwa Test' && D.absNom[0].abs === 2]);
   // écran
   await p.evaluate(() => { renderShell(); statActivePeriod = 'perso'; statRangeStart = '2026-11-01'; statRangeEnd = '2026-11-30'; nav('stats'); }); await p.waitForTimeout(700);

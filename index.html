@@ -2467,7 +2467,7 @@ function renderStats(container){
       ` : ''}
       ${PD ? `
       <div class="kpi kpi-ic" id="st-heures"><div class="kpi-ic-badge blue">${ICONS.clock || ICONS.calendarCheck}</div><div><div class="kpi-ic-label">Heures travaillées</div><div class="kpi-ic-value">${rpH(PD.heures)}${PD.jours.length ? ` <span style="font-size:12px;color:var(--ink-faint);">· ${rpH(PD.heures / PD.jours.length)} / jour</span>` : ''}</div></div></div>
-      <div class="kpi kpi-ic" id="st-habs"><div class="kpi-ic-badge ${PD.hAbs ? 'red' : 'green'}">${ICONS.pause}</div><div><div class="kpi-ic-label">Heures d'absence</div><div class="kpi-ic-value">${rpH(PD.hAbs)}${PD.heures + PD.hAbs > 0 ? ` <span style="font-size:12px;color:var(--ink-faint);">· ${Math.round(PD.hAbs / (PD.heures + PD.hAbs) * 100)} %</span>` : ''}</div></div></div>
+      <div class="kpi kpi-ic" id="st-habs"><div class="kpi-ic-badge ${PD.hAbs ? 'red' : 'green'}">${ICONS.pause}</div><div><div class="kpi-ic-label">Heures d'absence</div><div class="kpi-ic-value">${rpH(PD.hAbs)}${PD.hOps + PD.hAbs > 0 ? ` <span style="font-size:12px;color:var(--ink-faint);">· ${Math.round(PD.hAbs / (PD.hOps + PD.hAbs) * 100)} %</span>` : ''}</div></div></div>
       <div class="kpi kpi-ic"><div class="kpi-ic-badge blue">${ICONS.box}</div><div><div class="kpi-ic-label">Pièces par heure</div><div class="kpi-ic-value">${PD.pph ? (Math.round(PD.pph * 10) / 10).toLocaleString('fr-FR') : '—'}</div></div></div>` : ''}
     </div>
 
@@ -2505,7 +2505,7 @@ function renderStats(container){
       </tr>`).join('')}
       <tr style="font-weight:800;border-top:2px solid var(--line);"><td>Total</td><td style="text-align:right;font-family:var(--mono);">${PD.total}</td><td style="text-align:right;font-family:var(--mono);">${PD.obj}</td><td style="text-align:right;">${PD.obj ? Math.round(PD.total / PD.obj * 100) + '%' : '—'}</td><td style="text-align:right;font-family:var(--mono);">${rpH(PD.heures)}</td><td style="text-align:right;font-family:var(--mono);">${rpH(PD.hAbs)}</td><td>${PD.absences ? PD.absences + ' j-opératrice' : ''}</td></tr>
       </tbody></table></div>
-      <div class="rd-legende">Heures travaillées : heures de présence des opératrices sur les créneaux du jour. Heures d'absence : heures des postes occupés non travaillées (absence, retard, autorisation).</div>
+      <div class="rd-legende">Heures travaillées : heures de la journée de travail (créneaux du jour). Heures d'absence : heures des postes occupés non travaillées (absence, retard, autorisation).</div>
     </div>` : ''}
 
     <h2>Classement des Opératrices</h2>
