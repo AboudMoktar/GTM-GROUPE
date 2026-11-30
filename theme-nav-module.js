@@ -61,7 +61,8 @@ function navMajTitre(){
   const soc = (typeof SOCIETES !== 'undefined' && typeof activeSociete !== 'undefined' && SOCIETES[activeSociete]) ? SOCIETES[activeSociete].nom : '';
   const t = it ? String(it.label || '') : '';
   // Fil d'Ariane « Société / Module / Onglet » (le module est omis s'il porte le même nom que l'onglet).
-  const MODS = {'tek-dashboard':'Tableau de bord', rendement:'Gestion Rendement', chaine:'Suivi chaîne', rh:'Ressources humaines', commandes:'Suivi des Commandes', factures:'Facturation',
+  // 30/11/2026 : mêmes noms que le bandeau commun TEK-TREND (tek-charte.js)
+  const MODS = {'tek-dashboard':'Tableau de bord', rendement:'Gestion du rendement', chaine:'Suivi de chaîne', rh:'Ressources humaines', commandes:'Gestion des commandes', stock:'Gestion de stock', factures:'Facturation',
     'gadh-tableau':'Tableau de bord', gadh:'Gestion Production', 'gadh-rh':'Ressources humaines', 'gadh-commandes':'Gestion des commandes', machines:'Machines et arrêts'};
   const mod = (typeof activeModule !== 'undefined') ? (MODS[activeModule] || '') : '';
   z.innerHTML = (soc ? '<span class="tb-soc">' + esc(soc) + '</span><span class="tb-sep"></span>' : '')

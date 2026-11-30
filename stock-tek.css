@@ -6,6 +6,9 @@ html.vue-stock #app>header,html.vue-stock #tabs{display:none!important}
 html.vue-stock body,html.vue-stock #app{background:var(--s2-fond)}
 html.vue-stock #view{padding:18px 22px 40px!important;max-width:1400px;margin:0 auto;width:100%}
 
+/* bandeau : dans GTM, c'est le bandeau commun TEK-TREND (tek-charte.css) qui s'affiche au-dessus */
+html.vue-stock.embarque .s2-hero{display:none}
+html.vue-stock.embarque #view{padding-top:6px!important}
 /* bandeau */
 .s2-hero{position:relative;display:flex;align-items:center;gap:16px;min-height:112px;padding:18px 24px;border-radius:16px;overflow:hidden;color:#fff;
   background:linear-gradient(100deg,#0B2C4D 0%,#123E6B 48%,rgba(18,62,107,.55) 100%);margin-bottom:16px}
@@ -190,3 +193,5 @@ table.s2-imp td small{display:block;color:var(--mut);font-size:11.5px;margin-top
 .s2-tete-doc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;margin:6px 0}
 .s2-tete-doc .s2-info{margin:0;flex:1}
 table.s2-t tr.s2-sel td{background:var(--s2-clair)}
+/* tableau de bord : la carte principale reprend les tuiles (30/11/2026) */
+.s2-kpis.s2-kpis-sec{display:none}

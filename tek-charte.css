@@ -1,0 +1,134 @@
+/* =====================================================================
+   TEK-TREND — CHARTE GRAPHIQUE COMMUNE DES SOUS-MODULES (30/11/2026)
+   Chargé après charte.css et refonte.css, actif seulement quand <html> porte la classe .tk-charte
+   (société TEK-TREND). Présentation uniquement : aucune règle métier.
+   Éléments communs :
+   - bandeau d'en-tête de chaque fenêtre : titre du sous-module, sous-titre (fenêtre), photo d'atelier
+     (cônes de fil noir et gris), deux lignes diagonales bleu clair → bleu entre le titre et la photo ;
+   - barre d'état en bas (ordinateur) : GTM Groupe • TEK-TREND · date · heure ;
+   - cartes, en-têtes de cartes, tableaux, boutons, champs, fenêtres modales, notifications harmonisés.
+   Compatible Chrome 109 (Windows 7) : pas de color-mix(), pas de CSS imbriqué.
+   ===================================================================== */
+:root{
+  --tk-marine:#0B2C5F; --tk-marine-2:#123B7A; --tk-vif:#1D6FE5; --tk-vif-2:#1558C0; --tk-clair:#E8F1FD; --tk-clair-2:#CFE2FB;
+  --tk-gris:#F3F6FA; --tk-ligne:#DCE5F0; --tk-texte:#0F1F3A; --tk-doux:#5B6B84;
+  --tk-ok:#16A34A; --tk-alerte:#F08A12; --tk-danger:#DC2626;
+  --tk-rayon:14px; --tk-rayon-p:10px; --tk-ombre:0 1px 2px rgba(11,44,95,.06),0 6px 18px rgba(11,44,95,.07);
+}
+
+/* ---------- 1. Bandeau d'en-tête commun ---------- */
+/* Image officielle (30/11/2026) : bandeau-tek.jpg (ordinateur, 1120 px) et bandeau-tek-m.jpg (téléphone, 560 px),
+   partie photo de l'image TEK-TREND (atelier, cônes noir et gris) avec ses deux lignes diagonales bleues :
+   les lignes viennent de l'image, elles ne sont pas redessinées. Proportions gardées (cover), recadrage sur les cônes. */
+.tk-bandeau{display:none}
+html.tk-charte .tk-bandeau{display:block;position:relative;overflow:hidden;height:196px;margin:0 auto;max-width:1480px;
+  background:radial-gradient(120% 160% at 0% 100%,#D6E6FB 0%,rgba(214,230,251,0) 55%),linear-gradient(100deg,#FFFFFF 0%,#F2F7FE 45%,#E6EFFC 100%);border-bottom:1px solid var(--tk-ligne)}
+html.tk-charte .tk-bd-tx{position:relative;z-index:3;height:100%;display:flex;flex-direction:column;justify-content:center;padding:0 36px;max-width:56%}
+html.tk-charte .tk-bd-tx h1{margin:0;font-size:46px;line-height:1.05;font-weight:800;letter-spacing:-.02em;color:var(--tk-marine);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.tk-charte .tk-bd-tx p{margin:8px 0 0;font-size:21px;font-style:italic;font-weight:500;color:var(--tk-marine-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.tk-charte .tk-bd-tx i{display:block;width:150px;height:6px;border-radius:6px;margin-top:16px;background:linear-gradient(90deg,var(--tk-vif) 0%,var(--tk-vif) 45%,rgba(29,111,229,0) 100%)}
+html.tk-charte .tk-bd-photo{position:absolute;z-index:1;top:0;right:0;bottom:0;width:min(52%,620px);background:url('./bandeau-tek.jpg') 62% 58% / cover no-repeat;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 9%);mask-image:linear-gradient(90deg,transparent 0%,#000 9%)}
+html.tk-charte .tk-bd-l{display:none}
+@media (min-width:1024px){
+  html.tk-charte .tk-bandeau{margin-top:var(--top-h,56px);border-radius:0 0 18px 18px;width:calc(100% - 64px)}
+  html.tk-charte.tk-avec-bandeau main{padding-top:20px !important}
+}
+@media (min-width:1024px) and (max-width:1279px){
+  html.tk-charte .tk-bandeau{width:calc(100% - 48px);height:176px}
+  html.tk-charte .tk-bd-tx h1{font-size:36px} html.tk-charte .tk-bd-tx p{font-size:18px}
+  html.tk-charte .tk-bd-photo{width:min(50%,520px)}
+}
+@media (max-width:1023px){
+  html.tk-charte .tk-bandeau{height:112px;border-radius:0;width:100%;max-width:none;margin:0}
+  html.tk-charte .tk-bd-tx{padding:0 16px;max-width:60%}
+  html.tk-charte .tk-bd-tx h1{font-size:25px}
+  html.tk-charte .tk-bd-tx p{font-size:14px;margin-top:4px}
+  html.tk-charte .tk-bd-tx i{width:70px;height:4px;margin-top:9px}
+  html.tk-charte .tk-bd-photo{width:min(48%,300px);background-image:url('./bandeau-tek-m.jpg');background-position:66% 55%}
+  html.tk-charte.tk-avec-bandeau:not(.tk-cadre) main{padding-top:12px !important}
+  /* téléphone : les sous-modules en cadre (Suivi des commandes, Gestion de stock) gardent tout l'écran entre les deux barres */
+  html.tk-charte.tk-cadre .tk-bandeau{display:none}
+}
+@media (max-width:480px){
+  html.tk-charte .tk-bandeau{height:92px}
+  html.tk-charte .tk-bd-tx{max-width:64%;padding:0 14px}
+  html.tk-charte .tk-bd-tx h1{font-size:19px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  html.tk-charte .tk-bd-tx p{font-size:12.5px}
+  html.tk-charte .tk-bd-tx i{display:none}
+  html.tk-charte .tk-bd-photo{width:44%}
+}
+html.tk-charte[data-theme="dark"] .tk-bandeau{background:linear-gradient(100deg,#111A2B 0%,#14223A 60%,#18294A 100%);border-color:#223049}
+html.tk-charte[data-theme="dark"] .tk-bd-tx h1{color:#E8EFFA}
+html.tk-charte[data-theme="dark"] .tk-bd-tx p{color:#9CC3F5}
+@media print{ .tk-bandeau,.tk-pied{display:none !important} }
+
+/* ---------- 2. Barre d'état (ordinateur) ---------- */
+.tk-pied{display:none}
+@media (min-width:1024px){
+  html.tk-charte .tk-pied{display:flex;align-items:center;gap:10px;position:fixed;z-index:30;left:var(--side-w,240px);right:0;bottom:0;height:32px;padding:0 24px;
+    background:linear-gradient(90deg,#0A2554 0%,#0D2F6B 100%);color:#DCE8FA;font-size:12.5px;font-weight:600;letter-spacing:.01em}
+  html.tk-charte .tk-pied b{color:#fff}
+  html.tk-charte .tk-pied .tk-p-sep{width:4px;height:4px;border-radius:50%;background:#7FA8E8}
+  html.tk-charte .tk-pied .tk-p-d{margin-left:auto;display:flex;gap:18px;align-items:center}
+  html.tk-charte .tk-pied svg{width:14px;height:14px;vertical-align:-2px;margin-right:6px;opacity:.85}
+  html.tk-charte main{padding-bottom:64px !important}
+}
+
+/* ---------- 3. Composants communs (fenêtres de GTM pour TEK-TREND) ---------- */
+/* cartes */
+html.tk-charte main .card{border-radius:var(--tk-rayon) !important;box-shadow:var(--tk-ombre) !important}
+html.tk-charte:not([data-theme="dark"]) main .card{border:1px solid var(--tk-ligne) !important;background:#fff}
+html.tk-charte main .card > h2:first-child,html.tk-charte main .card > h3:first-child,html.tk-charte main .card-title,html.tk-charte main .section-title{color:var(--tk-marine) !important;font-weight:700 !important;letter-spacing:-.01em}
+html.tk-charte[data-theme="dark"] main .card > h2:first-child,html.tk-charte[data-theme="dark"] main .card > h3:first-child,html.tk-charte[data-theme="dark"] main .card-title,html.tk-charte[data-theme="dark"] main .section-title{color:#E8EFFA !important}
+/* boutons : principal bleu vif, secondaire contour bleu */
+html.tk-charte main .btn-primary{background:linear-gradient(180deg,var(--tk-vif) 0%,var(--tk-vif-2) 100%) !important;border-color:var(--tk-vif-2) !important;color:#fff !important}
+html.tk-charte main .btn-primary:hover{background:var(--tk-marine-2) !important}
+html.tk-charte:not([data-theme="dark"]) main .btn-ghost{background:#fff !important;color:var(--tk-marine) !important;border:1px solid var(--tk-clair-2) !important}
+html.tk-charte:not([data-theme="dark"]) main .btn-ghost:hover{background:var(--tk-clair) !important}
+/* onglets / filtres en pastilles */
+html.tk-charte main .seg button.active,html.tk-charte main .seg button.on,html.tk-charte main .chip.active,html.tk-charte main .chip.on,html.tk-charte main .tabs button.active,html.tk-charte main .pill.active{background:var(--tk-vif) !important;color:#fff !important;border-color:var(--tk-vif) !important}
+/* tableaux */
+html.tk-charte:not([data-theme="dark"]) main table thead th,html.tk-charte:not([data-theme="dark"]) main table th{background:var(--tk-clair);color:var(--tk-marine);border-color:var(--tk-ligne)}
+html.tk-charte main table thead th{font-weight:700}
+html.tk-charte:not([data-theme="dark"]) main table tbody tr:hover > td{background:#F6FAFF}
+/* champs */
+html.tk-charte main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),html.tk-charte main select,html.tk-charte main textarea{border-radius:var(--tk-rayon-p)}
+html.tk-charte main input:focus,html.tk-charte main select:focus,html.tk-charte main textarea:focus{border-color:var(--tk-vif) !important;box-shadow:0 0 0 3px rgba(29,111,229,.18) !important;outline:none}
+/* cartes statistiques (pastille ronde colorée) */
+html.tk-charte main .kpi-mini,html.tk-charte main .kpi,html.tk-charte main .stat-card{border-radius:var(--tk-rayon) !important}
+html.tk-charte main .kpi-mini-val,html.tk-charte main .kpi-val,html.tk-charte main .stat-val{color:var(--tk-marine)}
+html.tk-charte[data-theme="dark"] main .kpi-mini-val,html.tk-charte[data-theme="dark"] main .kpi-val,html.tk-charte[data-theme="dark"] main .stat-val{color:#E8EFFA}
+/* titres d'écran dans les pages */
+html.tk-charte main h1,html.tk-charte main h2{color:var(--tk-marine)}
+html.tk-charte[data-theme="dark"] main h1,html.tk-charte[data-theme="dark"] main h2{color:#E8EFFA}
+/* fenêtres modales et notifications (toasts) */
+html.tk-charte .modal,html.tk-charte .mgt-modal,html.tk-charte .modal-box,html.tk-charte .dlg{border-radius:16px !important}
+html.tk-charte .modal h2,html.tk-charte .modal h3,html.tk-charte .mgt-modal h2,html.tk-charte .mgt-modal h3{color:var(--tk-marine)}
+html.tk-charte .toast{background:var(--tk-marine) !important;color:#fff !important;border-radius:12px !important;box-shadow:0 10px 30px rgba(11,44,95,.35) !important}
+/* fil d'Ariane */
+@media (min-width:1024px){
+  html.tk-charte .topbar .tb-titre{color:var(--tk-marine) !important}
+  html.tk-charte .topbar .tb-titre > span:last-child{color:var(--tk-vif) !important;font-weight:700}
+  html.tk-charte .topbar .tb-titre .tb-soc,html.tk-charte .topbar .tb-titre .tb-mod{color:var(--tk-marine) !important;font-weight:700}
+}
+/* sous-modules en iframe (Suivi des commandes, Gestion de stock) : coins et ombre comme les cartes */
+html.tk-charte main .suivi-frame{border-radius:var(--tk-rayon);box-shadow:var(--tk-ombre)}
+
+/* ---------- 4. En-têtes déjà présents dans certaines fenêtres : plus de photo en double ---------- */
+html.tk-charte .rh2-hero-photo{display:none !important}
+html.tk-charte .rh2-hero{min-height:0 !important;background:linear-gradient(100deg,#FFFFFF 0%,#F3F8FF 100%) !important;border:1px solid var(--tk-ligne)}
+html.tk-charte[data-theme="dark"] .rh2-hero{background:linear-gradient(100deg,#111A2B 0%,#14223A 100%) !important;border-color:#223049}
+
+/* ---------- 5. Menu latéral : liste longue (Gestion de stock, 12 fenêtres) défilable, pied toujours visible ---------- */
+@media (min-width:1024px){
+  html.tk-charte .sidebar{display:flex !important;flex-direction:column}
+  html.tk-charte .sidebar > nav:first-of-type{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin}
+  html.tk-charte .sidebar > .side-sep,html.tk-charte .sidebar > nav:last-of-type{flex:0 0 auto}
+}
+
+/* ---------- 6. Sous-modules en cadre (Suivi des commandes, Gestion de stock) : le cadre tient sous le bandeau, la page ne défile pas ---------- */
+@media (min-width:1024px){
+  html.tk-charte main .suivi-frame{height:calc(100vh - 56px - 196px - 20px - 42px) !important;min-height:360px}
+  html.tk-charte main:has(.suivi-frame){padding-bottom:42px !important}
+}

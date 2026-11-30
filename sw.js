@@ -1,7 +1,7 @@
 // GTM Groupe — Service Worker
 // Change ce numéro de version à chaque mise à jour du site pour forcer
 // les téléphones déjà installés à récupérer la nouvelle version.
-const CACHE_NAME = 'groupe-v382';
+const CACHE_NAME = 'groupe-v384';
 
 // Fichiers de l'application (même dossier que sw.js) : tous mis en cache dès
 // l'installation, pour que l'application s'ouvre aussi SANS réseau.
@@ -21,6 +21,12 @@ const APP_SHELL = [
   './hero-bg.jpg',
   './rendement-hero.jpg',
   './fond-tek.jpg',
+  './bandeau-tek.jpg',
+  './bandeau-tek-m.jpg',
+  './tek-hero.css',
+  './tek-hero.js',
+  './tek-charte.css',
+  './tek-charte.js',
   './logo-mgt.png',
   './logo-tek.png',
   './logo-gadh.png',

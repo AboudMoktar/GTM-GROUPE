@@ -130,6 +130,20 @@ function s2Tableau(v){
   kpi("vert", "boite", fmt(enStock("TEK-TREND").length, 0) + " art.", "Stock TEK-TREND", (tT ? fmt(tT, 0) + " m de tissu · " : "") + (valTek ? "valeur " + fmt(valTek, 0) : "valeur : prix à saisir"), "etat");
   kpi("violet", "boite", fmt(enStock("PERCKO").length, 0) + " art.", "Stock PERCKO", tP ? fmt(tP, 0) + " m de tissu" : "matières du client", "etat");
   kpi(alertes.length ? "rouge" : "gris", "alerte", fmt(alertes.length, 0), "Alertes stock", alertes.length ? "sous le minimum ou en rupture" : "aucune alerte", "etat");
+  /* carte principale (identité « Gestion du rendement », 30/11/2026) : mêmes valeurs que les tuiles, hiérarchisées */
+  if (typeof tkHero === "function"){
+    var actS = L.filter(function(l){ return l.actif; }), tauxS = actS.length ? actS.filter(function(l){ return l.dispo > 0; }).length / actS.length * 100 : null, resS = L.filter(function(l){ return l.res > 0; }).length;
+    var zh = el("div"); zh.innerHTML = tkHero({
+      anneau:{pct:tauxS, lib:"Disponibilité", etat:tauxS == null ? "nul" : tauxS >= 90 ? "ok" : tauxS >= 70 ? "warn" : "bad"},
+      chiffre:{val:fmt(refs.length, 0), lib:"Références actives", icone:"cube"},
+      puces:[{val:fmt(alertes.length, 0), lib:"alertes", etat:alertes.length ? "bad" : "ok", clic:"stockAller('etat')"},
+        {val:fmt(enStock("TEK-TREND").length, 0) + " art.", lib:"stock TEK-TREND", clic:"stockAller('etat')"},
+        {val:fmt(enStock("PERCKO").length, 0) + " art.", lib:"stock PERCKO", clic:"stockAller('etat')"},
+        {val:fmt(resS, 0), lib:"matières réservées", clic:"stockAller('prod')"}].concat(valTek ? [{val:fmt(valTek, 0), lib:"valeur stock TEK-TREND", clic:"stockAller('rap')"}] : []),
+      devise:"Ensemble pour la performance"});
+    v.appendChild(zh.firstChild);
+    k.classList.add("s2-kpis-sec");
+  }
   v.appendChild(k);
 
   var g1 = el("div", {class:"s2-grille2"});
