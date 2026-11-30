@@ -643,7 +643,7 @@ function editeurCarton(v, e){
   groupes.sort(function(a, b){ return ["STD", "H", "TU"].indexOf(a.k) - ["STD", "H", "TU"].indexOf(b.k); });
   var mx = el("div", {class:"card"}, el("div", {class:"xp-head"}, el("div", {class:"mut", style:"font-weight:700", text:"Quantités du carton — commande " + E.lot}),
     dansCmd ? el("button", {class:"btn small sec", text:E.tous ? "Seulement les modèles de la commande" : "Afficher tous les modèles", onclick:function(){ E.tous = !E.tous; render(true); }}) : null));
-  mx.appendChild(el("div", {class:"mut", style:"font-size:12.5px;margin:4px 0 8px", text:"Chiffre gris dans une case = pièces disponibles : revenues de la GADH, pas encore emballées (en carton ou dans Flux) ni expédiées. Choisissez librement les modèles et les quantités. Case rouge = plus que le disponible : c'est permis, les étapes d'avant (coupe → confection) sont alors complétées automatiquement à l'enregistrement du carton."}));
+  mx.appendChild(el("div", {class:"mut", style:"font-size:12.5px;margin:4px 0 8px", text:"Chiffre gris dans une case = quantité de la commande restant à emballer (commandé − déjà en carton ou dans Flux). Choisissez librement les modèles et les quantités. Case rouge = plus que la quantité prévue à la coupe (commande + marge) : c'est permis, à vérifier. Les étapes d'avant (coupe → confection) sont complétées automatiquement à l'enregistrement du carton."}));
   var majs = [];
   function recalc(){ totEl.textContent = fmt(total()); majValH(); majs.forEach(function(f){ f(); }); }
   groupes.forEach(function(g){
@@ -657,9 +657,11 @@ function editeurCarton(v, e){
       var totRow = el("td", {class:"t"});
       g.tailles.forEach(function(z){
         if (m.sizes.indexOf(z) < 0){ tr.appendChild(el("td", {class:"x", text:"·"})); return; }
-        var l = ligneDe(m.sp || e.cl, E.lot, m.lib, z), pris = l ? piecesPrises(l.lot, l.id, saufCt) : 0, reste = l ? dispoRetour(l.lot, l.id, saufCt) : null, it0 = itemDe(E.lot, m.lib, z, m.sp);
-        var inp = el("input", {type:"number", inputmode:"numeric", min:"0", "data-sp":m.sp, value:it0 ? String(it0[1]) : "", placeholder:reste ? String(reste) : "", title:nomDoc(m.lib) + (m.sp ? " · " + m.sp : "") + " · " + z + (l ? " — commandé " + l.qty + ", retour GADH " + retourGadh(l.id) + (pris ? ", déjà emballé ou expédié " + pris : "") + ", disponible " + reste : " — hors commande")});
-        function marquer(){ var x = itemDe(E.lot, m.lib, z, m.sp), q = x ? x[1] : 0; inp.className = (q && l && q > reste) ? "trop" : q ? "plein" : ""; }
+        var l = ligneDe(m.sp || e.cl, E.lot, m.lib, z), pris = l ? piecesPrises(l.lot, l.id, saufCt) : 0, it0 = itemDe(E.lot, m.lib, z, m.sp);
+        /* 30/11/2026 : gris = commandé restant à emballer ; rouge = au-delà de la quantité prévue à la coupe (commande + marge) */
+        var reste = l ? Math.max(0, (+l.qty || 0) - pris) : null, limite = l ? Math.max(0, cutQty(l.qty, l.model) - pris) : null;
+        var inp = el("input", {type:"number", inputmode:"numeric", min:"0", "data-sp":m.sp, value:it0 ? String(it0[1]) : "", placeholder:reste ? String(reste) : "", title:nomDoc(m.lib) + (m.sp ? " · " + m.sp : "") + " · " + z + (l ? " — commandé " + l.qty + ", retour GADH " + retourGadh(l.id) + (pris ? ", déjà emballé ou expédié " + pris : "") + ", reste à emballer " + reste + ", maximum prévu (coupe) " + limite : " — hors commande")});
+        function marquer(){ var x = itemDe(E.lot, m.lib, z, m.sp), q = x ? x[1] : 0; inp.className = (q && l && q > limite) ? "trop" : q ? "plein" : ""; }
         inp.addEventListener("focus", function(){ try { inp.select(); } catch (er) {} });
         inp.addEventListener("input", function(){
           var q = Math.max(0, num(inp.value)), x = itemDe(E.lot, m.lib, z, m.sp);
