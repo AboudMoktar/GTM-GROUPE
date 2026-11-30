@@ -28,11 +28,12 @@
     var html = document.documentElement, main = document.getElementById('main');
     var b = document.getElementById('tk-bandeau'), p = document.getElementById('tk-pied');
     if (!tkActif()){
-      html.classList.remove('tk-charte', 'tk-avec-bandeau');
+      html.classList.remove('tk-charte', 'tk-avec-bandeau', 'tk-cadre');
       if (b) b.remove(); if (p) p.remove();
       return;
     }
     html.classList.add('tk-charte', 'tk-avec-bandeau');
+    html.classList.toggle('tk-cadre', !!main.querySelector('.suivi-frame'));
     if (!b || b.nextElementSibling !== main){
       if (b) b.remove();
       b = document.createElement('div'); b.id = 'tk-bandeau'; b.className = 'tk-bandeau no-print'; b.setAttribute('role', 'banner');

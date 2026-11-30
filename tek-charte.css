@@ -48,7 +48,9 @@ html.tk-charte .tk-bd-l2{left:calc(44% - 10px);width:4px;opacity:.75}
   html.tk-charte .tk-bd-photo{width:46%}
   html.tk-charte .tk-bd-l1{left:calc(54% + 4px);width:6px}
   html.tk-charte .tk-bd-l2{left:calc(54% + 20px);width:3px}
-  html.tk-charte.tk-avec-bandeau main{padding-top:12px !important}
+  html.tk-charte.tk-avec-bandeau:not(.tk-cadre) main{padding-top:12px !important}
+  /* téléphone : les sous-modules en cadre (Suivi des commandes, Gestion de stock) gardent tout l'écran entre les deux barres */
+  html.tk-charte.tk-cadre .tk-bandeau{display:none}
 }
 @media (max-width:480px){
   html.tk-charte .tk-bandeau{height:84px}
@@ -134,10 +136,4 @@ html.tk-charte[data-theme="dark"] .rh2-hero{background:linear-gradient(100deg,#1
 @media (min-width:1024px){
   html.tk-charte main .suivi-frame{height:calc(100vh - 56px - 150px - 20px - 42px) !important;min-height:360px}
   html.tk-charte main:has(.suivi-frame){padding-bottom:42px !important}
-}
-@media (max-width:1023px){
-  html.tk-charte main .suivi-frame{height:calc(100vh - 56px - 63px - 104px - 12px) !important;height:calc(100dvh - 56px - 63px - 104px - 12px - env(safe-area-inset-bottom,0px)) !important;min-height:340px}
-}
-@media (max-width:480px){
-  html.tk-charte main .suivi-frame{height:calc(100vh - 56px - 63px - 84px - 12px) !important;height:calc(100dvh - 56px - 63px - 84px - 12px - env(safe-area-inset-bottom,0px)) !important}
 }
