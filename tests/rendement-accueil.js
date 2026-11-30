@@ -59,6 +59,15 @@ const JOUR = '2026-11-24'; // mardi
   r.push(['devise « Ensemble pour la performance » dans la carte', await p.evaluate(() => { const d = document.querySelector('.hero-card.rdh .rdh-devise'); return !!d && /Ensemble pour la performance/.test(d.textContent) && d.getBoundingClientRect().height > 0; })]);
   if (process.env.CAPTURES) await p.screenshot({path: process.env.CAPTURES + '/rendement-devise.png'});
   r.push(['comparaison vs hier (+90)', /\+90/.test(pc.hier) && /vs hier/.test(pc.hier)]);
+  // samedi : comparé au samedi précédent ; autres jours : au jour travaillé précédent qui n'est pas un samedi
+  const cmpJ = await p.evaluate(() => {
+    const jour = (iso, q) => { const d = {date:iso, status:'draft', hours:{}}; getHoursForDate(iso).forEach((x, i) => d.hours[x] = {op1: i < 2 ? String(q) : '', op2:'', op3:'', op4:'', obs:''}); localStorage.setItem(CACHE_PREFIX + 'prod_' + iso, JSON.stringify(d)); };
+    jour('2026-11-21', 10); jour('2026-11-27', 12); jour('2026-11-28', 9);
+    const a = rdJourPrecedent('2026-11-28'), b = rdJourPrecedent('2026-11-30'), c = rdJourPrecedent('2026-11-27');
+    ['2026-11-21', '2026-11-27', '2026-11-28'].forEach(x => { try { localStorage.removeItem(CACHE_PREFIX + 'prod_' + x); delete memoryCache[CACHE_PREFIX + 'prod_' + x]; } catch (e) {} });
+    return [a && a.date, b && b.date, c && c.date];
+  });
+  r.push(['comparaison : samedi → samedi précédent, lundi → vendredi, vendredi → jour travaillé d\'avant (' + cmpJ.join(' ') + ')', cmpJ.join() === '2026-11-21,2026-11-27,2026-11-24']);
   // le « i » ouvre une bulle (et ne mène pas à l'historique) : même heure hier, journée complète
   const bi = await p.evaluate(() => { activeTab = 'dashboard'; document.querySelector('.rdh-i').click(); const z = document.getElementById('rdh-info'); return {tab:activeTab, vis:!z.hidden, txt:z.textContent.replace(/\s+/g, ' ')}; });
   r.push(['bouton i : bulle sur place, pas d\'historique (' + bi.txt.slice(0, 120) + ')', bi.tab === 'dashboard' && bi.vis && /Hier à la même heure : 75 pièces \(\+90\)/.test(bi.txt) && /journée complète : 75 pièces/.test(bi.txt)]);
