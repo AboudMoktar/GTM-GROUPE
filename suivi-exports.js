@@ -47,7 +47,9 @@ var CSS = [
   '@media (min-width:1024px){.xp-mxw.xp-fixe{overflow:visible !important;max-height:none !important}.xp-fixe .xp-mx thead th{top:var(--xp-bandeau,78px) !important;z-index:5 !important}.xp-fixe .xp-mx tfoot td{position:static !important}}',
   '.xp-mxw.xp-fixe{overflow:auto;max-height:calc(100vh - 170px);min-height:220px;border:1px solid var(--line);border-radius:10px}.xp-fixe .xp-mx thead th{top:0;z-index:3;box-shadow:0 1px 0 var(--line)}.xp-fixe .xp-mx thead th.m{z-index:4}.xp-fixe .xp-mx tfoot td{position:sticky;bottom:0;z-index:3;box-shadow:0 -1px 0 var(--line)}.xp-fixe .xp-mx tfoot td.m{z-index:4;background:var(--sub)}',
   '.xp-mx td.m.coul{border-left:0}',
-  '.xp-sticky{position:sticky;top:0;z-index:7;display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:10px 12px;background:var(--card);border:2px solid var(--ink);border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.12)}',
+  '.xp-sticky{position:sticky;top:0;z-index:7;display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:10px 12px;background:var(--card);border:2px solid var(--ink);border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);flex-wrap:wrap}',
+  '.xp-valbox{display:flex;gap:6px;align-items:center}.xp-valh{flex:0 0 auto;min-height:44px;padding:8px 16px;font-size:15px;border-radius:10px;white-space:nowrap;width:auto}.xp-valh:disabled,.xp-valh2:disabled{opacity:.45;cursor:not-allowed}.xp-valh2{min-height:44px;white-space:nowrap}',
+  '@media (max-width:640px){.xp-valbox{flex:1 1 100%}.xp-valh{flex:1}}',
   '.xp-cnum{font-size:20px;font-weight:800}',
   '.xp-mx{border-collapse:separate;border-spacing:0;min-width:100%}.xp-mx th,.xp-mx td{border-bottom:1px solid var(--line);padding:3px;text-align:center;white-space:nowrap}',
   '.xp-mx th{font-size:12.5px;color:var(--mut);background:var(--sub);position:sticky;top:0}.xp-mx .m{text-align:left;position:sticky;left:0;background:var(--card);z-index:1;font-weight:700;font-size:13px;min-width:130px;max-width:170px;white-space:normal;padding:4px 8px}',
@@ -605,11 +607,17 @@ function editeurCarton(v, e){
   function total(){ var t = 0; E.it.forEach(function(x){ t += x[1]; }); return t; }
   /* bandeau toujours visible : dans quel carton on est */
   var totEl = el("b", {class:"xp-tot", text:fmt(total())});
+  /* validation dans le bandeau (30/11/2026) : toujours à portée de main, le nombre de pièces se met à jour en direct */
+  var bValH = el("button", {class:"sx-go xp-valh", onclick:function(){ enregistrer(false); }});
+  var bSuivH = C.id ? null : el("button", {class:"btn sec xp-valh2", text:"+ suivant", title:"Valider et ouvrir le carton suivant", onclick:function(){ enregistrer(true); }});
+  function majValH(){ var t = total(); bValH.textContent = "✔ " + (C.id ? "Enregistrer" : "Valider") + (t ? " · " + fmt(t) + " pc" : ""); bValH.disabled = !t; if (bSuivH) bSuivH.disabled = !t; }
+  majValH();
   v.appendChild(el("div", {class:"xp-sticky"},
     el("button", {class:"btn small sec", text:"←", title:"Retour à l'export", onclick:function(){ ui.xp = {id:e.id}; render(); }}),
     el("div", {style:"flex:1;min-width:0"}, el("div", {class:"xp-cnum", text:"📦 Carton N°" + E.n + (C.id ? "" : " (nouveau)")}),
       el("div", {class:"mut", style:"font-size:12.5px", text:"Export N°" + e.n + " · " + e.cl + " · " + dmyL(e.d) + " · carton " + E.n + " sur " + Math.max(nbC, E.n)})),
-    el("div", {style:"text-align:right"}, totEl, el("div", {class:"mut", style:"font-size:12px", text:"pièces"}))));
+    el("div", {style:"text-align:right"}, totEl, el("div", {class:"mut", style:"font-size:12px", text:"pièces"})),
+    el("div", {class:"xp-valbox"}, bValH, bSuivH)));
   /* 1. commande (lot) */
   var cc = el("div", {class:"card"}, el("div", {class:"mut", style:"font-weight:700;margin:0 0 6px", text:"Commande (N° de lot)"}));
   var lc = el("div", {class:"xp-cmd"});
@@ -637,7 +645,7 @@ function editeurCarton(v, e){
     dansCmd ? el("button", {class:"btn small sec", text:E.tous ? "Seulement les modèles de la commande" : "Afficher tous les modèles", onclick:function(){ E.tous = !E.tous; render(true); }}) : null));
   mx.appendChild(el("div", {class:"mut", style:"font-size:12.5px;margin:4px 0 8px", text:"Chiffre gris dans une case = pièces disponibles : revenues de la GADH, pas encore emballées (en carton ou dans Flux) ni expédiées. Choisissez librement les modèles et les quantités. Case rouge = plus que le disponible : c'est permis, les étapes d'avant (coupe → confection) sont alors complétées automatiquement à l'enregistrement du carton."}));
   var majs = [];
-  function recalc(){ totEl.textContent = fmt(total()); majs.forEach(function(f){ f(); }); }
+  function recalc(){ totEl.textContent = fmt(total()); majValH(); majs.forEach(function(f){ f(); }); }
   groupes.forEach(function(g){
     var t = el("table", {class:"xp-mx"}), th = el("tr", null, el("th", {class:"m", text:"Modèle"}));
     g.tailles.forEach(function(z){ th.appendChild(el("th", {text:z})); }); th.appendChild(el("th", {text:"Total"}));
