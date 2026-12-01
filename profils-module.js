@@ -193,7 +193,10 @@ async function profilsAppel(nom, donnees){
 }
 function profilsMessageErreur(err){
   const c = String((err && err.code) || ''), m = (err && err.message) || '';
-  if(/already-exists|email-already-in-use/.test(c + m)) return 'Cet identifiant est déjà utilisé';
+  if(/already-exists|email-already-in-use/.test(c + m)) return 'Cet identifiant existe déjà dans Firebase (souvent un ancien compte supprimé seulement de l\'application) : choisissez un autre identifiant, ou supprimez-le d\'abord dans la console Firebase → Authentication.';
+  if(/network-request-failed|unavailable/.test(c + m)) return 'Pas de connexion internet : réessayez quand la connexion revient.';
+  if(/too-many-requests/.test(c + m)) return 'Trop d\'essais : patientez quelques minutes puis réessayez.';
+  if(/weak-password/.test(c + m)) return 'Mot de passe refusé par Firebase : trop faible.';
   if(/permission-denied|PERMISSION_DENIED/.test(c + m)) return 'Action refusée : droits insuffisants';
   if(/invalid-argument/.test(c)) return m || 'Donnée invalide';
   return 'Erreur : ' + (m || 'action impossible');
@@ -280,6 +283,7 @@ window.renderSessions = function(container){
   const deco = presences.filter(p => p.code !== 'en-ligne').length;
   container.innerHTML = `
     <style>
+      .pr-msg{background:#FDECEC;color:#B42323;border:1px solid #F5B5B5;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600;margin:0 0 10px;line-height:1.4;}
       .pr-pres{display:flex;align-items:flex-start;gap:7px;font-size:12.5px;margin-top:5px;line-height:1.4;color:var(--ink-soft);}
       .pr-pres i{flex:0 0 9px;height:9px;border-radius:50%;margin-top:4px;background:#9AA6B8;}
       .pr-en-ligne{color:#0E7A3A;font-weight:600;} .pr-en-ligne i{background:#18C24F;box-shadow:0 0 0 3px rgba(24,194,79,.2);}
@@ -344,7 +348,8 @@ window.profilsFormCompte = (uid) => {
     ${mgtChamp('Nom affiché', 'uf-nom', u.nom)}
     ${uid ? `<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:10px;">Identifiant : <b>${esc(u.username)}</b></div>` : `${mgtChamp('Identifiant (minuscules, sans espace, ex : secretaire)', 'uf-username', '')}${profilsChampMdp('Mot de passe (' + MDP_REGLE + ')', 'uf-password')}`}
     ${moi ? `<div style="font-size:12px;color:var(--ink-soft);margin-bottom:10px;">Vous ne pouvez pas changer votre propre rôle.</div>` : profilsChampsAccesHTML(u)}
-    <button class="btn btn-primary" style="width:100%;" onclick="profilsSauverCompte('${uid || ''}')">${uid ? 'Enregistrer' : 'Créer le compte'}</button>`);
+    <div id="uf-msg" class="pr-msg" role="alert" hidden></div>
+    <button class="btn btn-primary" id="uf-ok" style="width:100%;" onclick="profilsSauverCompte('${uid || ''}')">${uid ? 'Enregistrer' : 'Créer le compte'}</button>`);
   if(!moi) profilsMajForm();
 };
 function profilsChampsDepuisForm(){
@@ -353,7 +358,17 @@ function profilsChampsDepuisForm(){
   const d = PROFILS[v];
   return {profil:v, role:d.role, societes:Object.assign({}, d.societes), groupe:d.groupe};
 }
+// Message affiché DANS la fenêtre (01/12/2026) : sur téléphone le message en bas d'écran passait sous la fenêtre
+// et « rien ne se passait » en apparence.
+function profilsMsg(txt){
+  const z = document.getElementById('uf-msg') || document.getElementById('pr-msg');
+  if(z){ z.textContent = txt; z.hidden = !txt; if(txt) z.scrollIntoView({block:'nearest'}); }
+  if(txt) showToast(txt);
+}
 window.profilsSauverCompte = async (uid) => {
+  const btn = document.getElementById('uf-ok');
+  if(btn && btn.disabled) return;
+  const showToast = profilsMsg; profilsMsg('');
   const nom = mgtVal('uf-nom'); if(!nom){ showToast('Nom requis'); return; }
   const moi = uid && uid === currentUser.uid;
   const champs = moi ? {} : profilsChampsDepuisForm();
@@ -371,6 +386,7 @@ window.profilsSauverCompte = async (uid) => {
       const username = mgtVal('uf-username').toLowerCase().trim(), mdp = document.getElementById('uf-password').value;
       if(!/^[a-z0-9._-]{2,40}$/.test(username)){ showToast('Identifiant : lettres minuscules, chiffres, . _ - (2 à 40)'); return; }
       { const e = mdpErreur(mdp, username); if(e){ showToast(e); return; } }
+      if(btn){ btn.disabled = true; btn.textContent = 'Création en cours…'; }
       const r = await profilsAppel('comptesCreer', {username, motDePasse:mdp, nom, profil:champs.profil});
       if(r.absente){
         // Fonctions serveur non déployées : création par l'ancien mécanisme (instance secondaire, sans privilège).
@@ -380,9 +396,10 @@ window.profilsSauverCompte = async (uid) => {
         await fbRootRef.child('users_v2/' + cred.user.uid).set(Object.assign({nom, username, maj:Date.now()}, champs));
       }
     }
-    mgtFermer(); showToast(uid ? 'Compte mis à jour' : 'Compte créé'); nav('sessions');
+    mgtFermer(); window.showToast(uid ? 'Compte mis à jour' : 'Compte créé'); nav('sessions');
   } catch(err) {
     console.error(err);
+    if(btn){ btn.disabled = false; btn.textContent = uid ? 'Enregistrer' : 'Créer le compte'; }
     showToast(profilsMessageErreur(err));
   }
 };
@@ -439,15 +456,18 @@ window.profilsNouveauMdpOk = async (uid) => {
 window.profilsConfirmerSuppression = (uid) => {
   const u = getUserProfiles()[uid]; if(!u) return;
   mgtModal('Confirmation', `<p style="font-size:14px;margin-top:0;">Supprimer le compte de <b>${esc(u.nom)}</b> ? Cette personne ne pourra plus se connecter. Ses saisies, l'historique et le journal d'audit sont conservés.</p>
-    <button class="btn btn-primary" style="width:100%;background:var(--bad);" onclick="profilsSupprimer('${uid}')">Oui, supprimer</button>
+    <div id="pr-msg" class="pr-msg" role="alert" hidden></div>
+    <button class="btn btn-primary" id="pr-sup-ok" style="width:100%;background:var(--bad);" onclick="profilsSupprimer('${uid}')">Oui, supprimer</button>
     <button class="btn btn-ghost" style="width:100%;margin-top:8px;" onclick="mgtFermer()">Annuler</button>`);
 };
 window.profilsSupprimer = async (uid) => {
+  const btn = document.getElementById('pr-sup-ok'); if(btn && btn.disabled) return;
+  if(btn){ btn.disabled = true; btn.textContent = 'Suppression…'; }
   try {
     const r = await profilsAppel('comptesSupprimer', {uid});
     if(r.absente) await fbRootRef.child('users_v2/' + uid).remove();
     mgtFermer(); showToast(r.absente ? 'Compte retiré de l\'application (identifiant à supprimer aussi dans la console Firebase)' : 'Compte supprimé'); nav('sessions');
-  } catch(err) { console.error(err); showToast(profilsMessageErreur(err)); }
+  } catch(err) { console.error(err); if(btn){ btn.disabled = false; btn.textContent = 'Oui, supprimer'; } profilsMsg(profilsMessageErreur(err)); }
 };
 
 // --- Maintenance et dépannage ---
