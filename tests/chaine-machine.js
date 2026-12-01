@@ -16,7 +16,7 @@ const J = '2026-11-30';
     window.hlEcritureAutorisee = () => true; // pas de Firebase dans le test
     currentUser = {username:'admin', nom:'Administrateur', role:'admin', profil:'sysadmin', groupe:true, societes:{tek:true, gadh:true, mgt:true}}; activeSociete = 'tek'; activeModule = 'chaine';
     const set = (k, v) => localStorage.setItem(CACHE_PREFIX + k, JSON.stringify(v));
-    set('employees', {e1:{nom:'Amel Machine', poste:'SUR MACHINE', statut:'actif'}, e2:{nom:'Basma Machine', poste:'Sur machine', statut:'actif'}, e3:{nom:'Chaima Finition', poste:'FINITION', statut:'actif'},
+    set('employees', {e1:{nom:'Amel Machine', poste:'SUR MACHINE', statut:'actif'}, e2:{nom:'Basma Machine', poste:'SUR MACHINE', statut:'actif'}, e3:{nom:'Chaima Finition', poste:'FINITION', statut:'actif'},
       e4:{nom:'Dorra Controle', poste:'CONTROLE', statut:'actif'}, e5:{nom:'Emna Emballage', poste:'EMBALLAGE', statut:'actif'}, e6:{nom:'Fatma SansPoste', statut:'actif'}});
     set('fc_modeles', [{id:'m1', nom:'PHARMA-HOMME', ops:[{nom:'Montage col', cadence:30}, {nom:'Pose poche', cadence:25}, {nom:'Surpiqûre', cadence:40}]}]);
   });
@@ -25,6 +25,11 @@ const J = '2026-11-30';
   await p.evaluate(() => { renderShell(); nav('fiche-chaine'); }); await p.waitForTimeout(500);
   let n = await noms();
   r.push(['sans modèle : seulement les opératrices sur machine (+ poste RH vide)', n.join() === 'Amel Machine,Basma Machine,Fatma SansPoste']);
+  const G = await p.evaluate(() => { const p = fcParams(); p.obj = {e1:80, e2:20}; p.chain = ['e1', 'e2']; fcSaveParams(p); const d = fcJour(fcDate); const sl = getSlotsForDate(fcDate);
+    d.rows = {e1:{h:{[sl[0].label]:'70'}}, e2:{h:{[sl[0].label]:'18'}}}; const T = fcTotaux(fcDate, d);
+    return {o:T.o, q:T.q, attendu:sl.reduce((t, s) => t + Math.round(20 * s.minutes / 60), 0), nom:T.goulot && T.goulot.nom}; });
+  r.push(['objectif chaîne = poste le plus lent (20/h) × heures ; pièces = plus petite saisie (18)', G.o === G.attendu && G.q === 18 && /Basma Machine \(20\/h\)/.test(G.nom)]);
+  await p.evaluate(() => { const p = fcParams(); p.obj = {}; delete p.chain; fcSaveParams(p); });
   await p.evaluate(() => fcChoisir()); await p.waitForTimeout(200);
   const liste = await p.evaluate(() => [...document.querySelectorAll('.fc-ck')].map(x => x.value).join());
   r.push(['« Choisir les ouvrières » : finition, contrôle, emballage absentes de la liste', liste === 'e1,e2,e6']);

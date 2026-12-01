@@ -725,7 +725,7 @@ function onFirebaseDataMaintenant(){
   else if(activeTab === 'commandes-home'){ fbFirstLoad = false; suiviNotifier(); }
   else if(String(activeTab).indexOf('stock-') === 0){ fbFirstLoad = false; stockNotifier(); }
   else if(fbFirstLoad){ fbFirstLoad = false; nav(activeTab); }
-  else if(activeTab === 'saisie' || activeTab === 'sessions'){ /* ne pas interrompre une saisie en cours */ }
+  else if(activeTab === 'saisie' || activeTab === 'sessions' || activeTab === 'fiche-chaine'){ /* ne pas interrompre une saisie en cours (fiche chaîne : la page se redessinait sous le doigt, 01/12/2026) */ }
   else if(activeTab === 'messages'){
     const composer = document.getElementById('msg-text');
     if(!composer || composer.value.trim() === '') nav('messages');

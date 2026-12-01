@@ -72,6 +72,19 @@ function fcTotaux(date, jour){
     const garni = par.filter(x => x.n > 0), dernier = garni.length ? garni[garni.length - 1] : {nom:'', n:0, q:0, o:0, rend:null};
     const ref = garni.find(x => fcEstRef(x.nom) && x.o > 0) || null;
     if(ref) return {id:d.id, nom:d.nom, par, dernier:ref, goulot:ref, ref:true, q:ref.q, o:ref.o, rend:ref.o > 0 ? ref.q / ref.o * 100 : null};
+    if(!A && garni.length === 1 && calc.every(x => x.c.det)){
+      // Sans modèle, toutes au même poste (ex. « SUR MACHINE », 01/12/2026) : chaque ouvrière tient un poste. Objectif chaîne = poste le plus lent (plus petit
+      // objectif de l'heure parmi les présentes) × heures ; pièces chaîne = plus petite saisie de l'heure (ce qui sort).
+      const nb = calc.length ? calc[0].c.det.length : 0; let q = 0, o = 0;
+      for(let k = 0; k < nb; k++){
+        const act = calc.filter(x => x.c.det[k].o > 0); if(!act.length) continue;
+        o += Math.min(...act.map(x => x.c.det[k].o));
+        const s = act.filter(x => x.c.det[k].saisi); if(s.length) q += Math.min(...s.map(x => x.c.det[k].q));
+      }
+      const pres = calc.filter(x => x.c.obj > 0), lent = pres.length ? pres.reduce((m, x) => x.c.objh < m.c.objh ? x : m, pres[0]) : null;
+      const g = lent ? {nom:(lent.e.nom || '') + ' (' + lent.c.objh + '/h)', n:1, q, o, rend:o > 0 ? q / o * 100 : null} : null;
+      return {id:d.id, nom:d.nom, par, dernier:g || {nom:'', n:0, q:0, o:0, rend:null}, goulot:g, lent:true, q, o, rend:o > 0 ? q / o * 100 : null};
+    }
     const act = garni.filter(x => x.o > 0), goulot = act.length ? act.reduce((m, x) => x.o < m.o ? x : m, act[0]) : null, o = goulot ? goulot.o : 0;
     return {id:d.id, nom:d.nom, par, dernier, goulot, q:dernier.q, o, rend:o > 0 ? dernier.q / o * 100 : null};
   });
@@ -89,7 +102,7 @@ function fcKpi(label, valeur, sous, ton, ico, pct){
 }
 function fcKpisHTML(T){
   const r = T.rend === null ? null : Math.round(T.rend), tr = r === null ? 'nul' : (r >= 90 ? 'ok' : r >= 70 ? 'warn' : 'bad');
-  return `<div class="kp-grid">${fcKpi('Pièces chaîne', T.q, T.groupes.length > 1 ? T.groupes.length + ' modèles en cours' : (T.dernier.nom ? (T.groupes[0] && T.groupes[0].ref ? 'contrôle · ' : 'sortie · ') + esc(T.dernier.nom) : ''), 'info', 'box')}${fcKpi('Objectif chaîne', T.o, T.groupes.length > 1 ? 'goulot de chaque modèle' : (T.goulot ? 'goulot · ' + esc(T.goulot.nom) : 'ajusté selon la présence'), 'nul', 'target')}${fcKpi('Rendement', r === null ? '—' : r + ' %', 'pièces / objectif', tr, 'trend', r === null ? 0 : r)}${fcKpi('Pertes', T.p + ' min', T.p ? 'arrêts du jour' : 'aucun arrêt', T.p ? 'warn' : 'nul', 'clock')}${fcKpi('Présentes', T.pres + '/' + T.n, 'ouvrières', 'ok', 'users')}</div>
+  return `<div class="kp-grid">${fcKpi('Pièces chaîne', T.q, T.groupes.length > 1 ? T.groupes.length + ' modèles en cours' : (T.dernier.nom ? (T.groupes[0] && T.groupes[0].ref ? 'contrôle · ' : T.groupes[0] && T.groupes[0].lent ? 'poste le plus lent · ' : 'sortie · ') + esc(T.dernier.nom) : ''), 'info', 'box')}${fcKpi('Objectif chaîne', T.o, T.groupes.length > 1 ? 'goulot de chaque modèle' : (T.goulot ? (T.groupes[0] && T.groupes[0].lent ? 'poste le plus lent × heures · ' : 'goulot · ') + esc(T.goulot.nom) : 'ajusté selon la présence'), 'nul', 'target')}${fcKpi('Rendement', r === null ? '—' : r + ' %', 'pièces / objectif', tr, 'trend', r === null ? 0 : r)}${fcKpi('Pertes', T.p + ' min', T.p ? 'arrêts du jour' : 'aucun arrêt', T.p ? 'warn' : 'nul', 'clock')}${fcKpi('Présentes', T.pres + '/' + T.n, 'ouvrières', 'ok', 'users')}</div>
     ${T.groupes.length > 1 ? `<div class="kp-postes">${T.groupes.map(g => `<span class="kp-chip"><b>${esc(g.nom)}</b> ${g.q}/${g.o} <i class="hour-rend ${fcCls(g.rend)}">${fcPct(g.rend)}</i></span>`).join('')}</div>` : (T.par.length > 1 ? `<div class="kp-postes">${T.par.map((x, i) => `<span class="kp-chip${(T.groupes[0] && T.groupes[0].ref ? x.nom === T.dernier.nom : i === T.par.length - 1) ? ' last' : ''}"><b>${esc(x.nom)}</b> ${x.q}/${x.o} <i class="hour-rend ${fcCls(x.rend)}">${fcPct(x.rend)}</i></span>`).join('<span class="kp-arrow">›</span>')}</div>` : '')}`
 }
 function fcEtat(id, date){
