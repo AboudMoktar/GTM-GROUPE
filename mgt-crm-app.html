@@ -21336,6 +21336,11 @@ window.MGT_OFFRES_IMPORT={version:VERSION,importer:function(f){return demarrer(f
 })();
 </script>
 
+<script id="gtm-v470-globales">
+/* GTM : les couches V4.7.0 lisaient les variables du CRM avec eval, interdit par la politique de sécurité (CSP) de GTM.
+   Même lecture, sans eval : les scripts classiques partagent la portée globale. */
+window.__gtmGlob=function(n){try{switch(n){case 'CLIENTS':return typeof CLIENTS!=='undefined'?CLIENTS:undefined;case 'actionDays':return typeof actionDays!=='undefined'?actionDays:undefined;case 'actionMainDate':return typeof actionMainDate!=='undefined'?actionMainDate:undefined;case 'allPlanningActions':return typeof allPlanningActions!=='undefined'?allPlanningActions:undefined;case 'annualClass':return typeof annualClass!=='undefined'?annualClass:undefined;case 'annualDayActions':return typeof annualDayActions!=='undefined'?annualDayActions:undefined;case 'annualYear':return typeof annualYear!=='undefined'?annualYear:undefined;case 'boucle':return typeof boucle!=='undefined'?boucle:undefined;case 'calendarActionMap':return typeof calendarActionMap!=='undefined'?calendarActionMap:undefined;case 'caseCochee':return typeof caseCochee!=='undefined'?caseCochee:undefined;case 'clientByInput':return typeof clientByInput!=='undefined'?clientByInput:undefined;case 'clients':return typeof clients!=='undefined'?clients:undefined;case 'currentEventEdit':return typeof currentEventEdit!=='undefined'?currentEventEdit:undefined;case 'dbGet':return typeof dbGet!=='undefined'?dbGet:undefined;case 'dm':return typeof dm!=='undefined'?dm:undefined;case 'fields':return typeof fields!=='undefined'?fields:undefined;case 'holidayForDate':return typeof holidayForDate!=='undefined'?holidayForDate:undefined;case 'isActiveOffer':return typeof isActiveOffer!=='undefined'?isActiveOffer:undefined;case 'isFieldVisit':return typeof isFieldVisit!=='undefined'?isFieldVisit:undefined;case 'liste':return typeof liste!=='undefined'?liste:undefined;case 'offerEntries':return typeof offerEntries!=='undefined'?offerEntries:undefined;case 'offerRelanceLevel':return typeof offerRelanceLevel!=='undefined'?offerRelanceLevel:undefined;case 'rebuildClientCache':return typeof rebuildClientCache!=='undefined'?rebuildClientCache:undefined;case 'renderAnnualDateDetail':return typeof renderAnnualDateDetail!=='undefined'?renderAnnualDateDetail:undefined;case 'renderAnnualWeekDetail':return typeof renderAnnualWeekDetail!=='undefined'?renderAnnualWeekDetail:undefined;case 'syncUser':return typeof syncUser!=='undefined'?syncUser:undefined;case 'toast':return typeof toast!=='undefined'?toast:undefined;case 'validMachines':return typeof validMachines!=='undefined'?validMachines:undefined;case 'weekNumber':return typeof weekNumber!=='undefined'?weekNumber:undefined;default:return window[n];}}catch(e){return undefined;}};
+</script>
 <style id="mgt-v470-vi1-css">
 /* =====================================================================
    MGT CRM V4.7.0_VI1 — FONDATIONS VISUELLES ET LISIBILITÉ (audit validé le 26/11/2026)
@@ -22277,7 +22282,7 @@ var EXTRA={clients:'<circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.5
   camion:'<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   boucle:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'};
 function svg(k){if(EXTRA[k])return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">'+EXTRA[k]+'</svg>';return ico(k);}
-var GC={};function g(name){if(typeof window[name]!=='undefined')return window[name];if(name in GC)return GC[name];try{var v=(0,eval)(name);if(typeof v==='function'||name==='fields')GC[name]=v;return v;}catch(e){return undefined;}} /* lecture des globales du CRM (const / let de premier niveau) */
+var GC={};function g(name){if(typeof window[name]!=='undefined')return window[name];if(name in GC)return GC[name];try{var v=window.__gtmGlob(name);if(typeof v==='function'||name==='fields')GC[name]=v;return v;}catch(e){return undefined;}} /* lecture des globales du CRM (const / let de premier niveau) */
 function todayIso(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function plural(n,s,p){return n+' '+(n>1?(p||s+'s'):s);}
 
@@ -22504,9 +22509,9 @@ var EPOCH='2026-11-28'; /* les interventions créées dans le module SAV à part
 function $(id){return document.getElementById(id);}
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];});}
 function nz(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();}
-var GC={};function g(n){if(typeof window[n]!=='undefined')return window[n];if(n in GC)return GC[n];try{var v=(0,eval)(n);if(typeof v==='function'||n==='fields')GC[n]=v;return v;}catch(e){return undefined;}}
+var GC={};function g(n){if(typeof window[n]!=='undefined')return window[n];if(n in GC)return GC[n];try{var v=window.__gtmGlob(n);if(typeof v==='function'||n==='fields')GC[n]=v;return v;}catch(e){return undefined;}}
 function F(k){try{return g('fields')[k]||k;}catch(e){return k;}}
-function clients(){try{var C=(0,eval)('CLIENTS');return Array.isArray(C)?C:[];}catch(e){return [];}}
+function clients(){try{var C=window.__gtmGlob('CLIENTS');return Array.isArray(C)?C:[];}catch(e){return [];}}
 function cById(id){return clients().find(function(c){return String(c[F('id')])===String(id);})||null;}
 function can(m,a){try{return typeof window.CRM_CAN!=='function'||window.CRM_CAN(m,a);}catch(e){return true;}}
 function who(){try{var s=g('syncUser');return (s&&s())||(window.CRM_USER&&(CRM_USER.full_name||CRM_USER.username))||'';}catch(e){return '';}}
@@ -22604,7 +22609,7 @@ document.addEventListener('mgt-crm-user-ready',function(){schedule(1500);});
 setTimeout(function(){schedule(2500);},2500);
 
 /* ---------------- A) fenêtre de l'action : machines + type + création ---------------- */
-function curEdit(){try{return (0,eval)('currentEventEdit');}catch(e){return null;}}
+function curEdit(){try{return window.__gtmGlob('currentEventEdit');}catch(e){return null;}}
 function curAction(){var ce=curEdit();if(!ce||!ce.eventId)return null;var c=cById(ce.clientId);if(!c)return null;return plan(c).find(function(a){return a&&String(a.id)===String(ce.eventId);})||null;}
 function edClient(){try{var f=g('clientByInput');var v=($('eventClientInput')||{}).value||'';return f&&v?f(v):null;}catch(e){return null;}}
 function linkedIv(c,a){if(!c||!a)return null;var I=c.Interventions||[];return a.savIvId?I.find(function(x){return x&&x.id===a.savIvId;}):I.find(function(x){return x&&String(x.sourceActionId)===String(a.id);});}
@@ -22690,7 +22695,7 @@ document.addEventListener('click',function(e){var b=e.target.closest&&e.target.c
 function tagFor(a){if(!a||!a.client||!isSav(a))return '';var raw=plan(a.client).find(function(x){return x&&String(x.id)===String(a.eventId!=null?a.eventId:a.id);});if(!raw)return '';var iv=linkedIv(a.client,raw);var ms=machinesOf(a.client);
   var ser=(iv?midsOf(iv):raw.savMachineIds||[]).map(function(k){var m=ms.find(function(x){return x.id===k;});return m&&m.serial?m.serial:'';}).filter(Boolean);
   if(!ser.length&&!iv)return '';return (ser.length?ser.join(', '):'')+(iv?(ser.length?' · ':'')+iv.id:'');}
-var dT=0;function decorCal(){var root=$('planningCalendar');if(!root)return;var map;try{map=(0,eval)('calendarActionMap')||{};}catch(e){map={};}
+var dT=0;function decorCal(){var root=$('planningCalendar');if(!root)return;var map;try{map=window.__gtmGlob('calendarActionMap')||{};}catch(e){map={};}
   root.querySelectorAll('[data-event-id]').forEach(function(el){if(el.querySelector(':scope .mgtSavTag'))return;var a=map[el.getAttribute('data-event-id')];var t=tagFor(a);if(!t)return;var s=document.createElement('span');s.className='mgtSavTag';s.textContent=t;s.title='Intervention SAV : '+t;el.appendChild(s);});}
 (function(){var root=$('planningCalendar');if(!root)return;new MutationObserver(function(){if(dT)return;dT=requestAnimationFrame(function(){dT=0;try{decorCal();}catch(e){}});}).observe(root,{childList:true,subtree:true});})();
 /* fiche intervention (module SAV) : lien vers l'action du calendrier */
