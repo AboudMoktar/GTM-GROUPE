@@ -41,7 +41,7 @@ const lire = (v) => typeof v === 'string' && v.startsWith('__gtm_json_v1:') ? JS
   }
   const r = [], base = async () => (await admin.database().ref('/groupe1/mgt').once('value')).val();
   const {p, fr} = await session('sysadmin');
-  r.push(['modules V4.6.9_SYNC1 chargés (aperçus, évaluation, statistiques, import d\'offres, commandes fournisseurs)', await fr.evaluate(() => !!(window.MGT_DOCS && window.MGT_OFFRES_EVAL && window.MGT_OFFRES_STATS && window.MGT_OFFRES_IMPORT && window.MGT_OF_PARSE && window.MGT_CF && window.MGT_LP_PARSE && window.GTM_CF_SB && /CL1/.test(MGT_V469.version)))]);
+  r.push(['modules V4.6.9_SYNC1 chargés (aperçus, évaluation, statistiques, import d\'offres, commandes fournisseurs)', await fr.evaluate(() => !!(window.MGT_DOCS && window.MGT_OFFRES_EVAL && window.MGT_OFFRES_STATS && window.MGT_OFFRES_IMPORT && window.MGT_OF_PARSE && window.MGT_CF && window.MGT_LP_PARSE && window.GTM_CF_SB && /V4.7.0_VI14B/.test(MGT_V469.version) && !!window.MGT_VI14))]);
   r.push(['proforma V14 : ni coordonnées ni cachet de MGT dans le code', await fr.evaluate(() => { const t = document.getElementById('mgt-v469v7-proforma').textContent; return MGT_PROFORMA.version === 'V4.6.9V14' && !/BIAT|0708048Y|orange\.tn|iVBORw0KGgo/.test(t) && MGT_PROFORMA.DEFAULT.societe.rib === ''; })]);
   r.push(['aucune bibliothèque chargée depuis Internet (CDN) dans les nouveaux modules', await fr.evaluate(() => !/cdn\.jsdelivr|SyncManager\._client/.test(['cf2-commandes', 'mgt-of1-import'].map(i => document.getElementById(i).textContent.replace(/\/\*[\s\S]*?\*\//g, '')).join(' ')))]);
   await fr.evaluate(() => openModule('stock')).catch(() => {}); await p.waitForTimeout(4000);
