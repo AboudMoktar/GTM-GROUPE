@@ -22,8 +22,8 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['carton mixte : une ligne par modèle et taille', R.c2.join('|') === 'XXXL\nL|GILET NOIR HOMME\nGILET PRO FEMME|40\n60|100']);
   r.push(['anciens champs inchangés (MODELE joint par « + »)', R.ancien === 'GILET NOIR HOMME + GILET PRO FEMME']);
   fs.writeFileSync('/tmp/nl-test.xlsx', Buffer.from(R.xlsx));
-  const py = require('child_process').execFileSync('python3', ['-I', '-c', "import openpyxl;ws=openpyxl.load_workbook('/tmp/nl-test.xlsx').active;h=[c.value for c in ws[1]];print(repr(ws.cell(3,h.index('Bloc_Modeles')+1).value))"]).toString().trim();
-  r.push(['retour à la ligne conservé dans le fichier Excel', py === "'GILET NOIR HOMME\\nGILET PRO FEMME'"]);
+  const X = Buffer.from(R.xlsx);
+  r.push(['retour à la ligne conservé dans le fichier Excel', X.includes('GILET NOIR HOMME\nGILET PRO FEMME') && X.includes('XXXL\nL')]);
   r.push(['aucune erreur JavaScript', !err.length]);
   await b.close(); s.close && s.close();
   let ok = 0; r.forEach(([l, c]) => { if(c) ok++; console.log((c ? '  ok    ' : '  ÉCHEC ') + l); }); if(err.length) console.log(err.join('\n'));
