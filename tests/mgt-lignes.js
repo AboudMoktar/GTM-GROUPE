@@ -28,6 +28,7 @@ const lire = (v) => typeof v === 'string' && v.startsWith('__gtm_json_v1:') ? JS
   const s = serveur.demarrer(8790), b = await chromium.launch();
   async function session(login){ const ctx = await b.newContext({viewport: {width: 412, height: 900}, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'fr-FR'});
   await ctx.route(x => { const t = String(x); return !(t.startsWith('http://localhost') || t.startsWith('http://127.0.0.1')); }, rt => { const m = /firebasejs\/[\d.]+\/(firebase-[a-z-]+-compat\.js)$/.exec(rt.request().url()); if(m && fs.existsSync(path.join(SDK, m[1]))) return rt.fulfill({contentType: 'application/javascript', body: fs.readFileSync(path.join(SDK, m[1]), 'utf8')}); return rt.abort(); });
+  await ctx.addInitScript(() => { globalThis.__MGT_DLG_NATIF = true; }); // V4.7.1_A7 : fenêtres du navigateur gardées pour ce banc de test (confirm remplacé ci-dessous)
   const p = await ctx.newPage(); p.on('pageerror', e => err.push(login + ': ' + e.message)); p.on('dialog', x => x.accept());
   await p.goto('http://localhost:8790/index.html'); await p.waitForSelector('#login-user');
   await p.fill('#login-user', login); await p.fill('#login-pass', MDP); await p.click('#login-form button[type=submit]');
