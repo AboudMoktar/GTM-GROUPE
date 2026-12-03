@@ -5121,6 +5121,13 @@ var NL_CHAMPS = ["N_CARTON", "NB_CARTONS", "CARTON_SUR", "CLIENT", "DEST_NOM", "
   /* 03/12/2026 : mêmes champs que l'étiquette « colisage » (100 × 150 mm, Zebra ZT411) : une ligne par modèle et taille
      du carton, séparées par un retour à la ligne, à lier à des objets « Paragraphe » dans NiceLabel */
   "N_Colis", "Bloc_Tailles", "Bloc_Modeles", "Bloc_Quantites", "Total_Carton"];
+/* blocs de l'étiquette colisage : une ligne par référence (modèle + taille) du carton ; une même référence venant de
+   plusieurs commandes n'apparaît qu'une fois, quantités additionnées (03/12/2026) */
+function blocsNiceLabel(c){
+  var L = [], m = {};
+  c.items.forEach(function(x){ var k = nomDoc(x.lib) + "|" + x.size; if (!m[k]){ m[k] = {t:x.size, mod:nomDoc(x.lib), q:0}; L.push(m[k]); } m[k].q += +x.q || 0; });
+  return [L.map(function(x){ return x.t; }).join("\n"), L.map(function(x){ return x.mod; }).join("\n"), L.map(function(x){ return String(x.q); }).join("\n"), String(c.q)];
+}
 function niceLabelLignes(lot, client, colis){
   var d = destDe(client), nb = colis.length;
   return colis.map(function(c){
@@ -5131,7 +5138,7 @@ function niceLabelLignes(lot, client, colis){
       j(function(x){ return (refArticle(x.lib, x.size) || {}).ean || ""; }), j(function(x){ return (refArticle(x.lib, x.size) || {}).sku || ""; }),
       j(function(x){ var r = refArticle(x.lib, x.size); return r && r.nom ? r.nom + " - " + x.size : nomDoc(x.lib) + " - " + x.size; }),
       lotsCarton(c, lot).join(" + "), peremptionLots(lotsCarton(c, lot)), "PERCKO",
-      String(c.n), it.map(function(x){ return x.size; }).join("\n"), it.map(function(x){ return nomDoc(x.lib); }).join("\n"), it.map(function(x){ return String(x.q); }).join("\n"), String(c.q)];
+      String(c.n)].concat(blocsNiceLabel(c));
   });
 }
 function exportNiceLabel(lot, client, colis){
