@@ -146,7 +146,7 @@ const lire = (v) => typeof v === 'string' && v.startsWith('__gtm_json_v1:') ? JS
   if(ti.err) console.log('TI1', ti.err);
   // ---------- liste des clients au toucher (« Importer des notes ») ----------
   await fr.evaluate(() => openModule('dashboard')); await p.waitForTimeout(800);
-  await fr.click('[data-ni-home]'); await p.waitForTimeout(800);
+  await fr.click('#mgtHub [data-hub-go*="data-ni-home"]'); /* accueil V4.7.0 : carte « Importer des notes » des Outils (la grille d'origine est masquée) */ await p.waitForTimeout(800);
   await fr.click('#niClient'); await p.waitForTimeout(500);
   const lc = await fr.evaluate(() => { const pan = document.querySelector('.lc-panneau'); return {vis: !!pan && !pan.hidden, txt: pan ? pan.textContent : '', list: document.getElementById('niClient').hasAttribute('list')}; });
   r.push(['« Importer des notes » : toucher le champ Client affiche la liste des clients', lc.vis && /Client Essai/.test(lc.txt) && !lc.list]);

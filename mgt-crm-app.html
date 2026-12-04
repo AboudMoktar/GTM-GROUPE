@@ -22266,6 +22266,8 @@ html{--hub-cal:#2563eb;--hub-off:#7c3aed;--hub-fac:#b45309;--hub-sav:#dc2626;--h
 html[data-mgt-theme="dark"]{--hub-cal:#60a5fa;--hub-off:#a78bfa;--hub-fac:#f59e0b;--hub-sav:#f87171;--hub-mac:#22d3ee;--hub-tsk:#FB923C;--hub-core:#E9ECF1;--hub-coretx:#14213d;--hub-bad:#F87171}
 /* la grille d'origine reste dans la page (les clics passent par elle) mais n'est plus affichée */
 #mgtHomeDashboard.mgtHubOn>.mgtHomeGrid{display:none!important}
+/* GTM : chez GTM la grille est dans .mgtHomeInner (titre du tableau de bord) : la masquer aussi, comme chez MGT */
+#mgtHomeDashboard.mgtHubOn .mgtHomeInner>.mgtHomeGrid{display:none!important}
 #mgtHub{max-width:1360px;margin:0 auto;padding:4px 0 24px;color:var(--mgt-ink,#151A22)}
 #mgtHub button{font:inherit}
 #mgtHub svg{width:20px;height:20px;flex:none}
