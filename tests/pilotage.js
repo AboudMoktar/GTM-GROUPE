@@ -114,6 +114,13 @@ async function donnees(p){
   r.push(['coller depuis Excel : plusieurs cases', await tot('R_XS', 'ctl') === 90 && await tot('R_XS', 'emb') === 90]);
   await coller('R_XS', 'ctl', '95\t96'); await p.waitForTimeout(300); await valider(); await p.click('.ph-attente button:has-text("Annuler")'); await p.waitForTimeout(200);
   r.push(['coller incohérent : rien n\'est enregistré', await tot('R_XS', 'ctl') === 90 && await tot('R_XS', 'emb') === 90]);
+  // correction à n'importe quelle étape (04/12/2026) : baisser la coupe fait baisser assemblage et confection
+  await cell('R_XS', 'cp').fill('80'); await cell('R_XS', 'cp').press('Enter'); await p.waitForTimeout(300);
+  await p.click('.ph-attente button:has-text("Valider")'); await p.waitForTimeout(150);
+  const modC = await txt('.sx-modal');
+  r.push(['baisse de la coupe : la confirmation montre les étapes suivantes qui suivent', /suit la correction/.test(modC) && /95 → 80/.test(modC)]);
+  await p.click('.sx-modal .sx-go'); await p.waitForTimeout(400);
+  r.push(['baisse de la coupe enregistrée avec les étapes suivantes (assemblage, confection) ; contrôle gardé', await tot('R_XS', 'cp') === 80 && await tot('R_XS', 'gadh') === 80 && await tot('R_XS', 'asm') === 80 && await tot('R_XS', 'ret') === 80 && await tot('R_XS', 'ctl') === 90]);
   r.push(['saisies enregistrées (sauvegarde)', await p.evaluate(() => { const d = desiredDocs(); return Object.keys(d).some(k => /^moves-/.test(k) && JSON.stringify(d[k]).includes('Pilotage')); })]);
   await p.evaluate(() => { window.__ls = lectureSeule; lectureSeule = () => true; render(); }); await p.waitForTimeout(150);
   r.push(['lecture seule : pas de saisie', await p.locator('.ph-in').count() === 0 && await p.locator('.ph-tout').count() === 0]);
