@@ -201,6 +201,26 @@ function repartir(changes){
   });
   return out;
 }
+/* Correction à n'importe quelle étape (04/12/2026) : une BAISSE à une étape fait baisser d'autant les étapes
+   suivantes qui la dépasseraient (étapes cachées comprises, ex. « En assemblage »), au lieu de tout refuser.
+   Les lignes ajoutées sont montrées dans la confirmation (« suit la correction »). Une étape saisie à la main
+   n'est jamais changée : si elle reste incohérente, rien n'est enregistré (tout ou rien, comme avant). */
+function cascadeBaisses(changes){
+  var tot = stageTotals(), ncT = ncTotals(), par = {}, out = [];
+  changes.forEach(function(c){ if (c.k === "fr" || /^agg:/.test(c.id)) return; (par[c.id] = par[c.id] || {})[c.k] = c.v; });
+  Object.keys(par).forEach(function(id){
+    var l = lineById(id); if (!l) return;
+    var base = tot[id] || {}, n = ncT[id] || {}, t = {}, depuis = -1;
+    CHAIN.forEach(function(k, i){ t[k] = k in par[id] ? par[id][k] : (base[k] || 0); if (k in par[id] && par[id][k] < (base[k] || 0) && depuis < 0) depuis = i; });
+    if (depuis < 0) return;
+    for (var i = depuis + 1; i < CHAIN.length; i++){
+      var k = CHAIN[i]; if (k === "ctl" || k in par[id]) continue;
+      var lim = t[CHAIN[i - 1]], nk = n[k] || 0;
+      if (t[k] + nk > lim){ t[k] = Math.max(0, lim - nk); out.push({id:id, k:k, v:t[k], avant:base[k] || 0, auto:true}); }
+    }
+  });
+  return out;
+}
 function sommer(rows){
   var t = {fr:0, rest:0, aExp:0, surplus:0, n:rows.length}; ETAPES_TEK.forEach(function(e){ t[e[0]] = 0; });
   rows.forEach(function(r){ t.fr += r.fr; t.rest += r.rest; t.aExp += (r.aExp === undefined ? r.rest : r.aExp); t.surplus += r.surplus; ETAPES_TEK.forEach(function(e){ t[e[0]] += r[e[0]]; }); });
@@ -518,15 +538,17 @@ window.vPilotage = function(v){
     box.appendChild(el("div", {class:"sx-cnum", style:"text-align:center", text:"✏️ Enregistrer " + ch.length + " modification(s) ?"}));
     box.appendChild(el("div", {class:"mut", style:"text-align:center;margin:4px 0 8px", text:"Commande " + lot + " · date de saisie " + dmy(P.date || today())}));
     if (ch.some(function(c){ return c.k === "fr"; })) box.appendChild(el("div", {class:"ph-alerte", text:"Les quantités commandées changent : l'ordre de coupe et les consommations seront recalculés" + (ch.some(function(c){ return c.k === "fr" && c.v === 0; }) ? " ; une taille à 0 sort de la commande (elle reste affichée à 0 si elle a déjà été traitée)." : ".")}));
+    var reel0 = null, suite = [];
+    try { reel0 = repartir(ch.map(function(c){ return {id:c.id, k:c.k, v:c.v, ids:c.ids}; })); suite = cascadeBaisses(reel0); } catch (e) { reel0 = null; suite = []; }
     var lst = el("div", {class:"ph-chg"});
-    ch.forEach(function(c){ var l = lineById(c.id) || {lib:c.lib, size:c.size, client:c.ids ? "toutes destinations" : ""}, d = c.v - c.avant;
-      lst.appendChild(el("div", null, el("span", {text:l.lib + " " + l.size + (clients.length > 1 ? " · " + l.client : "") + " — " + (c.k === "fr" && clients.length > 1 ? "Qté " + l.client : (noms[c.k] || c.k))}), el("b", {style:"color:" + (d > 0 ? "var(--ok)" : "var(--bad)"), text:fmt(c.avant) + " → " + fmt(c.v) + " (" + (d > 0 ? "+" : "") + fmt(d) + ")"}))); });
+    ch.concat(suite).forEach(function(c){ var l = lineById(c.id) || {lib:c.lib, size:c.size, client:c.ids ? "toutes destinations" : ""}, d = c.v - c.avant;
+      lst.appendChild(el("div", null, el("span", {text:l.lib + " " + l.size + (clients.length > 1 ? " · " + l.client : "") + " — " + (c.k === "fr" && clients.length > 1 ? "Qté " + l.client : (noms[c.k] || stageName(c.k))) + (c.auto ? " (suit la correction)" : "")}), el("b", {style:"color:" + (d > 0 ? "var(--ok)" : "var(--bad)"), text:fmt(c.avant) + " → " + fmt(c.v) + " (" + (d > 0 ? "+" : "") + fmt(d) + ")"}))); });
     box.appendChild(lst);
     var lireDates = blocDates(box, ch);
-    box.appendChild(el("div", {class:"mut", style:"font-size:12.5px;margin-bottom:8px", text:"Tout ou rien : si une quantité ne suit pas l'étape précédente, rien n'est enregistré et vos saisies restent en attente pour être corrigées."}));
+    box.appendChild(el("div", {class:"mut", style:"font-size:12.5px;margin-bottom:8px", text:(suite.length ? "Une baisse fait aussi baisser les étapes suivantes qui la dépasseraient (lignes « suit la correction »). " : "") + "Tout ou rien : si une quantité ne suit pas l'étape précédente, rien n'est enregistré et vos saisies restent en attente pour être corrigées."}));
     box.appendChild(el("button", {class:"sx-go", style:"width:100%", text:"✔ Confirmer et enregistrer", onclick:function(){
       sxClose(); var garde = P.br; P.br = {}; P.hist = [];
-      var reel; try { reel = repartir(ch.map(function(c){ return {id:c.id, k:c.k, v:c.v, ids:c.ids}; })); } catch (e) { reel = null; }
+      var reel = reel0 ? reel0.concat(suite) : null;
       if (!reel || !appliquer(reel, ch.length + " modification(s) enregistrée(s)", lireDates())){ P.br = garde; render(true); }
     }}));
     box.appendChild(el("button", {class:"sx-annul", text:"Revenir à la saisie", onclick:sxClose}));
@@ -655,7 +677,7 @@ window.vPilotage = function(v){
             if (n) modifierEtape(k, vals, motif, (dates && dates[k]) || d);
           });
         }
-        passe(ks, true); passe(ks.slice().reverse(), false);   /* hausses de l'amont vers l'aval, puis baisses de l'aval vers l'amont */
+        passe(ks, true); passe(STG_KEYS.slice().reverse(), false);   /* baisses : toutes les étapes, cachées comprises (cascade) */   /* hausses de l'amont vers l'aval, puis baisses de l'aval vers l'amont */
       } catch (e){ S.moves = m0; S.lines = lines0; q0.forEach(function(x){ x[0].qty = x[1]; x[0].cc = x[2]; }); S.lots = JSON.parse(lots0); throw e; }
     }, msg);
   }
