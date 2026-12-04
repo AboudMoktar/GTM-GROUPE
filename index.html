@@ -655,16 +655,46 @@ function ecouterSourceFirebase(d, onError){
   fbSourcesEcoutees.add(d);
   const ref = refSourceFirebase(d);
   fbListenRefs.push(ref);
-  ref.on('value', function(snap){
-    const [, typeSrc, valSrc] = d.split('|');
-    const brut = typeSrc === 'cle' ? (snap.exists() ? {[valSrc]: snap.val()} : {}) : (snap.val() || {});
-    // Remet les données dans leur forme d'origine (voir hlPourFirebase / hlDepuisFirebase
-    // dans hors-ligne-module.js : noms de clés convertis, données du CRM MGT en un bloc).
-    const data = (typeof hlDossierDepuisFirebase === 'function') ? hlDossierDepuisFirebase(brut, true) : brut;
-    if(typeof hlRecevoirDossier === 'function') hlRecevoirDossier(d, data, true);
+  const [, typeSrc, valSrc] = d.split('|');
+  const erreur = onError || function(err){ console.error('Erreur Firebase (lecture) :', err); setSyncBadge('error'); };
+  // Remet les données dans leur forme d'origine (voir hlPourFirebase / hlDepuisFirebase
+  // dans hors-ligne-module.js : noms de clés convertis, données du CRM MGT en un bloc).
+  const convertir = brut => (typeof hlDossierDepuisFirebase === 'function') ? hlDossierDepuisFirebase(brut, true) : brut;
+  const recevoir = (data, copie) => {
+    if(typeof hlRecevoirDossier === 'function') hlRecevoirDossier(d, data, true, copie);
     else Object.keys(data).forEach(function(k){ memoryCache[CACHE_PREFIX+k] = data[k]; });
     onFirebaseData();
-  }, onError || function(err){ console.error('Erreur Firebase (lecture) :', err); setSyncBadge('error'); });
+  };
+  if(typeSrc === 'cle'){
+    ref.on('value', function(snap){ recevoir(convertir(snap.exists() ? {[valSrc]: snap.val()} : {})); }, erreur);
+    return;
+  }
+  // Performance (04/12/2026) : un dossier entier (ex. TEK-TREND : tous les jours de rendement, de pointage, de
+  // fiche chaîne…) n'est lu en entier qu'UNE fois. Ensuite, seule la clé modifiée par un collègue est lue et
+  // convertie (child_changed / child_added / child_removed) : avant, chaque saisie d'un collègue faisait relire
+  // et reconvertir tout le dossier sur chaque téléphone (≈ 250 ms bloqués par saisie avec 300 jours de données).
+  const copie = {};
+  ref.once('value').then(function(snap){
+    const premieres = new Set();
+    snap.forEach(function(c){ premieres.add(c.key); });
+    const data = convertir(snap.val() || {});
+    Object.assign(copie, data);
+    recevoir(data, copie);
+    if(fbListenRefs.indexOf(ref) < 0) return; // déconnecté entre-temps
+    const cle1 = (snapC) => convertir({[snapC.key]: snapC.val()});
+    ref.on('child_added', function(c){
+      if(premieres.has(c.key)){ premieres.delete(c.key); return; } // déjà reçue par la première lecture
+      const data1 = cle1(c); Object.assign(copie, data1); recevoir(data1, copie);
+    }, erreur);
+    ref.on('child_changed', function(c){ const data1 = cle1(c); Object.assign(copie, data1); recevoir(data1, copie); }, erreur);
+    ref.on('child_removed', function(c){
+      const cle = (typeof hlCleDepuisFirebase === 'function') ? hlCleDepuisFirebase(c.key) : c.key;
+      delete copie[cle];
+      if(typeof hlOublierCle === 'function') hlOublierCle(cle); else delete memoryCache[CACHE_PREFIX + cle];
+      if(typeof hlSauverCopie === 'function') hlSauverCopie(d, copie);
+      onFirebaseData();
+    }, erreur);
+  }, erreur);
 }
 // Grosses clés chargées à la demande (audit D1), par exemple la liste du CRM MGT à l'ouverture du CRM.
 function firebaseChargerALaDemande(){

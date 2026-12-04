@@ -474,7 +474,7 @@ function hlClesEnAttente(){
   Object.values(hlBoite()).forEach(e => { if((maintenant - (e.ts || 0)) < HL_ATTENTE_MAX_MS) s.add(e.cle); });
   return s;
 }
-function hlRecevoirDossier(dossier, data, depuisServeur){
+function hlRecevoirDossier(dossier, data, depuisServeur, copie){
   const enAttente = hlClesEnAttente();
   Object.keys(data || {}).forEach(k => {
     hlServeur[k] = data[k];
@@ -486,8 +486,13 @@ function hlRecevoirDossier(dossier, data, depuisServeur){
   // Source partielle (« tek|cle|employees ») : le dossier n'est pas marqué entièrement chargé.
   if(depuisServeur){
     hlTraiterDemarrage(dossier);
-    hlSauverCopie(dossier, data);
+    hlSauverCopie(dossier, copie || data); // copie : le dossier complet quand seule une clé vient d'arriver
   }
+}
+// Clé supprimée dans Firebase par un autre appareil (child_removed).
+function hlOublierCle(k){
+  if(hlClesEnAttente().has(k)) return;
+  delete hlServeur[k]; delete memoryCache[CACHE_PREFIX + k]; delete hlFichesLocales[k];
 }
 function hlCheminDansDossier(chemin, dossier){
   const [base, type, val] = String(dossier).split('|');

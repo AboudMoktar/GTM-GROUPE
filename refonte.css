@@ -474,3 +474,8 @@ html[data-theme="dark"] .rh2-rien{background:rgba(22,163,74,.14);color:#4ADE80;}
 .st-analyse .st-ana-l li{margin:6px 0;font-size:13.5px;line-height:1.45;}
 .st-analyse li.st-ok::marker{color:#16A34A;} .st-analyse li.st-warn::marker{color:#D97706;} .st-analyse li.st-bad::marker{color:#DC2626;} .st-analyse li.st-info::marker{color:#1D6FE5;} .st-analyse li.st-act::marker{color:#F08A12;}
 .st-analyse .st-ana-t{font-weight:800;font-size:13px;margin:12px 0 4px;color:var(--ink);}
+/* Téléphones et tablettes (04/12/2026) : le flou d'arrière-plan est recalculé à chaque image pendant le défilement,
+   coûteux pour le processeur graphique d'un téléphone ; fond simplement translucide à la place. */
+@media (hover:none), (max-width:820px){
+  .rdh-bulle, .tkh-puce{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;}
+}
