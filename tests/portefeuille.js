@@ -41,6 +41,9 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
   await p.evaluate(() => { ui.pf = {f:'tout', q:'alloga'}; render(); });
   await p.evaluate(() => [...document.querySelectorAll('table.pf-t tbody tr')].find(t => t.style.display !== 'none').querySelector('button').click()); await p.waitForTimeout(150);
   ok(await p.evaluate(() => ui.tab === 'flux' && ui.lot === 'PKB-1'), 'Ouvrir ▸ mène au tableau de la commande');
+  { const X = await p.evaluate(() => { ui.tab = 'dash'; ui.pf = {f:'tout', q:''}; render(); const d = dashData().find(x => x.lot === 'PKA-1'); const tr = [...document.querySelectorAll('table.pf-t tbody tr')].find(t => /PKA-1/.test(t.textContent));
+      return {head:[...document.querySelectorAll('table.pf-t thead th')].map(t => t.textContent), stat:(document.querySelector('.stat') || {}).textContent || '', cell:tr ? tr.cells[7].textContent.trim() : '', rp:d.all.restProd, re:d.all.rest, ctl:d.all.t.ctl, q:d.all.q}; });
+    ok(X.head.includes('Reste à produire') && X.cell === X.rp.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ').replace(/ /g, X.cell.replace(/[0-9]/g, '').charAt(0) || ' ') && X.rp < X.re && /restant à produire/.test(X.stat) && /restant à expédier/.test(X.stat), 'reste à produire : baisse avec les pièces contrôlées / emballées ; reste à expédier gardé en tête (' + JSON.stringify(X) + ')'); }
   ok(err.length === 0, 'aucune erreur JavaScript' + (err.length ? ' : ' + err[0] : ''));
   console.log(echecs ? echecs + ' échec(s)' : 'ok   aucune erreur');
   await b.close(); s.close(); process.exit(echecs ? 1 : 0);
