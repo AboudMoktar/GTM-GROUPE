@@ -52,6 +52,7 @@ const JOUR = '2026-11-24'; // mardi
   r.push(['absentes en fin de liste, grisées, sans barre ni 0 PC', pc.rows.length === 4 && pc.rows[2].abs && pc.rows[3].abs && !pc.rows[2].bar && !pc.rows[3].bar && !/0 PC/.test(pc.rows[2].txt + pc.rows[3].txt)]);
   r.push(['badge « Absente » / « Maladie »', /Absente/.test(pc.rows.find(x => /Marwa/.test(x.txt)).txt) && /Maladie/i.test(pc.rows.find(x => /Mabrouka/.test(x.txt)).txt)]);
   r.push(['présentes avec barre, PC et part', !pc.rows[0].abs && pc.rows[0].bar && /85 PC/.test(pc.rows[0].txt) && /51,5%/.test(pc.rows[0].txt)]);
+  r.push(['KPI orange : retards du jour (Hela 08:40)', await p.evaluate(() => /1 en retard · Hela 08:40/.test((document.getElementById('rd-k-retards') || {}).textContent || ''))]);
   r.push(['retard affiché sur la ligne de Hela (08:40)', /Retard · 08:40/.test(pc.rows[1].txt)]);
   r.push(['synthèse : rythme, cadence horaire, objectif prévu (retard de Hela déduit, 05/12/2026)', pc.syn.length === 3 && /PC\/h/.test(pc.syn[1]) && /327 PC/.test(pc.syn[2])]);
   r.push(['bulle : 50,5% de l\'objectif', /50,5%\s*de l'objectif/.test(pc.bulle)]);
