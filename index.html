@@ -1913,7 +1913,7 @@ function renderDashboard(container){
   // actives inchangés) ; la présence de chaque opératrice vient du pointage RH et des mentions ABS (rdStatutsOps).
   const statuts = rdStatutsOps(getTodayISO(), data);
   const postes = OP_KEYS.map((k, i) => ({name:ops[i], key:k, st:statuts[i]})).filter(x => x.st.code !== 'vacant');
-  const absentes = postes.filter(x => x.st.code === 'absente'), presentes = postes.filter(x => x.st.code !== 'absente');
+  const absentes = postes.filter(x => x.st.code === 'absente'), retards = postes.filter(x => x.st.code === 'retard'), presentes = postes.filter(x => x.st.code !== 'absente');
   const hier = rdJourPrecedent(getTodayISO()), vsHier = hier ? totals.totalGeneral - hier.total : null;
   const slotsJ = getSlotsForDate(getTodayISO()), nowMin = new Date().getHours()*60 + new Date().getMinutes();
   const heuresFaites = slotsJ.filter(sl => nowMin >= sl.end).reduce((m, sl) => m + sl.minutes, 0) / 60;
@@ -2018,10 +2018,11 @@ function renderDashboard(container){
         <div class="kpi-mini-val">${totals.arrets}</div>
         <div class="kpi-mini-lbl">Pertes / arrêts</div>
       </div>
-      <div class="kpi-mini rd-k rd-k-or" onclick="nav('rh-pointage')" title="${absentes.length ? esc(absentes.map(a => a.name + ' (' + a.st.label + ')').join(', ')) : 'Équipe au complet'}">
+      <div class="kpi-mini rd-k rd-k-or" onclick="nav('rh-pointage')" title="${absentes.length || retards.length ? esc(absentes.concat(retards).map(a => a.name + ' (' + a.st.label + ')').join(', ')) : 'Équipe au complet'}">
         <span class="rd-k-ic">${I.alerte}</span>
         <div class="kpi-mini-val">${absentes.length}</div>
         <div class="kpi-mini-lbl"><span class="rd-k-pers">${I.equipe}</span>Absente${absentes.length > 1 ? 's' : ''} aujourd'hui</div>
+        <div class="rd-k-ret" id="rd-k-retards">${retards.length ? `<b>${retards.length}</b> en retard · ${esc(retards.map(a => a.name.split(' ')[0] + (a.st.label.split('· ')[1] ? ' ' + a.st.label.split('· ')[1] : '')).join(', '))}` : 'Aucun retard'}</div>
       </div>
     </div>
 
