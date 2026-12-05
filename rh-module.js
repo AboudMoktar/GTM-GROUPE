@@ -69,6 +69,8 @@ const ABSENCE_TYPES = {
 const RH_BASE_REFERENCE_HEBDO = 48;
 const RH_BASE_SUGGESTION = Math.round(RH_BASE_REFERENCE_HEBDO * 52/12); // 208 h
 function getRefStartMin(dateISO){
+  const ex = typeof horaireDuJour === 'function' ? horaireDuJour(dateISO) : null;
+  if(ex) return timeToMin(ex.start);   /* samedi long / dimanche travaillé (05/12/2026) */
   const sch = getScheduleSettings();
   const dow = new Date(dateISO+'T00:00:00').getDay();
   return timeToMin(dow===6 ? sch.saturdayStart : sch.weekdayStart);

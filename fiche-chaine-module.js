@@ -140,7 +140,7 @@ function renderFicheChaine(container){
   const date = fcDate, slots = getSlotsForDate(date), jour = fcJour(date), edit = canSaisie(currentUser.role), AF = fcAff(date), mods = fcModeles();
   const jf = date.split('-').reverse().join('/'), dn = (d) => { const x = new Date(date + 'T00:00:00'); x.setDate(x.getDate() + d); return toISODateLocal(x); };
   if(!slots.length){
-    container.innerHTML = `<div class="card"><div class="flex-header"><h2 style="margin:0;">Fiche chaîne</h2><input type="date" value="${date}" max="${getTodayISO()}" onchange="fcDate=this.value;nav('fiche-chaine')"></div>${buildEmptyState('Jour non travaillé', 'Aucun créneau programmé le ' + jf + ' (voir Paramètres → Horaires).')}</div>`; return;
+    container.innerHTML = `<div class="card"><div class="flex-header"><h2 style="margin:0;">Fiche chaîne</h2><input type="date" value="${date}" max="${getTodayISO()}" onchange="fcDate=this.value;nav('fiche-chaine')"></div>${buildEmptyState('Jour non travaillé', 'Aucun créneau programmé le ' + jf + ' (voir Paramètres → Horaires).')}<div style="text-align:center;">${typeof boutonJourneeLongue === 'function' ? boutonJourneeLongue(date, 'fiche-chaine') : ''}</div></div>`; return;
   }
   const TT = fcTotaux(date, jour), calc = TT.calc, NC = slots.length + 7;
   const ligne = (x) => { const lk = !!jour.lock._all; return `<tr id="fc-r-${x.key}"${lk ? ' class="fc-lk"' : ''}>

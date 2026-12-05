@@ -997,6 +997,7 @@ function getScheduleSettings(){
   // Pause : une valeur vide signifie « pas de pause » ; une valeur illisible garde la pause par défaut.
   ['pauseStart', 'pauseEnd'].forEach(k => { if(s[k] === '' || s[k] === null) o[k] = ''; else if(heureValide(s[k])) o[k] = s[k].trim(); });
   if(typeof s.saturdayEnabled === 'boolean') o.saturdayEnabled = s.saturdayEnabled;
+  o.jours = (s.jours && typeof s.jours === 'object') ? s.jours : {};
   return o;
 }
 function timeToMin(t){ if(!heureValide(t)) return 0; const [h,m] = t.trim().split(':').map(Number); return h*60+(m||0); }
@@ -1017,8 +1018,17 @@ function buildSlots(startStr, endStr, pauseStartStr, pauseEndStr){
   }
   return slots;
 }
+/* Horaire exceptionnel d'un jour (05/12/2026) : un samedi long (jusqu'à 17h00) ou un dimanche travaillé, réglé
+   date par date (Paramètres → Horaires, ou depuis la Saisie / la Fiche chaîne). Il remplace l'horaire habituel de
+   ce jour pour le rendement ET le pointage (retards, heures travaillées). Rangé dans « schedule.jours ». */
+function horaireDuJour(dateISO){
+  const j = (getScheduleSettings().jours || {})[dateISO];
+  return j && heureValide(j.start) && heureValide(j.end) && j.start < j.end ? j : null;
+}
 function getSlotsForDate(dateISO){
   const sch = getScheduleSettings();
+  const ex = horaireDuJour(dateISO);
+  if(ex) return buildSlots(ex.start, ex.end, heureValide(ex.pauseStart) ? ex.pauseStart : null, heureValide(ex.pauseEnd) ? ex.pauseEnd : null);
   const dow = new Date(dateISO+'T00:00:00').getDay(); // 0=dimanche ... 6=samedi
   if(dow === 0) return []; // dimanche non travaillé
   if(dow === 6) return sch.saturdayEnabled ? buildSlots(sch.saturdayStart, sch.saturdayEnd, null, null) : [];
@@ -1055,16 +1065,23 @@ function getActiveOpCount(h, dayData){
 function getHourTarget(h, dayData) {
   const dateISO = dayData && dayData.date ? dayData.date : getTodayISO();
   const duration = getHourDurationForDate(dateISO, h);
-  if(!dayData || !dayData.hours || !dayData.hours[h]){
-    return Math.round(getObjHoraireOp() * OP_KEYS.length * (duration/60));
-  }
+  /* 05/12/2026 : retards, sorties et absences du pointage RH réduisent l'objectif de l'heure même avant la
+     saisie et même quand un chiffre est saisi (avant : une case saisie comptait toujours pour une heure pleine). */
+  const H = (dayData && dayData.hours && dayData.hours[h]) || {};
   let slotInfo;
   let sumFraction = 0;
   OP_KEYS.forEach((k, idx) => {
-    const val = dayData.hours[h][k];
+    const val = H[k];
     if(isAbsentMark(val)){ return; } // saisie manuelle explicite (ABS...) = toujours prioritaire, fraction 0
-    if(val!==undefined && val!==null && String(val).trim()!==''){ sumFraction += 1; return; } // chiffre saisi = pleinement comptée
-    if(!isOpActiveOnDate(idx, dateISO)) return; // poste inactif/vacant à cette date -> fraction 0
+    const saisi = val!==undefined && val!==null && String(val).trim()!=='';
+    if(!saisi && !isOpActiveOnDate(idx, dateISO)) return; // poste inactif/vacant à cette date -> fraction 0
+    if(saisi && typeof rhSlotFraction === 'function'){
+      if(slotInfo === undefined) slotInfo = getSlotsForDate(dateISO).find(s=>s.label===h) || null;
+      const f = slotInfo ? rhSlotFraction(getOpNameForDate(idx, dateISO), dateISO, slotInfo.start, slotInfo.end) : 1;
+      sumFraction += f > 0 ? f : 1; // chiffre saisi alors que le pointage dit « absente » : heure pleine (le pointage est sans doute à corriger)
+      return;
+    }
+    if(saisi){ sumFraction += 1; return; }
     // case vide -> fraction proportionnelle d'après le statut RH du jour (1 si aucune donnée RH)
     if(typeof rhSlotFraction === 'function'){
       if(slotInfo === undefined) slotInfo = getSlotsForDate(dateISO).find(s=>s.label===h) || null;
@@ -2115,6 +2132,7 @@ function renderSaisie(container, date){
           <div class="actions">${isAdmin ? `<input type="date" value="${date}" max="${getTodayISO()}" onchange="changeSaisieDate(this.value)" style="padding:8px 10px; border:1px solid var(--border); border-radius:8px;">` : ''}</div>
         </div>
         ${buildEmptyState("Jour non travaillé", "Aucun créneau n'est programmé pour le "+date.split('-').reverse().join('/')+" (voir Paramètres → Horaires).")}
+        <div style="text-align:center;">${boutonJourneeLongue(date, 'saisie')}</div>
       </div>`;
     window.changeSaisieDate = (val) => { if(val){ saisieDate = val; nav('saisie'); } };
     return;
@@ -2201,6 +2219,7 @@ function renderSaisie(container, date){
           <div style="font-size:13px; font-weight:bold; margin-top:4px;">Date : ${date.split('-').reverse().join('/')} ${badgeHtml}</div>
           <div style="font-size:12.5px; color:var(--ink-soft); margin-top:4px;">Objectif jour (ajusté absences) : <b id="day-obj-label">${obj}</b> pièces · Rendement : <span id="day-rend-badge" class="hour-rend ${rendClass(obj>0?Math.round(totals.totalGeneral/obj*100):0)}" style="font-size:13px;">${obj>0?Math.round(totals.totalGeneral/obj*100):0}%</span></div>
           <div class="mini-gauge" style="max-width:220px;"><div id="day-mini-bar" class="${rendClass(obj>0?Math.round(totals.totalGeneral/obj*100):0)}" style="width:${Math.min(100,obj>0?Math.round(totals.totalGeneral/obj*100):0)}%;"></div></div>
+          ${boutonJourneeLongue(date, 'saisie')}
           ${data.lastEditBy ? `<div style="font-size:11px; color:var(--ink-faint); margin-top:6px;">Dernière modification par <b>${data.lastEditBy}</b>, ${new Date(data.lastEditAt).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div>` : ''}
         </div>
         <div class="actions" style="align-items:center;">
@@ -2602,7 +2621,19 @@ function renderParams(container){
         <div class="field" style="margin:0;"><label>Début</label><input type="time" id="sch_sstart" value="${sch.saturdayStart}"></div>
         <div class="field" style="margin:0;"><label>Fin</label><input type="time" id="sch_send" value="${sch.saturdayEnd}"></div>
       </div>
-      <div style="font-size:11.5px;color:var(--ink-faint);margin-top:8px;">Dimanche : toujours non travaillé.</div>
+      <div style="font-size:11.5px;color:var(--ink-faint);margin-top:8px;">Dimanche : non travaillé, sauf horaire exceptionnel ci-dessous.</div>
+
+      <div style="font-size:12.5px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;margin:18px 0 6px;">Samedis longs et dimanches travaillés</div>
+      <p style="font-size:12px;color:var(--ink-soft);margin:0 0 10px;">Un horaire pour une date précise (ex. samedi jusqu'à 17h00, dimanche travaillé). Il remplace l'horaire habituel ce jour-là pour le rendement et le pointage.</p>
+      <div class="kpi-grid" style="margin-bottom:8px;">
+        <div class="field" style="margin:0;"><label>Date</label><input type="date" id="hx_date"></div>
+        <div class="field" style="margin:0;"><label>Début</label><input type="time" id="hx_start" value="${sch.weekdayStart}"></div>
+        <div class="field" style="margin:0;"><label>Fin</label><input type="time" id="hx_end" value="${sch.weekdayEnd}"></div>
+        <div class="field" style="margin:0;"><label>Pause début</label><input type="time" id="hx_pstart" value="${sch.pauseStart}"></div>
+        <div class="field" style="margin:0;"><label>Pause fin</label><input type="time" id="hx_pend" value="${sch.pauseEnd}"></div>
+      </div>
+      <button class="btn" type="button" onclick="ajouterHoraireJour()">+ Ajouter ce jour</button>
+      <div id="hx_liste" style="margin-top:10px;">${Object.keys(sch.jours || {}).sort().reverse().map(d => { const j = sch.jours[d]; return `<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><b style="min-width:150px;">${['Dim.','Lun.','Mar.','Mer.','Jeu.','Ven.','Sam.'][new Date(d+'T00:00:00').getDay()]} ${d.split('-').reverse().join('/')}</b><span>${esc(j.start)} → ${esc(j.end)}${j.pauseStart && j.pauseEnd ? ' · pause ' + esc(j.pauseStart) + '–' + esc(j.pauseEnd) : ''}</span><button class="btn btn-secondary" type="button" style="margin-left:auto;padding:4px 10px;" onclick="retirerHoraireJour('${d}')">Retirer</button></div>`; }).join('') || '<div style="font-size:12px;color:var(--ink-faint);">Aucun horaire exceptionnel.</div>'}</div>
       
       <hr style="border:0; border-top:1px solid var(--border); margin:24px 0;">
 
@@ -2737,12 +2768,47 @@ function renderParams(container){
 
     setJSON('schedule', {
       weekdayStart: wstart, weekdayEnd: wend, pauseStart: pstart||null, pauseEnd: pend||null,
-      saturdayEnabled: satEnabled, saturdayStart: sstart, saturdayEnd: send
+      saturdayEnabled: satEnabled, saturdayStart: sstart, saturdayEnd: send,
+      jours: getScheduleSettings().jours || {}   /* horaires exceptionnels gardés */
     });
 
     showToast("Paramètres appliqués avec succès !");
     nav('params');
   };
+}
+
+// Horaires exceptionnels (05/12/2026) : ajout / retrait d'un jour, depuis Paramètres, la Saisie ou la Fiche chaîne.
+function enregistrerHoraireJour(date, h){
+  const brut = getJSON('schedule', null), s = Object.assign({}, (brut && typeof brut === 'object') ? brut : {}), j = Object.assign({}, s.jours || {});
+  if(h) j[date] = h; else delete j[date];
+  s.jours = j; setJSON('schedule', s);
+}
+window.ajouterHoraireJour = () => {
+  const v = id => (document.getElementById(id) || {}).value || '';
+  const d = v('hx_date'), st = v('hx_start'), en = v('hx_end'), ps = v('hx_pstart'), pe = v('hx_pend');
+  if(!d){ showToast('Choisissez la date.'); return; }
+  if(!st || !en || st >= en){ showToast("Horaire invalide : l'heure de fin doit être après le début."); return; }
+  if(ps && pe && (ps >= pe || ps < st || pe > en)){ showToast('Pause invalide : elle doit être comprise dans la journée.'); return; }
+  enregistrerHoraireJour(d, {start:st, end:en, pauseStart:ps && pe ? ps : '', pauseEnd:ps && pe ? pe : ''});
+  showToast('Horaire du ' + d.split('-').reverse().join('/') + ' : ' + st + ' → ' + en); nav('params');
+};
+window.retirerHoraireJour = (d) => {
+  if(!confirm('Retirer l\'horaire exceptionnel du ' + d.split('-').reverse().join('/') + ' ? Ce jour reprend l\'horaire habituel.')) return;
+  enregistrerHoraireJour(d, null); showToast('Horaire exceptionnel retiré.'); nav(activeTab);
+};
+/* bouton rapide (samedi / dimanche) : journée complète comme en semaine (ex. 08h00 → 17h00 avec la pause) */
+window.journeeLongue = (d, ecran) => {
+  const sch = getScheduleSettings();
+  if(!confirm('Travailler le ' + d.split('-').reverse().join('/') + ' de ' + sch.weekdayStart + ' à ' + sch.weekdayEnd + ' (pause ' + (sch.pauseStart || '—') + '–' + (sch.pauseEnd || '—') + ') ?\nL\'objectif et le pointage de ce jour suivent cet horaire.')) return;
+  enregistrerHoraireJour(d, {start:sch.weekdayStart, end:sch.weekdayEnd, pauseStart:sch.pauseStart || '', pauseEnd:sch.pauseEnd || ''});
+  showToast('Journée complète le ' + d.split('-').reverse().join('/')); nav(ecran || activeTab);
+};
+function boutonJourneeLongue(date, ecran){
+  if(!currentUser || currentUser.role !== 'admin') return '';
+  const dow = new Date(date + 'T00:00:00').getDay(), ex = horaireDuJour(date), sch = getScheduleSettings();
+  if(dow !== 0 && dow !== 6) return '';
+  if(ex) return `<div class="no-print" style="font-size:12.5px;color:var(--ink-soft);margin:6px 0;">Horaire exceptionnel : ${esc(ex.start)} → ${esc(ex.end)} · <a href="#" onclick="retirerHoraireJour('${date}');return false;">revenir à l'horaire habituel</a></div>`;
+  return `<button class="btn no-print" type="button" style="margin:8px 0;" onclick="journeeLongue('${date}','${ecran}')">🕔 Travailler ce ${dow === 6 ? 'samedi' : 'dimanche'} jusqu'à ${esc(sch.weekdayEnd)}</button>`;
 }
 
 // --- SESSIONS & COMPTES ---
