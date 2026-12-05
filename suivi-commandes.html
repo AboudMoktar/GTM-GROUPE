@@ -4164,10 +4164,12 @@ function datesPassagesCard(lot, rows, stage, names){
 /* --- 4. Flux : parcours de la commande, passage d'une étape à la suivante --- */
 function stagePrev(stage){ var i = STG_KEYS.indexOf(stage); return i > 0 ? STG_KEYS[i-1] : null; }
 function sumStates(lines, tot){
-  var ncT = ncTotals(), c2 = ch2Totals(), A = {q:0, cut:0, ord:0, rest:0, ch2:0, t:{}, sv:[], nc:{}, ncTot:0}, i; STG_KEYS.forEach(function(k){ A.t[k] = 0; A.nc[k] = 0; }); for (i = 0; i <= STG_KEYS.length; i++) A.sv.push(0);
+  var ncT = ncTotals(), c2 = ch2Totals(), A = {q:0, cut:0, ord:0, rest:0, restProd:0, ch2:0, t:{}, sv:[], nc:{}, ncTot:0}, i; STG_KEYS.forEach(function(k){ A.t[k] = 0; A.nc[k] = 0; }); for (i = 0; i <= STG_KEYS.length; i++) A.sv.push(0);
   lines.forEach(function(l){
     var t = tot[l.id] || {}, n = ncT[l.id] || {}, ord = cutQty(l.qty, l.model), eff = l.cc ? (t.cp || 0) + (n.cp || 0) : ord;
     var qc = qteCmd(l, c2); A.q += qc; A.ch2 += c2[l.id] || 0; A.ord += ord; A.cut += eff; A.rest += Math.max(0, qc - (t.exp || 0));
+    /* reste à produire (règle du 16/11/2026, comme l'état de commande) : commandée − (contrôlée, emballée ou expédiée) */
+    A.restProd += Math.max(0, qc - Math.max(t.ctl || 0, t.emb || 0, t.exp || 0));
     STG_KEYS.forEach(function(k){ A.t[k] += t[k] || 0; A.nc[k] += n[k] || 0; A.ncTot += n[k] || 0; }); stateVals(eff, t, n).forEach(function(x, j){ A.sv[j] += x; });
   });
   return A;
@@ -4455,7 +4457,7 @@ function portefeuille(data){
   var auj = today(), tw = el("div", {class:"pf-tw"}), t = el("table", {class:"pf-t"});
   var FX = []; try { if (HOST && typeof HOST.facturesExports === "function") FX = HOST.facturesExports() || []; } catch (e) {}
   data.forEach(function(d){ d.com = etapeCommerciale(d, FX); });
-  t.appendChild(el("thead", null, el("tr", null, ["Commande", "Destination", "Pièces", "Commandée", "Livraison", "Cycle : commande → fabrication → facture → paiement", "Avancement", "Reste", "État", ""].map(function(x){ return el("th", {text:x}); }))));
+  t.appendChild(el("thead", null, el("tr", null, ["Commande", "Destination", "Pièces", "Commandée", "Livraison", "Cycle : commande → fabrication → facture → paiement", "Avancement", "Reste à produire", "État", ""].map(function(x){ return el("th", {text:x}); }))));
   var tb = el("tbody"), lignes = [];
   data.slice().sort(function(a, b){ var la = (S.lots[a.lot] || {}).livraison || "9999", lb = (S.lots[b.lot] || {}).livraison || "9999"; return (a.st.done - b.st.done) || (la < lb ? -1 : la > lb ? 1 : 0) || (a.lot < b.lot ? 1 : -1); }).forEach(function(d){
     var L = S.lots[d.lot] || {}, q = d.all.q || 0, cy = cycleLot(d), t2 = d.all.t;
@@ -4474,7 +4476,7 @@ function portefeuille(data){
     tr.appendChild(el("td", {class:retard ? "pf-rouge" : "", text:L.livraison ? dmy(L.livraison) : "—"}));
     tr.appendChild(el("td", null, cyc));
     tr.appendChild(el("td", null, el("div", {class:"pf-av"}, el("div", {class:"pf-bar"}, el("i", {style:"width:" + av + "%"})), el("b", {text:av + " %"}))));
-    tr.appendChild(el("td", {class:"num", text:fmt(d.all.rest)}));
+    tr.appendChild(el("td", {class:"num", title:"Reste à expédier : " + fmt(d.all.rest), text:fmt(d.all.restProd)}));
     tr.appendChild(el("td", null, el("span", {class:"pill " + etat.c, text:etat.t})));
     var fx = C.factures[C.factures.length - 1];
     tr.appendChild(el("td", {style:"display:flex;gap:6px"}, el("button", {class:"btn small", text:"Ouvrir ▸", onclick:function(){ ui.lot = d.lot; ui.tab = "flux"; ui.fv = {}; render(); }}),
@@ -4501,8 +4503,11 @@ function vDash(v){
   var G = VUE === "gadh";
   function gOk(d){ return (d.all.t.gadh || 0) > 0 && (d.all.t.ret || 0) >= d.all.t.gadh; }
   var run = data.filter(function(d){ return G ? !gOk(d) : !d.st.done; }), fin = data.filter(function(d){ return G ? gOk(d) : d.st.done; });
-  var rest = 0; run.forEach(function(d){ rest += G ? Math.max(0, (d.all.t.gadh || 0) - (d.all.t.ret || 0)) : d.all.rest; });
-  v.appendChild(el("div", {class:"stat"}, el("div", null, el("b", {text:String(run.length)}), el("span", {text:"commande(s) en cours"})), el("div", null, el("b", {text:fmt(rest)}), el("span", {text:G ? "pièces encore à la GADH" : "pièces restant à expédier"}))));
+  var rest = 0, restP = 0; run.forEach(function(d){ rest += G ? Math.max(0, (d.all.t.gadh || 0) - (d.all.t.ret || 0)) : d.all.rest; restP += d.all.restProd || 0; });
+  /* 05/12/2026 : le reste à produire baisse dès que des pièces sont contrôlées ou emballées ; le reste à expédier seulement à l'expédition */
+  v.appendChild(el("div", {class:"stat"}, el("div", null, el("b", {text:String(run.length)}), el("span", {text:"commande(s) en cours"})),
+    G ? null : el("div", null, el("b", {text:fmt(restP)}), el("span", {text:"pièces restant à produire"})),
+    el("div", null, el("b", {text:fmt(rest)}), el("span", {text:G ? "pièces encore à la GADH" : "pièces restant à expédier"}))));
   if (!G) v.appendChild(portefeuille(data));
   var act = lotActivite(), alerts = [];
   run.forEach(function(d){ d.alertes = lotAlertes(d, act[d.lot] || {}); d.alertes.forEach(function(a){ alerts.push({d:d, a:a}); }); });
