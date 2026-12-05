@@ -53,8 +53,8 @@ const JOUR = '2026-11-24'; // mardi
   r.push(['badge « Absente » / « Maladie »', /Absente/.test(pc.rows.find(x => /Marwa/.test(x.txt)).txt) && /Maladie/i.test(pc.rows.find(x => /Mabrouka/.test(x.txt)).txt)]);
   r.push(['présentes avec barre, PC et part', !pc.rows[0].abs && pc.rows[0].bar && /85 PC/.test(pc.rows[0].txt) && /51,5%/.test(pc.rows[0].txt)]);
   r.push(['retard affiché sur la ligne de Hela (08:40)', /Retard · 08:40/.test(pc.rows[1].txt)]);
-  r.push(['synthèse : rythme, cadence horaire, objectif prévu', pc.syn.length === 3 && /PC\/h/.test(pc.syn[1]) && /340 PC/.test(pc.syn[2])]);
-  r.push(['bulle : 48,5% de l\'objectif', /48,5%\s*de l'objectif/.test(pc.bulle)]);
+  r.push(['synthèse : rythme, cadence horaire, objectif prévu (retard de Hela déduit, 05/12/2026)', pc.syn.length === 3 && /PC\/h/.test(pc.syn[1]) && /327 PC/.test(pc.syn[2])]);
+  r.push(['bulle : 50,5% de l\'objectif', /50,5%\s*de l'objectif/.test(pc.bulle)]);
   r.push(['heure affichée (14:25)', pc.heure === '14:25']);
   r.push(['devise « Ensemble pour la performance » dans la carte', await p.evaluate(() => { const d = document.querySelector('.hero-card.rdh .rdh-devise'); return !!d && /Ensemble pour la performance/.test(d.textContent) && d.getBoundingClientRect().height > 0; })]);
   if (process.env.CAPTURES) await p.screenshot({path: process.env.CAPTURES + '/rendement-devise.png'});
