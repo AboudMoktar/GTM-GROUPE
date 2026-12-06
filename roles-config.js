@@ -108,6 +108,13 @@
       interface:{gadh:{gadh:['gadh-dashboard', 'gadh-production', 'gadh-prodchain', 'commandes-home', 'gadh-historique', 'gadh-stats']}},
       droits:{'liaison.suivi':'lcm', 'liaison.commandes':'lcm', 'liaison.references':'l'}
     },
+    retours_gadh: {
+      label:'Retours GADH', role:'admin', groupe:false, societes:{gadh:true},
+      aide:'Saisie des retours de la GADH : pièces assemblées et non conformes, sur une fiche comme la commande (06/12/2026)',
+      interface:{gadh:{gadh:['commandes-home']}},
+      // Le suivi (mouvements) est écrit pour les retours ; commandes et références en lecture.
+      droits:{'liaison.suivi':'lcm', 'liaison.commandes':'l', 'liaison.references':'l'}
+    },
     secretaire_gadh: {
       label:'Secrétaire GADH', role:'admin', groupe:false, societes:{gadh:true},
       aide:'Ressources humaines, facturation et gestion des commandes GADH (achats, stock, ventes, livraisons, rentabilité)',
@@ -137,7 +144,7 @@
       droits:{'tek.*':'l', 'gadh.*':'l', 'liaison.*':'l', 'mgt.*':'l'}
     }
   };
-  const ORDRE = ['sysadmin', 'responsable', 'secretaire_tek', 'agent_chaine', 'resp_gadh', 'secretaire_gadh', 'technico_mgt', 'secretaire_mgt', 'direction'];
+  const ORDRE = ['sysadmin', 'responsable', 'secretaire_tek', 'agent_chaine', 'resp_gadh', 'retours_gadh', 'secretaire_gadh', 'technico_mgt', 'secretaire_mgt', 'direction'];
 
   // --- Outils de lecture de la configuration (utilisés par l'application et le générateur) ---
   function ressourcesDuDossier(dossier){ return Object.keys(RESSOURCES).filter(id => RESSOURCES[id].dossier === dossier); }

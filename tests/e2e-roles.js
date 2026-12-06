@@ -28,6 +28,7 @@ const ECRITURES = {
   secretaire_tek: [['employees', true], ['factures', true], ['prod_2026-11-02', false], ['schedule', false]],
   agent_chaine: [['prod_2026-11-02', true], ['fc_2026-11-02', true], ['employees', false], ['factures', false]],
   resp_gadh: [['cmd_saisies_c9', true], ['gadh_employees', false], ['gadh_gc_cmd_clients', false], ['gadh_achat_bons', false], ['gadh_vente_devis', false], ['prod_references', false]],
+  retours_gadh: [['cmd_saisies_c9', false], ['gadh_employees', false], ['gadh_factures', false], ['prod_references', false], ['prod_2026-11-02', false]],
   secretaire_gadh: [['gadh_employees', true], ['gadh_factures', true], ['gadh_gc_cmd_clients', true], ['gadh_achat_bons', true], ['gadh_vente_livraisons', true], ['cmd_saisies_c9', false]],
   technico_mgt: [['mgt_parametres', true], ['gadh_gc_articles', true], ['gadh_achat_bons', false], ['gadh_vente_devis', false], ['gadh_factures', false], ['employees', false]],
   secretaire_mgt: [['mgt_crm_clients', true], ['mgt_crm_droits', false], ['mgt_parametres', false], ['employees', false]],

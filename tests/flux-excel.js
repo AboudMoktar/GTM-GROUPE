@@ -18,7 +18,7 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
   });
   ok(await p.evaluate(() => getComputedStyle(document.querySelector('table.flux.xl th')).position === 'sticky'), 'ligne des titres figée');
   const tot = () => p.evaluate(() => [...document.querySelectorAll('table.flux.xl tr.xtot')].map(r => [...r.cells].map(c => c.textContent).join('|')));
-  ok((await tot())[1] === 'Total|140|20|120|120|', 'total du modèle B (' + (await tot())[1] + ')');
+  ok((await tot())[1] === 'Total|140|140|140|20|120|120|', 'total du modèle B, avec commande et coupée (' + (await tot())[1] + ')');
   const ins = p.locator('table.flux.xl td.fr input:not(.nc):not([disabled])');
   await ins.first().focus(); await p.keyboard.type('5'); await p.waitForTimeout(100);
   ok((await tot())[1].endsWith('|95|'), 'total conformes mis à jour pendant la saisie');
