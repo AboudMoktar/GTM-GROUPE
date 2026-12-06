@@ -110,7 +110,8 @@ function configurer(){
   {k:"size", t:"Taille", w:56, txt:1},
   {k:"client", t:"Destination", w:84, txt:1},   /* un seul client, PERCKO ; NEOLYS et ALLOGA = destinations (27/11/2026) */
   {k:"fr", t:"Qté commandée", w:78}
-].concat(ETAPES.map(function(e){ return {k:e[0], t:e[1], w:e[0] === "gadh" || e[0] === "ret" ? 96 : 80}; }))
+].concat(G ? [] : [{k:"acp", t:"Qté à couper", w:78}])   /* 06/12/2026 : quantité à couper (commande + marge de coupe) */
+ .concat(ETAPES.map(function(e){ return {k:e[0], t:e[1], w:e[0] === "gadh" || e[0] === "ret" ? 96 : 80}; }))
  .concat([{k:"rest", t:G ? "Encore à la GADH" : "Reste à produire", w:84}, {k:"av", t:G ? "Retourné" : "Avancement", w:122}]);
 }
 /* colonnes que l'utilisateur peut saisir : TEK-TREND = la commande et toutes les étapes ; GADH = le retour */
@@ -146,7 +147,7 @@ function fmtPct(x){ return NF_PCT.format(Math.round(x * 10) / 10) + " %"; }
 function lignesPilotage(lot){
   var lo = libOrder();
   return suivi(lot, "*").map(function(r){
-    var c = couleurDe(r.lib), o = {id:r.id, model:r.model, lib:r.lib, coul:c.t, cbg:c.bg, cfg:c.fg, size:r.size, client:r.client, fr:r.fr, ord:r.lib in lo ? lo[r.lib] : 1000};
+    var c = couleurDe(r.lib), o = {id:r.id, model:r.model, lib:r.lib, coul:c.t, cbg:c.bg, cfg:c.fg, size:r.size, client:r.client, fr:r.fr, acp:r.cut || 0, ord:r.lib in lo ? lo[r.lib] : 1000};
     ETAPES_TEK.forEach(function(e){ o[e[0]] = r.s[e[0]] || 0; });
     if (G){ o.rest = Math.max(0, o.gadh - o.ret); o.surplus = 0; o.av = pct(o.ret, o.gadh); }
     else { o.rest = Math.max(0, o.fr - Math.max(o.ctl, o.emb, o.exp)); o.aExp = Math.max(0, o.fr - o.exp); o.surplus = Math.max(0, o.exp - o.fr); o.av = pct(o.fr - o.rest, o.fr); }
@@ -166,10 +167,10 @@ function agreger(rows, clients){
   var par = {}, out = [];
   rows.forEach(function(r){
     var k = r.lib + "|" + r.size, a = par[k];
-    if (!a){ a = par[k] = {id:"agg:" + k, agg:true, ids:[], par:{}, qc:{}, model:r.model, lib:r.lib, coul:r.coul, cbg:r.cbg, cfg:r.cfg, size:r.size, client:"", ord:r.ord, fr:0, rest:0, aExp:0, surplus:0};
+    if (!a){ a = par[k] = {id:"agg:" + k, agg:true, ids:[], par:{}, qc:{}, model:r.model, lib:r.lib, coul:r.coul, cbg:r.cbg, cfg:r.cfg, size:r.size, client:"", ord:r.ord, fr:0, acp:0, rest:0, aExp:0, surplus:0};
       ETAPES_TEK.forEach(function(e){ a[e[0]] = 0; }); out.push(a); }
     a.ids.push(r.id); a.par[r.client] = r; a.qc[r.client] = (a.qc[r.client] || 0) + r.fr; a.client = a.client ? a.client + " " + r.client : r.client;
-    a.fr += r.fr; a.rest += r.rest; a.aExp += (r.aExp === undefined ? r.rest : r.aExp); a.surplus += r.surplus || 0;
+    a.fr += r.fr; a.acp += r.acp || 0; a.rest += r.rest; a.aExp += (r.aExp === undefined ? r.rest : r.aExp); a.surplus += r.surplus || 0;
     ETAPES_TEK.forEach(function(e){ a[e[0]] += r[e[0]]; });
   });
   out.forEach(function(a){ a.ids.sort(function(x, y){ var cx = (rows.filter(function(r){ return r.id === x; })[0] || {}).client, cy = (rows.filter(function(r){ return r.id === y; })[0] || {}).client; return clients.indexOf(cx) - clients.indexOf(cy); });
@@ -223,7 +224,7 @@ function cascadeBaisses(changes){
 }
 function sommer(rows){
   var t = {fr:0, rest:0, aExp:0, surplus:0, n:rows.length}; ETAPES_TEK.forEach(function(e){ t[e[0]] = 0; });
-  rows.forEach(function(r){ t.fr += r.fr; t.rest += r.rest; t.aExp += (r.aExp === undefined ? r.rest : r.aExp); t.surplus += r.surplus; ETAPES_TEK.forEach(function(e){ t[e[0]] += r[e[0]]; }); });
+  rows.forEach(function(r){ t.fr += r.fr; t.acp = (t.acp || 0) + (r.acp || 0); t.rest += r.rest; t.aExp += (r.aExp === undefined ? r.rest : r.aExp); t.surplus += r.surplus; ETAPES_TEK.forEach(function(e){ t[e[0]] += r[e[0]]; }); });
   t.av = G ? pct(t.ret, t.gadh) : pct(t.fr - t.rest, t.fr);
   return t;
 }
@@ -283,7 +284,7 @@ function derniereMaj(lot){
    l'impression, code de ligne (colonne masquée) pour réimporter le fichier. Feuille « Récapitulatif ». */
 var X_ENT = 3;   /* ligne (0 = première) des titres de colonnes */
 function colsExcel(clients){
-  return COLS.filter(function(c){ return c.k !== "sel" && !(c.k === "client" && clients.length < 2); }).concat([{k:"code", t:"Code (ne pas modifier)"}]);
+  return COLS.filter(function(c){ return c.k !== "sel" && c.k !== "acp" && !(c.k === "client" && clients.length < 2); }).concat([{k:"code", t:"Code (ne pas modifier)"}]);
 }
 function grilleExcel(lot, rows, portee, grp){
   var clients = sortedUnique(lignesPilotage(lot).map(function(r){ return r.client; })), cx = colsExcel(clients), ci = {};

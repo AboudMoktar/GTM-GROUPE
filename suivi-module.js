@@ -46,6 +46,8 @@ window.grpSuiviStore = {
   ecrireDocs: suiviEcrireDocs,
   vue: () => (activeModule === 'gadh' ? 'gadh' : 'tek'),
   lectureSeule: () => !!(currentUser && currentUser.role === 'viewer'),
+  // Profil « Retours GADH » (06/12/2026) : seulement la fiche des retours (pièces assemblées + NC)
+  retoursSeul: () => !!(currentUser && currentUser.profil === 'retours_gadh'),
   toast: (msg) => showToast(msg),
   imprimer: (html, titre) => suiviImprimer(html, titre),
   apercu: (full, titre, format, marge) => suiviApercu(full, titre, format, marge),

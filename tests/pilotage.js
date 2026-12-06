@@ -36,9 +36,10 @@ async function donnees(p){
   r.push(['couleur lue dans le libellé', D.coul === 'ROSE POUDRE' || D.coul === 'ROSE']);
   const val = (td) => (td.querySelector('.v') || td).textContent.trim();
   const st = await p.$$eval('.ph-t tr.st', rs => rs.map(x => [...x.children].map(td => (td.querySelector('.v') || td).textContent.trim())));
-  r.push(['sous-total par modèle', st.length === 3 && st[0][1] === 'Sous-total PHARMA-HOMME' && st[0][2] === '220' && st[0][8] === '170' && st[0][9] === '40']);
+  r.push(['sous-total par modèle', st.length === 3 && st[0][1] === 'Sous-total PHARMA-HOMME' && st[0][2] === '220' && st[0][9] === '170' && st[0][10] === '40']);
   const tg = await p.$$eval('.ph-t tr.tg td', ts => ts.map(td => (td.querySelector('.v') || td).textContent.trim()));
-  r.push(['total général', tg[1] === 'TOTAL GÉNÉRAL' && tg[2] === '800' && tg[8] === '170' && tg[9] === '620' && /22,5/.test(tg[10])]);
+  r.push(['total général', tg[1] === 'TOTAL GÉNÉRAL' && tg[2] === '800' && /^\d/.test(tg[3]) && tg[9] === '170' && tg[10] === '620' && /22,5/.test(tg[11])]);
+  r.push(['colonne « Qté à couper » (commande + marge de coupe)', await p.locator('.ph-t th', {hasText: 'Qté à couper'}).count() === 1 && await p.evaluate(() => pkPilotage.lignesPilotage('PK202612-1').every(x => x.acp === cutQty(lineById(x.id).qty, x.model)))]);
   r.push(['modèle affiché une fois par groupe', await p.locator('.ph-t td.mod').count() === 3]);
   // recherche
   await p.fill('.ph-outils input[type=search]', 'rose'); await p.waitForTimeout(150);
@@ -103,8 +104,8 @@ async function donnees(p){
   await cell('G_S', 'fr').fill('60'); await cell('G_S', 'fr').press('Enter'); await p.waitForTimeout(300); await valider();
   r.push(['quantité commandée modifiée', await p.evaluate(() => lineById('G_S').qty === 60)]);
   // « Tout » par modèle
-  r.push(['pas de « Tout » sur l\'assemblage (automatique)', await p.locator('.ph-t tr.st', {hasText: 'Sous-total Sport-H-Re-Mi'}).locator('td').nth(4).locator('.ph-tout').count() === 0]);
-  const btTout = p.locator('.ph-t tr.st', {hasText: 'Sous-total Sport-H-Re-Mi'}).locator('td').nth(5).locator('.ph-tout');
+  r.push(['pas de « Tout » sur l\'assemblage (automatique)', await p.locator('.ph-t tr.st', {hasText: 'Sous-total Sport-H-Re-Mi'}).locator('td').nth(5).locator('.ph-tout').count() === 0]);
+  const btTout = p.locator('.ph-t tr.st', {hasText: 'Sous-total Sport-H-Re-Mi'}).locator('td').nth(6).locator('.ph-tout');
   r.push(['bouton « Tout » sur le sous-total du modèle', /Tout \+280/.test(await btTout.textContent())]);
   await btTout.click(); await p.waitForTimeout(300); await valider();
   r.push(['« Tout » : tout le modèle passé à l\'étape', await tot('T_M', 'ret') === 280]);
