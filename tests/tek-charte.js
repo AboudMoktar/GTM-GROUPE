@@ -9,6 +9,8 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   const c = await b.newContext({viewport:{width:1440, height:900}, serviceWorkers:'block'}), q = await c.newPage();
   q.on('pageerror', e => { if (!/firebase/i.test(e.message)) err.push(e.message); });
   await q.route(u => !String(u).startsWith('http://localhost'), rt => rt.abort());
+  // jour ouvré fixe (lundi 10 h) : la carte « Suivi chaîne » n'existe pas un jour non travaillé (dimanche…), le test ne dépend plus du jour où il tourne
+  await q.clock.setFixedTime(new Date('2026-12-07T10:00:00'));
   await q.goto('http://localhost:8822/index.html'); await q.waitForFunction(() => typeof renderShell === 'function' && typeof tkCharteAppliquer === 'function');
   await q.evaluate(() => { currentUser = {username:'admin', nom:'Administrateur', role:'admin', profil:'sysadmin', groupe:true, societes:{tek:true, gadh:true, mgt:true}}; activeSociete = 'tek'; });
   const mods = await q.evaluate(() => modulesDeSociete('tek')), ko = [];
