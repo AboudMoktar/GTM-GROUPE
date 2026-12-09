@@ -140,6 +140,14 @@ function percDesignationExport(a, m){
   if(a.fam === 'pharma') return 'PHARMA ' + (m.genre === 'F' ? 'FEMME' : 'HOMME') + (m.col ? ' COL ' + m.col : '') + (m.couleur ? ' ' + m.couleur : '') + (a.fleches ? ' FLECHES' : '') + (a.etiq ? '\n' + a.etiq : '');
   return a.lib + (a.etiq ? ' ' + a.etiq : '');
 }
+// Référence imprimée (09/12/2026) : un même tarif PHARMA couvre plusieurs articles (col, couleur) → chacun garde sa
+// propre référence, celle des factures PERCKO (catalogue ci-dessus) ; à défaut (fléchés…), le code du tarif + col et couleur.
+function percRefArticle(a, m){
+  if(a.fam !== 'pharma') return a.code;
+  const lib = 'PHARMA ' + (m.genre === 'F' ? 'FEMME' : 'HOMME') + (m.col ? ' COL ' + m.col : '') + (m.couleur ? ' ' + m.couleur : ''), tz = (a.tailles || []).join(',');
+  const c = a.fleches ? null : PERC_CATALOGUE_SEED.find(x => x.lib === lib && (x.tailles || []).join(',') === tz);
+  return c ? c.code : a.code + (m.col ? '-' + m.col : '') + (m.couleur ? '-' + m.couleur : '');
+}
 // pieces : [{model, lib, size, client, qte}] → lignes de facture (une par article du tarif ; par couleur et col pour les PHARMA)
 function percLignesExport(pieces){
   const tarif = percTarif(), groupes = {}, ordre = [], inconnus = {};
@@ -156,7 +164,7 @@ function percLignesExport(pieces){
   // même ordre que la facture papier : par modèle (genre, col, couleur), puis par groupe de tailles
   const cle = g => [g.a.fam === 'pharma' ? 0 : 1, g.a.fam === 'pharma' ? (g.a.fleches ? 1 : 0) : 0, g.a.fam === 'pharma' ? (g.m.genre === 'F' ? 1 : 0) : 0, g.a.fam === 'pharma' ? rangCol[g.m.col] : 0, g.a.fam === 'pharma' ? (rangC[g.m.couleur] || 0) : 0, g.i];
   const lignes = ordre.map(k => groupes[k]).sort((x, y) => { const a = cle(x), b = cle(y); for(let j = 0; j < a.length; j++) if(a[j] !== b[j]) return a[j] - b[j]; return 0; })
-    .map(g => ({ref:g.a.code, code:g.a.code, exp:true, designation:percDesignationExport(g.a, g.m), qte:g.qte, pu:Number(g.a.prix) || 0, remise:0}));
+    .map(g => ({ref:percRefArticle(g.a, g.m), code:g.a.code, exp:true, designation:percDesignationExport(g.a, g.m), qte:g.qte, pu:Number(g.a.prix) || 0, remise:0}));
   Object.keys(inconnus).forEach(k => lignes.push({ref:'', exp:true, designation:k, qte:inconnus[k], pu:0, remise:0}));
   return {lignes, inconnus:Object.keys(inconnus), familles:Array.from(new Set(ordre.map(k => groupes[k].a.fam)))};
 }
@@ -172,8 +180,8 @@ function percValeurMatiere(f){
   const tarif = percTarif(), fam = {}; tarif.forEach(a => { fam[a.code] = a.fam; });
   let pieces = 0, exos = 0;
   (f.lignes || []).forEach(l => {
-    const q = Number(l.qte) || 0, estExo = fam[l.ref] === 'exo' || /EXOSQUELETTE/i.test(l.designation || '');
-    if(estExo) exos += q; else if(l.exp || l.emb || fam[l.ref]) pieces += q;
+    const fm = fam[l.code] || fam[l.ref], q = Number(l.qte) || 0, estExo = fm === 'exo' || /EXOSQUELETTE/i.test(l.designation || '');
+    if(estExo) exos += q; else if(l.exp || l.emb || fm) pieces += q;
   });
   return {pieces, exos, valeur:Math.round((pieces * V.piece + exos * V.exo) * 100) / 100};
 }
@@ -439,7 +447,7 @@ function percPiecesFacture(f){
   const fam = {}; percTarif().forEach(a => { fam[a.code] = a.fam; });
   const r = {sv:0, exo:0, bra:0};
   (f.lignes || []).forEach(l => {
-    const q = Number(l.qte) || 0, d = String(l.designation || ''), fm = fam[l.ref];
+    const q = Number(l.qte) || 0, d = String(l.designation || ''), fm = fam[l.code] || fam[l.ref];
     if(!q) return;
     if(fm === 'exo' || /EXOSQUELETTE/i.test(d)) r.exo += q;
     else if(fm === 'sg' || /SOUTIEN|BRASSI/i.test(d)) r.bra += q;
