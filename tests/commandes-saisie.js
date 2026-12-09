@@ -89,11 +89,11 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['colonnes de suivi ajoutées automatiquement', /\|Statut\|Emballés,\nprêts à expédier\|Reste$/.test(sh)]);
   const rst = await p.evaluate(() => { const tr = document.querySelector('table.cmdT input[data-c="NEOLYS"][data-lib="PHARMA_HOMME COL V NOIR"][data-sz="M"]').closest('tr'); return [...tr.querySelectorAll('td.sv')].map(x => x.textContent).join('|'); });
   r.push(['emballés en attente et reste (160 commandés, 30 emballés)', rst === '30|130']);
-  // pièces contrôlées, pas encore emballées : pas de colonne, mais retirées du reste à produire
+  // pièces contrôlées, pas encore emballées : ne comptent pas (09/12/2026), le reste ne bouge pas
   await p.evaluate(() => { const l = findLine('PK202701', 'NEOLYS', 'PHARMA_HOMME COL V NOIR', 'M'); S.moves.push({id:'MX3', date:'2027-01-08', lineId:l.id, stage:'ctl', qty:50, nc:0, note:''}); render(); });
   const rst2 = await p.evaluate(() => { const tr = document.querySelector('table.cmdT input[data-c="NEOLYS"][data-lib="PHARMA_HOMME COL V NOIR"][data-sz="M"]').closest('tr'); return [...tr.querySelectorAll('td.sv')].map(x => x.textContent).join('|'); });
-  r.push(['50 contrôlés dont 30 emballés : pas de colonne « contrôlés », reste 110 (160 − 30 − 20)', rst2 === '30|110']);
-  r.push(['état Excel : même reste, formule avec les contrôlés retirés', await p.evaluate(() => { const g = pkExports.etatCommandeGrid(null, 'PK202701'), i = g.rows.findIndex(x => x.cells[1] && x.cells[1].v === 'PHARMA_HOMME COL V NOIR' && x.cells[2].v === 'M'); const c = g.rows[i].cells[g.rows[i].cells.length - 1]; return c.v === 110 && /-20\)$/.test(c.f); })]);
+  r.push(['50 contrôlés dont 30 emballés : les contrôlés ne comptent pas, reste 130 (160 − 30)', rst2 === '30|130']);
+  r.push(['état Excel : même reste (130), formule sans les contrôlés', await p.evaluate(() => { const g = pkExports.etatCommandeGrid(null, 'PK202701'), i = g.rows.findIndex(x => x.cells[1] && x.cells[1].v === 'PHARMA_HOMME COL V NOIR' && x.cells[2].v === 'M'); const c = g.rows[i].cells[g.rows[i].cells.length - 1]; return c.v === 130 && !/-20\)$/.test(c.f); })]);
   await p.evaluate(() => { S.moves = S.moves.filter(m => m.id !== 'MX3'); render(); });
   await p.click('.cm-act button:has-text("Modifier")'); await p.waitForTimeout(150);
   await p.fill('textarea[data-statut="PHARMA_HOMME COL V NOIR"]', 'Manque tissu'); await p.dispatchEvent('textarea[data-statut="PHARMA_HOMME COL V NOIR"]', 'change');
