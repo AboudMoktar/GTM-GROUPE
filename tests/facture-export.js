@@ -41,7 +41,7 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
   ok(await docF.count() === 1 && await docF.getByText('Aperçu').count() === 1 && await docF.getByText('PDF').count() === 1 && await docF.getByText('Excel').count() === 1, 'Documents : « Facture » de l\'export en cours, avec Aperçu, PDF et Excel');
   const G0 = await fr().evaluate(() => { const g = pkExports.factureGrid(S.exports[0]), t = g.rows.map(r => r.cells.map(c => c ? c.v : '').join('|')); return {f:g.facture, t, pdf:pdfBuild([g]).length, xlsx:xlsxBuild([{name:'Facture', grid:g}]).length}; });
   ok(!G0.f.existe && G0.f.statut === 'apercu' && G0.t.some(x => /APERÇU/.test(x)) && await p.evaluate(() => Object.keys(factToutes('tek')).length) === 0, 'aperçu calculé depuis les cartons : marqué « APERÇU », aucune facture enregistrée');
-  ok(G0.t.some(x => /^ART001\|PHARMA HOMME COL V NOIR XS S M\|18\|10\|\|\|180\|0$/.test(x)) && G0.t.some(x => /NET A PAYER\|\|1169/.test(x)) && G0.t.some(x => /VALEUR MATIERE PREMIERE: 180\.00/.test(x)) && G0.t.some(x => /Nombre de colis: 2/.test(x)), 'contenu : lignes, total, valeur matière, colis');
+  ok(G0.t.some(x => /^ART0082\|PHARMA HOMME COL V NOIR XS S M\|18\|10\|\|\|180\|0$/.test(x)) && G0.t.some(x => /NET A PAYER\|\|1169/.test(x)) && G0.t.some(x => /VALEUR MATIERE PREMIERE: 180\.00/.test(x)) && G0.t.some(x => /Nombre de colis: 2/.test(x)), 'contenu : lignes, total, valeur matière, colis');
   ok(G0.pdf > 2000 && G0.xlsx > 2000, 'PDF et Excel produits (' + G0.pdf + ' et ' + G0.xlsx + ' octets)');
   // bouton Excel : fichier nommé d'après l'export, contenu relu
   await fr().evaluate(() => { window.__f = []; window.saveFile = (n, d) => { window.__f.push({n, d:Array.from(d)}); }; });
@@ -49,7 +49,7 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
   const fichiers = await fr().evaluate(() => window.__f.map(x => ({n:x.n, d:x.d})));
   ok(fichiers.length === 1 && fichiers[0].n === 'Facture_Export3_NEOLYS_20261121.xlsx', 'fichier Excel : ' + fichiers.map(x => x.n).join(', '));
   let xl = null; try { const XLSX = require('xlsx'), wb = XLSX.read(Buffer.from(fichiers[0].d), {type:'buffer'}), ws = wb.Sheets[wb.SheetNames[0]]; xl = XLSX.utils.sheet_to_json(ws, {header:1, defval:''}).map(r => r.join('|')); } catch (e) { console.log('     (bibliothèque xlsx absente : relecture du fichier Excel non faite)'); }
-  if (xl) ok(xl.some(x => /^ART001\|PHARMA HOMME COL V NOIR XS S M\|18\|10\|\|\|180\|0$/.test(x)), 'Excel relu : la ligne ART001 y est (18 pièces × 10 = 180)');
+  if (xl) ok(xl.some(x => /^ART0082\|PHARMA HOMME COL V NOIR XS S M\|18\|10\|\|\|180\|0$/.test(x)), 'Excel relu : la ligne ART0082 y est (18 pièces × 10 = 180)');
   // aperçu : la facture au modèle papier TEK-TREND (en-tête, cadre, pied), dans l'application
   await p.evaluate(() => { const P = getJSON('fact_params', {}); Object.assign(P, {raison:'SOCIÉTÉ ESSAI', adresse:'1 RUE ESSAI\n0000 VILLE', mf:'0000000X', tel:'00 00 00 00', email:'essai@exemple.test'}); memoryCache['grp1_fact_params'] = P; });
   await docF.getByText('Aperçu').click();
@@ -77,11 +77,13 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
   await p.waitForFunction(() => activeModule === 'factures' && typeof factId !== 'undefined' && !!factId);
   const F = await p.evaluate(() => { const f = factToutes('tek')[factId], t = factTotaux(f); return {statut:f.statut, objet:f.objet, origine:f.origine, percko:f.percko, ht:t.ht, lignes:f.lignes.map(l => [l.ref, l.designation.replace('\n', ' '), l.qte, l.pu].join(' ; '))}; });
   const prix = await p.evaluate(() => { const o = {}; percTarif().forEach(a => { o[a.code] = a.prix; }); return o; });
+  // 09/12/2026 : chaque article PHARMA (col, couleur) a sa propre référence (celle des factures PERCKO) ; prix = tarif (code)
+  const R = {ART001:'ART0082', ART002:'ART0083', ART003:'ART0099', ART007:'ART0091', ART008:'ART008-R-NOIR', ART010:'ART010-V-NOIR'};
   const attendu = [
     ['ART001', 'PHARMA HOMME COL V NOIR XS S M', 18], ['ART002', 'PHARMA HOMME COL V NOIR L XL XXL', 7], ['ART003', 'PHARMA HOMME COL V SABLE 3XL', 2],
     ['ART007', 'PHARMA FEMME COL V ROSE XS S M', 4], ['ART008', 'PHARMA FEMME COL R NOIR L XL XXL', 6], ['ART010', 'PHARMA FEMME COL V NOIR FLECHES XS S M', 9],
     ['ART014', 'Sport-H-Re-Mi Taille L,XL,2XL', 11], ['ART020', 'Gilet-F-Noir Taille L,XL,2XL,3XL', 2], ['ART021', 'Pro Homme', 8], ['ART023', 'Flex Homme Taille XS,S,M', 4]
-  ].map(x => [x[0], x[1], x[2], prix[x[0]]].join(' ; ')).concat([' ; Tee-shirt Sport femme noir · XXXL ; 1 ; 0']);
+  ].map(x => [R[x[0]] || x[0], x[1], x[2], prix[x[0]]].join(' ; ')).concat([' ; Tee-shirt Sport femme noir · XXXL ; 1 ; 0']);
   ok(F.statut === 'brouillon' && /Export N°3 du 21\/11\/26/.test(F.objet) && F.origine.type === 'export' && F.origine.exportId === 'E1', 'brouillon créé et rattaché à l\'export N°3');
   ok(JSON.stringify(F.lignes) === JSON.stringify(attendu), 'lignes : article, col, couleur, groupe de tailles, quantité et prix du tarif' + (JSON.stringify(F.lignes) === JSON.stringify(attendu) ? '' : '\n   lu      : ' + F.lignes.join('\n             ') + '\n   attendu : ' + attendu.join('\n             ')));
   const htAtt = 18 * prix.ART001 + 7 * prix.ART002 + 2 * prix.ART003 + 4 * prix.ART007 + 6 * prix.ART008 + 9 * prix.ART010 + 11 * prix.ART014 + 2 * prix.ART020 + 8 * prix.ART021;
@@ -122,7 +124,7 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
   await fr().locator('.xp-choix [data-choix="annuler"]').click();
   // Documents : c'est maintenant la facture préparée (avec ses modifications) qui est montrée, marquée BROUILLON
   const G1 = await fr().evaluate(() => { const g = pkExports.factureGrid(S.exports[0]); return {f:g.facture, t:g.rows.map(r => r.cells.map(c => c ? c.v : '').join('|'))}; });
-  ok(G1.f.existe && G1.f.statut === 'brouillon' && G1.t.some(x => /BROUILLON/.test(x)) && G1.t.some(x => /^ART001\|PHARMA HOMME COL V NOIR XS S M\|20\|/.test(x)), 'Documents : la facture préparée et modifiée (20 pièces) remplace l\'aperçu');
+  ok(G1.f.existe && G1.f.statut === 'brouillon' && G1.t.some(x => /BROUILLON/.test(x)) && G1.t.some(x => /^ART0082\|PHARMA HOMME COL V NOIR XS S M\|20\|/.test(x)), 'Documents : la facture préparée et modifiée (20 pièces) remplace l\'aperçu');
   await fr().evaluate(() => { ui.tab = 'doc'; ui.xp = null; render(); });
   await fr().locator('.dc-d[data-doc="Facture"] [data-plus]').click();
   await fr().locator('.xp-choix [data-choix="ouvrir"]').click();
