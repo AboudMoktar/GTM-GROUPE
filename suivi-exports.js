@@ -173,13 +173,62 @@ function remplirAmont(e, c, nm, anc){
   });
   return out;
 }
+/* ---------- transfert ALLOGA ← NEOLYS (09/12/2026) ----------
+   Un export ALLOGA (client limité à sa commande) qui prend plus de pièces que la commande ALLOGA d'une taille :
+   le surplus est retiré de la commande NEOLYS du même lot (même modèle, même taille), dans la limite de la
+   commande NEOLYS. Le total du lot ne change pas. l.tr = pièces transférées (+ sur ALLOGA, − sur NEOLYS) ;
+   commande de base = l.qty − l.tr. Recalculé à chaque carton enregistré ou supprimé : rien n'est perdu.
+   Les pièces déjà produites sur la ligne NEOLYS (coupe → contrôle) passent aussi sur la ligne ALLOGA,
+   au lieu d'être recréées « automatiquement » : la production n'est pas comptée deux fois. */
+function cdeLimitee(cl){ var R = regleColis(cl); return !estSpecial(cl) && !!(R && R.cde); }
+function partenaire(l){ var p = null; S.lines.forEach(function(x){ if (x === l || x.lot !== l.lot || x.lib !== l.lib || x.size !== l.size || x.client === l.client || estSpecial(x.client) || cdeLimitee(x.client)) return; if (!p || x.client === "NEOLYS") p = x; }); return p; }
+function baseCmd(l){ return Math.max(0, (+l.qty || 0) - (+l.tr || 0)); }
+function transfertDe(A, N, pris, c2){ return N ? Math.min(baseCmd(N), Math.max(0, pris - Math.max(0, baseCmd(A) - (c2[A.id] || 0)))) : 0; }
+function majTransferts(lots){
+  var c2 = ch2Totals(), dans = function(l){ return !lots || lots.indexOf(l.lot) >= 0; }, X = {};
+  S.lines.forEach(function(A){ if (!dans(A) || !cdeLimitee(A.client)) return; var N = partenaire(A); if (!N) return;
+    var x = transfertDe(A, N, commandePrise(A.lot, A.client, A.id, null), c2); if (x){ X[A.id] = (X[A.id] || 0) + x; X[N.id] = (X[N.id] || 0) - x; } });
+  S.lines.forEach(function(l){ if (!dans(l)) return; var t = X[l.id] || 0, b = baseCmd(l); if ((+l.tr || 0) === t) return; l.qty = Math.max(0, b + t); if (t) l.tr = t; else delete l.tr; });
+}
+window.majTransferts = majTransferts;   /* setLine (suivi-commandes.html) : commande modifiée ou réimportée */
+function transfertProd(e, c, nm, anc){
+  var out = []; if (!cdeLimitee(e.cl)) return out;
+  var t = {}, n = {}, c2 = ch2Totals(), dansC = {};
+  function add(m){ var a = t[m.lineId] = t[m.lineId] || {}, b = n[m.lineId] = n[m.lineId] || {}; a[m.stage] = (a[m.stage] || 0) + (m.qty || 0); b[m.stage] = (b[m.stage] || 0) + (m.nc || 0); }
+  S.moves.forEach(function(m){ if (!anc[m.id]) add(m); }); nm.forEach(add);
+  c.it.forEach(function(x){ if (x[0]) dansC[x[0]] = (dansC[x[0]] || 0) + (x[1] || 0); });
+  Object.keys(dansC).forEach(function(id){
+    var A = lineById(id); if (!A || A.client !== e.cl) return; var N = partenaire(A); if (!N) return;
+    var X = transfertDe(A, N, commandePrise(A.lot, A.client, A.id, c.id) + dansC[id], c2); if (!X) return;
+    var a = t[id] = t[id] || {}, b = n[id] || {}, ta = t[N.id] = t[N.id] || {}, nb = n[N.id] || {}, autoN = typeof coupeAutoAssemblage === "function" && coupeAutoAssemblage(N) && VUE !== "gadh";
+    function bouge(k, q, txt){ if (q <= 0) return; a[k] = (a[k] || 0) + q; ta[k] = (ta[k] || 0) - q;
+      out.push({id:nid("M"), date:e.d, lineId:id, stage:k, qty:q, nc:0, note:txt + " (transfert depuis " + N.client + ") · export N°" + e.n + " carton N°" + c.n, ct:c.id});
+      out.push({id:nid("M"), date:e.d, lineId:N.id, stage:k, qty:-q, nc:0, note:txt + " (transfert vers " + A.client + ") · export N°" + e.n + " carton N°" + c.n, ct:c.id}); }
+    /* contrôle : le « contrôle (auto) » du carton est remplacé par les pièces déjà contrôlées chez NEOLYS */
+    var auto = nm.filter(function(m){ return m.lineId === id && m.stage === "ctl" && /\(auto\)/.test(m.note || ""); })[0];
+    if (auto){ var q = Math.min(auto.qty, X, Math.max(0, (ta.ctl || 0) - (ta.emb || 0) - (nb.emb || 0)));
+      if (q > 0){ auto.qty -= q; a.ctl -= q; bouge("ctl", q, "Contrôle"); } }
+    var besoin = (a.ctl || 0) + (b.ctl || 0), suiv = {ret:"ctl", asm:"ret", gadh:"asm", cp:"gadh"};
+    ["ret", "asm", "gadh", "cp"].forEach(function(k){
+      /* coupe → assemblage automatique : l'étape GADH suit la coupe, la coupe n'est retenue que par l'assemblage */
+      var need = k === "cp" && autoN ? Math.max((ta.asm || 0) + (nb.asm || 0) + (nb.gadh || 0), (ta.gadh || 0) + (nb.gadh || 0)) : (ta[suiv[k]] || 0) + (nb[suiv[k]] || 0);
+      bouge(k, Math.min(besoin - (a[k] || 0), X, Math.max(0, (ta[k] || 0) - need)), stageName(k));
+      besoin = Math.max(a[k] || 0, besoin) + (b[k] || 0);
+    });
+  });
+  for (var i = nm.length - 1; i >= 0; i--) if (nm[i].stage === "ctl" && !nm[i].qty) nm.splice(i, 1);
+  return out;
+}
 function enregistrerCartonExport(e, c){
   var anc = anciensDe(c.id), nm = mvtsCarton(e, c, anc);
-  nm = remplirAmont(e, c, nm, anc).concat(nm);
+  nm = transfertProd(e, c, nm, anc).concat(nm);
+  var duCarton = {}; c.it.forEach(function(x){ if (x[0]) duCarton[x[0]] = 1; });
+  nm = remplirAmont(e, c, nm, anc).filter(function(m){ return duCarton[m.lineId]; }).concat(nm);   /* NEOLYS (transfert) : jamais rempli automatiquement */
   checkMoves(nm, anc);
   S.moves = S.moves.filter(function(m){ return !anc[m.id]; }).concat(nm);
   var i = e.cartons.findIndex(function(x){ return x.id === c.id; });
   if (i >= 0) e.cartons[i] = c; else e.cartons.push(c);
+  majTransferts(lotsDeCarton(c));
 }
 /* ---------- numéros de cartons ----------
    Un numéro peut rester libre (carton supprimé « en gardant les numéros ») : il est signalé sur la fiche de
@@ -195,6 +244,7 @@ function supprimerCartonExport(e, id, garder){
   S.moves = S.moves.filter(function(m){ return !anc[m.id]; });
   e.cartons = e.cartons.filter(function(x){ return x.id !== id; });
   if (!garder) e.cartons.forEach(function(x){ if (x.n > c.n){ x.n--; noterNumero(e, x); } });
+  majTransferts(lotsDeCarton(c));
 }
 /* petite fenêtre de choix (plusieurs réponses possibles, ce que confirm() ne permet pas) */
 function choixCarton(titre, texte, boutons){
@@ -219,7 +269,9 @@ function rouvrirExport(e){ var anc = anciensDe(e.id); checkMoves([], anc); S.mov
 function supprimerExport(e){
   var anc = anciensDe(e.id); e.cartons.forEach(function(c){ var a = anciensDe(c.id); Object.keys(a).forEach(function(k){ anc[k] = 1; }); });
   checkMoves([], anc); S.moves = S.moves.filter(function(m){ return !anc[m.id]; });
+  var lots = lotsExport(e);
   S.exports = EX().filter(function(x){ return x.id !== e.id; });
+  majTransferts(lots);
 }
 
 /* mouvements d'un carton d'export qui n'existe plus (ex. carton enregistré deux fois depuis deux écrans) :
@@ -713,8 +765,11 @@ function editeurCarton(v, e){
     var szs = {}; c.it.forEach(function(x){ szs[infoItem(x).size] = 1; });
     var av = []; if (R && t1 && Object.keys(szs).length > 1) av.push("plusieurs tailles (règle " + e.cl + " : une seule)"); if (R && total() > R.n) av.push("plus de " + R.n + " pièces (règle " + e.cl + ")");
     if (av.length && !confirm("Attention : " + av.join(", ") + ".\nValider quand même ?")) return;
+    var tr0 = {}; S.lines.forEach(function(l){ if (l.tr) tr0[l.id] = l.tr; });
     var ok = commit(function(){ enregistrerCartonExport(e, c); ui.xp = suivant ? {id:e.id, carton:{nouveau:true}} : {id:e.id}; if (suivant) ui.xp.carton.etat = {it:[], kg:"", com:"", n:numeroLibre(e), lot:E.lot, tous:E.tous}; });
-    if (ok) toast("Carton N°" + c.n + (C.id ? " modifié" : " enregistré") + (suivant ? " — carton N°" + numeroLibre(e) : ""));
+    /* transfert ALLOGA ← NEOLYS : on dit ce qui a changé dans la commande NEOLYS */
+    var trMsg = [], trCl = ""; if (ok) S.lines.forEach(function(l){ var d = (l.tr || 0) - (tr0[l.id] || 0); if (d && !cdeLimitee(l.client)){ trCl = l.client; trMsg.push(l.size + " " + (d > 0 ? "+" : "−") + fmt(Math.abs(d))); } });
+    if (ok) toast("Carton N°" + c.n + (C.id ? " modifié" : " enregistré") + (suivant ? " — carton N°" + numeroLibre(e) : "") + (trMsg.length ? " · commande " + trCl + " ajustée : " + trMsg.join(", ") : ""));
   }
   fin.appendChild(el("div", {class:"actions"},
     el("button", {class:"sx-go", style:"flex:1 1 220px", text:C.id ? "✔ Enregistrer le carton N°" + E.n : "✔ Valider le carton N°" + E.n, onclick:function(){ enregistrer(false); }}),
@@ -1228,5 +1283,5 @@ function docsCard(e){
   return c;
 }
 /* pour les tests */
-window.pkExports = {poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
+window.pkExports = {majTransferts:majTransferts, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
 })();
