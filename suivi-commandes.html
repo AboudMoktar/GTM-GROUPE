@@ -743,16 +743,13 @@ function setLine(lot, year, client, lib, size, qty){
   if (!l){ if (qty === 0) return; ensureLot(lot); S.lines.push({id:nid("L"), lot:lot, year:year||0, client:client, model:modelOf(lib), lib:lib, size:size, qty:qty}); noteModif(lot, client, lib, size, 0, qty); return; }
   if (qty === 0){
     /* taille déjà traitée (coupée, envoyée…) : la ligne reste, à 0, pour garder son historique ; sinon elle est retirée */
-    if (S.moves.some(function(m){ return m.lineId === l.id; })){ var q00 = l.qty; l.qty = 0; delete l.tr; noteModif(lot, client, lib, size, q00, 0); return; }
+    if (S.moves.some(function(m){ return m.lineId === l.id; })){ var q00 = l.qty; l.qty = 0; noteModif(lot, client, lib, size, q00, 0); return; }
     S.lines = S.lines.filter(function(x){ return x.id !== l.id; }); noteModif(lot, client, lib, size, l.qty, 0); return;
   }
   var q0 = l.qty;
   if (qty > q0 && l.cc) l.cc = 0;   /* pièces ajoutées : la coupe de cette ligne se rouvre pour couper le complément */
-  /* quantité tapée ou importée = la commande de base ; un transfert ALLOGA ← NEOLYS (export) est recalculé par-dessus */
-  var trf = !!l.tr; delete l.tr;
   l.qty = qty; if (year) l.year = year;
   noteModif(lot, client, lib, size, q0, qty);
-  if (typeof majTransferts === "function" && (trf || S.lines.some(function(x){ return x.lot === lot && x.tr; }))) majTransferts([lot]);
 }
 /* Des pièces peuvent être ajoutées (ou retirées) à une commande quel que soit son statut.
    Après validation, chaque changement est noté dans le journal du lot ; un ajout rouvre une commande clôturée avec écart. */
@@ -840,7 +837,7 @@ function desiredDocs(){
   lots.forEach(function(lot){
     var ls = S.lines.filter(function(l){ return l.lot === lot; });
     var ids = {}; ls.forEach(function(l){ ids[l.id] = 1; });
-    d["lines-"+safeId(lot)] = {lot:lot, lines: ls.map(function(l){ var a = [l.id,l.year,l.client,l.model,l.lib,l.size,l.qty,l.cc ? 1 : 0]; if (l.tr) a.push(l.tr); return a; })};
+    d["lines-"+safeId(lot)] = {lot:lot, lines: ls.map(function(l){ return [l.id,l.year,l.client,l.model,l.lib,l.size,l.qty,l.cc ? 1 : 0]; })};
     var ms = S.moves.filter(function(m){ return ids[m.lineId]; });
     for (var k = 0; k * 1200 < ms.length; k++)
       d["moves-"+safeId(lot)+"-"+k] = {lot:lot, k:k, moves: ms.slice(k*1200,(k+1)*1200).map(function(m){ var a = [m.id,m.date,m.lineId,m.stage,m.qty,m.note||"",m.nc||0]; if (m.motif || m.ct || m.ch2) a.push(m.motif || ""); if (m.ct || m.ch2) a.push(m.ct || ""); if (m.ch2) a.push(1); return a; })};
@@ -890,7 +887,7 @@ function applyDocs(docs){
       S.rules = (d.rules || []).map(function(a){ return {model:a[0],s1:a[1],m1:a[2],s2:a[3],m2:a[4],m3:a[5]}; });
       S.stock = d.stock || {}; S.lots = d.lots || {}; ver = d.ver || 0;
     } else if (id.indexOf("lines-") === 0){
-      (d.lines || []).forEach(function(a){ var ln = {id:a[0],lot:d.lot,year:a[1],client:a[2],model:a[3],lib:a[4],size:a[5],qty:a[6],cc:a[7] ? 1 : 0}; if (a[8]) ln.tr = +a[8] || 0; lines.push(ln); });
+      (d.lines || []).forEach(function(a){ lines.push({id:a[0],lot:d.lot,year:a[1],client:a[2],model:a[3],lib:a[4],size:a[5],qty:a[6],cc:a[7] ? 1 : 0}); });
     } else if (id.indexOf("moves-") === 0){
       (d.moves || []).forEach(function(a){ var mv = {id:a[0],date:a[1],lineId:a[2],stage:a[3],qty:a[4],note:a[5],nc:a[6] || 0}; if (a[7]) mv.motif = a[7]; if (a[8]) mv.ct = a[8]; if (a[9]) mv.ch2 = 1; moves.push(mv); });
     } else if (id === "stock-mv"){
