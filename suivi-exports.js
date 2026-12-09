@@ -1069,10 +1069,9 @@ function suiviCommande(e, lot){
     titre:titre,
     /* pièces d'une référence : exportées (ou expédiées avant), emballées en attente d'export, reste */
     chiffres:function(lib, z, tot){ var r = R[lib + "|" + z] || {ex:{}, av:0, emb:0, exp:0}, sx = r.av; exs.forEach(function(x){ sx += r.ex[x.id] || 0; });
-      /* contrôlées = passées au contrôle et pas encore emballées ;
-         reste à produire = total − (expédié + emballé + contrôlé), jamais négatif (16/11/2026) */
-      var emb = Math.max(0, r.emb - Math.max(r.exp, sx)), ctl = Math.max(0, (r.ctl || 0) - Math.max(r.emb, r.exp, sx));
-      return {exporte:sx, emballe:emb, controle:ctl, reste:Math.max(0, tot - sx - emb - ctl)}; }};
+      /* reste = total − (expédié + emballé), jamais négatif ; les pièces seulement contrôlées ne comptent plus (09/12/2026) */
+      var emb = Math.max(0, r.emb - Math.max(r.exp, sx));
+      return {exporte:sx, emballe:emb, controle:0, reste:Math.max(0, tot - sx - emb)}; }};
 }
 /* colonnes de la commande : clients NEOLYS, ALLOGA, produits FLÉCHÉS, VESTIAIRES, puis les autres */
 function clientsColonnes(lot, client){

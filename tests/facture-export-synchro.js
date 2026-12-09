@@ -65,6 +65,11 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
     const h = percFactureModeleHtml(f, false).replace(/&nbsp;|\u00a0|\u202f/g, ' '); return [/11,70 €/.test(h), /2 ?808,00 €/.test(h), /12,55|11,70 €/.test(h), true, /NET A PAYER[^€]{0,80}808,00 €/.test(h)].join('|'); });
   ok(un === 'true|true|true|true|true', 'unités : prix unitaire, montant et totaux en € (' + un + ')');
   ok(pn === '1150.5|true|true|false', 'poids net = poids brut − nombre de cartons, imprimé ; « Poids Brut: » sans « :: » (' + pn + ')');
+  // composition (09/12/2026) : remise à jour avec les familles de l'export, sauf texte écrit à la main
+  const cp = await p.evaluate(() => { const x = {pieces:[{model:'PHARMA', lib:'PHARMA_HOMME COL V NOIR', size:'M', client:'NEOLYS', qte:5}, {model:'Sport-H-Re-Mi', lib:'Tee-shirt Sport homme noir', size:'M', client:'NEOLYS', qte:3}], colis:1, poidsBrut:2};
+    const f = (c) => ({statut:'brouillon', lignes:[], percko:{composition:c}}), auto = percBrouillonSynchronise(f(PERC_COMPO[0][1]), x), main = percBrouillonSynchronise(f('Texte libre'), x);
+    return [/PHARMA/.test(auto.percko.composition) && /SPORT/.test(auto.percko.composition), main.percko.composition === 'Texte libre'].join('|'); });
+  ok(cp === 'true|true', 'composition : SPORT ajouté à la composition calculée ; composition écrite à la main gardée (' + cp + ')');
   ok(err.length === 0, 'aucune erreur JavaScript' + (err.length ? ' — ' + err.join(' | ') : ''));
   await b.close(); s.close(); console.log(echecs ? echecs + ' échec(s)' : 'aucune erreur'); process.exit(echecs ? 1 : 0);
 })();

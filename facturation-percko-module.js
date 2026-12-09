@@ -185,6 +185,8 @@ function percValeurMatiere(f){
   });
   return {pieces, exos, valeur:Math.round((pieces * V.piece + exos * V.exo) * 100) / 100};
 }
+// composition faite seulement des textes du catalogue (donc calculée, pas écrite à la main)
+function percCompoAuto(t){ let r = String(t || ''); PERC_COMPO.forEach(c => { r = r.split(c[1]).join(''); }); return !r.trim(); }
 const PERC_COMPO_FAM = {pharma:'PHARMA', sport:'SPORT', gilet:'GILET-NOIR', pro:'LYNE-PRO'};
 // État d'un export du suivi PERCKO : 'fini' (expédié, validé), 'cours', ou null (introuvable)
 function percExportStatut(exportId){
@@ -232,7 +234,8 @@ function percBrouillonSynchronise(f, x){
   let change = sig(lignes) !== sig(f.lignes || []);
   if(x.colis && String(p.colis) !== String(x.colis)){ p.colis = x.colis; change = true; }
   if(x.poidsBrut && String(p.poidsBrut) !== String(x.poidsBrut)){ p.poidsBrut = x.poidsBrut; change = true; }
-  if(compo && !p.composition){ p.composition = compo; change = true; }
+  // composition remise à jour avec les familles de l'export (09/12/2026), sauf si elle a été écrite à la main
+  if(compo && percCompoAuto(p.composition) && String(p.composition || '') !== compo){ p.composition = compo; change = true; }
   if(lignes.some(l => !l.ref && !l.exp && String(l.designation || '').trim())) change = true;
   if(!change) return null;
   const g = percRefsAuto(Object.assign({}, f, {lignes:lignes.map(l => Object.assign({}, l)), percko:p}));

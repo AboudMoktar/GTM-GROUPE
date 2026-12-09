@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// État de commande : renvoi sous le tableau pour les pièces contrôlées pas encore emballées
-// (déjà déduites du reste). Données inventées. Lancement (dans tests/) : npm run etat-controles
+// État de commande (09/12/2026) : les pièces seulement contrôlées ne comptent plus ; reste = total − (expédié + emballé),
+// plus de renvoi « contrôlés » sous le tableau. Données inventées. Lancement (dans tests/) : npm run etat-controles
 'use strict';
 const {chromium} = require('playwright'); const serveur = require(__dirname + '/serveur.js');
 let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); if (!c) echecs++; }
@@ -17,11 +17,9 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
     const reste = g.rows.slice(3, 6).map(r => r.cells[r.cells.length - 1].v);
     return {txt, reste, pdf:pdfBuild([g]).length > 1000, xlsx:!!xlsxBuild([{name:'E', grid:g, first:1}])};
   });
-  ok(JSON.stringify(res.reste) === '[0,5,0]', 'reste = total − contrôlés (XS 0, S 5, M emballé 0)');
-  const i = res.txt.findIndex(t => /^Contrôlés, pas encore emballés/.test(t));
-  ok(i > 0 && /30 pièces/.test(res.txt[i]), 'renvoi sous le tableau : 30 pièces contrôlées non emballées');
-  ok(res.txt[i + 1] === '• GILET HOMME NOIR — XS : 10 · S : 20', 'détail : Gilet Homme Noir — XS : 10 · S : 20 (le M emballé n\'y est pas)');
-  ok(res.pdf && res.xlsx, 'PDF et Excel construits avec le renvoi');
+  ok(JSON.stringify(res.reste) === '[5,25,0]', 'reste = total − emballés (XS 5, S 25, M emballé 0) : contrôlés non comptés');
+  ok(!res.txt.some(t => /Contrôlés, pas encore emballés/.test(t)), 'plus de renvoi « contrôlés » sous le tableau');
+  ok(res.pdf && res.xlsx, 'PDF et Excel construits ');
   ok(err.length === 0, 'aucune erreur JavaScript' + (err.length ? ' : ' + err[0] : ''));
   console.log(echecs ? echecs + ' échec(s)' : 'ok   aucune erreur');
   await b.close(); s.close(); process.exit(echecs ? 1 : 0);
