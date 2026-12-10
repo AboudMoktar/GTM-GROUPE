@@ -473,7 +473,7 @@ function ficheExport(v, e, arch){
   e.cartons.slice().sort(function(a, b){ return a.n - b.n; }).forEach(function(c){
     var qc = qteCarton(c);
     var b = el("div", {class:"xp-carton"},
-      el("div", {class:"t"}, el("span", {class:"num", text:"📦 Carton N°" + c.n}), el("span", {class:"xp-cq", text:fmt(qc) + " pcs · " + fmtKg(poidsDe(e, c)) + " kg"})));
+      el("div", {class:"t"}, el("span", {class:"num", text:"📦 Carton N°" + c.n}), el("span", {class:"xp-cq", text:(qc ? fmt(qc) + " pcs · " : "") + (c.pk ? fmt(c.pk) + " packs · " : "") + fmtKg(poidsDe(e, c)) + " kg"})));
     resumeCarton(c).forEach(function(x){ b.appendChild(x); });
     var kgIn = el("input", {type:"number", step:"0.1", min:"0", inputmode:"decimal", class:"xp-kg", value:aPoidsSaisi(c) ? String(c.kg) : "", placeholder:String(poidsAuto(qc, c.it)), title:"Vide = automatique (90 pièces : 18 kg ; sinon 12 kg ; exosquelette : 8 kg pour 6 pièces)"});
     kgIn.addEventListener("change", function(){ commit(function(){ c.kg = lireKg(kgIn.value); }, "Poids du carton N°" + c.n + " : " + fmtKg(poidsDe(e, c)) + " kg"); });
@@ -521,6 +521,8 @@ function piecesFacture(e){
   e.cartons.forEach(function(c){ c.it.forEach(function(y){ if (!y[1]) return; var i = infoItem(y), l = i.l, k = [l ? l.model : "", i.lib, i.size, i.sp || ""].join("|");
     if (!par[k]){ par[k] = {model:l ? l.model : (modelOf(i.lib) || ""), lib:i.lib, size:i.size, client:i.sp || (l ? l.client : ""), qte:0}; o.push(par[k]); }
     par[k].qte += y[1]; }); });
+  var pk = 0; e.cartons.forEach(function(c){ pk += +c.pk || 0; });
+  if (pk) o.push({model:"PACKAGING", lib:"PACKAGING", size:"TU", client:"", qte:pk, pack:true});   /* « Frais PACKAGING », 1 € le pack */
   return o;
 }
 function demandeFacture(e){
@@ -641,7 +643,7 @@ function editeurCarton(v, e){
     var src = C.id ? e.cartons.filter(function(x){ return x.id === C.id; })[0] : C.depuis ? e.cartons.filter(function(x){ return x.id === C.depuis; })[0] : null;
     var n = 0; e.cartons.forEach(function(x){ if (x.n > n) n = x.n; });
     var dernier = null; e.cartons.forEach(function(c){ c.it.forEach(function(x){ dernier = infoItem(x).lot; }); });
-    C.etat = {it:src ? itemsReunis(e.cl, src.it.map(function(x){ return x.slice(); })) : [], kg:C.id && src && aPoidsSaisi(src) ? String(src.kg) : "", com:C.id && src ? src.com || "" : "", n:C.id && src ? src.n : (C.n && !e.cartons.some(function(x){ return x.n === C.n; }) ? C.n : numeroLibre(e)),
+    C.etat = {it:src ? itemsReunis(e.cl, src.it.map(function(x){ return x.slice(); })) : [], kg:C.id && src && aPoidsSaisi(src) ? String(src.kg) : "", com:C.id && src ? src.com || "" : "", pk:src && src.pk ? String(src.pk) : "", n:C.id && src ? src.n : (C.n && !e.cartons.some(function(x){ return x.n === C.n; }) ? C.n : numeroLibre(e)),
       lot:(src && src.it[0] ? infoItem(src.it[0]).lot : dernier) || sortedUnique(S.lines.map(function(l){ return l.lot; })).pop() || null, tous:false};
   }
   var E = C.etat, saufCt = C.id || null, R = regleColis(e.cl), t1 = !!(R && R.t1), nbC = e.cartons.length + (C.id ? 0 : 1);
@@ -653,7 +655,7 @@ function editeurCarton(v, e){
   /* validation dans le bandeau (30/11/2026) : toujours à portée de main, le nombre de pièces se met à jour en direct */
   var bValH = el("button", {class:"sx-go xp-valh", onclick:function(){ enregistrer(false); }});
   var bSuivH = C.id ? null : el("button", {class:"btn sec xp-valh2", text:"+ suivant", title:"Valider et ouvrir le carton suivant", onclick:function(){ enregistrer(true); }});
-  function majValH(){ var t = total(); bValH.textContent = "✔ " + (C.id ? "Enregistrer" : "Valider") + (t ? " · " + fmt(t) + " pc" : ""); bValH.disabled = !t; if (bSuivH) bSuivH.disabled = !t; }
+  function majValH(){ var t = total(), pk = Math.max(0, +E.pk || 0); bValH.textContent = "✔ " + (C.id ? "Enregistrer" : "Valider") + (t ? " · " + fmt(t) + " pc" : "") + (pk ? " · " + fmt(pk) + " packs" : ""); bValH.disabled = !t && !pk; if (bSuivH) bSuivH.disabled = !t && !pk; }
   majValH();
   v.appendChild(el("div", {class:"xp-sticky"},
     el("button", {class:"btn small sec", text:"←", title:"Retour à l'export", onclick:function(){ ui.xp = {id:e.id}; render(); }}),
@@ -740,8 +742,12 @@ function editeurCarton(v, e){
   majs.push(majKg); majKg();
   var comI = el("input", {type:"text", class:"xp-cin", value:E.com || "", placeholder:"Commentaire (facultatif)"});
   comI.addEventListener("input", function(){ E.com = comI.value; });
+  /* packagings (10/12/2026) : hors commande, 1 € le pack sur la facture (« Frais PACKAGING ») ; ne touchent ni les commandes ni la production */
+  var pkI = el("input", {type:"number", min:"0", step:"1", inputmode:"numeric", class:"xp-kg", value:E.pk || "", placeholder:"0", title:"Packs mis dans ce carton (hors commande)"});
+  pkI.addEventListener("input", function(){ E.pk = pkI.value; recalc(); });
   fin.appendChild(el("div", {class:"xp-cedit", style:"margin-bottom:10px"},
     el("label", null, "Poids brut (kg)", el("span", {style:"display:flex;gap:6px;align-items:center"}, kgI, kgAuto)),
+    el("label", null, "📦 Packagings (hors commande)", pkI),
     el("label", {class:"lg2"}, "Commentaire du carton", comI)));
   fin.appendChild(kgInfo);
   function enregistrer(suivant){
@@ -752,11 +758,12 @@ function editeurCarton(v, e){
     e = actuel;
     if (!C.id && e.cartons.some(function(x){ return x.n === E.n; })) E.n = numeroLibre(e);   /* numéro pris entre-temps */
     var c = {id:C.id || nid("XC"), n:E.n, kg:lireKg(E.kg), com:String(E.com || "").trim(), it:E.it.filter(function(x){ return x[1] > 0; }).map(function(x){ return x.slice(); })};
-    if (!c.it.length){ toast("Le carton est vide."); return; }
+    var pk = Math.max(0, Math.round(+E.pk || 0)); if (pk) c.pk = pk;
+    if (!c.it.length && !pk){ toast("Le carton est vide."); return; }
     var szs = {}; c.it.forEach(function(x){ szs[infoItem(x).size] = 1; });
     var av = []; if (R && t1 && Object.keys(szs).length > 1) av.push("plusieurs tailles (règle " + e.cl + " : une seule)"); if (R && total() > R.n) av.push("plus de " + R.n + " pièces (règle " + e.cl + ")");
     if (av.length && !confirm("Attention : " + av.join(", ") + ".\nValider quand même ?")) return;
-    var ok = commit(function(){ enregistrerCartonExport(e, c); ui.xp = suivant ? {id:e.id, carton:{nouveau:true}} : {id:e.id}; if (suivant) ui.xp.carton.etat = {it:[], kg:"", com:"", n:numeroLibre(e), lot:E.lot, tous:E.tous}; });
+    var ok = commit(function(){ enregistrerCartonExport(e, c); ui.xp = suivant ? {id:e.id, carton:{nouveau:true}} : {id:e.id}; if (suivant) ui.xp.carton.etat = {it:[], kg:"", com:"", pk:"", n:numeroLibre(e), lot:E.lot, tous:E.tous}; });
     var dep = 0, depCl = ""; if (ok && cdeLimitee(e.cl)) c.it.forEach(function(y){ var l = y[0] ? lineById(y[0]) : null; if (l && l.client !== e.cl && !y[5]){ dep += y[1]; depCl = l.client; } });
     if (ok) toast("Carton N°" + c.n + (C.id ? " modifié" : " enregistré") + (suivant ? " — carton N°" + numeroLibre(e) : "") + (dep ? " · " + fmt(dep) + " pièce(s) au-delà de la commande " + e.cl + ", comptées sur " + depCl : ""));
   }
@@ -840,7 +847,7 @@ function totalExportGrid(e, colis, sansLot){
   /* ligne 2 : la commande au-dessus de ses colonnes ; ligne 3 : titres */
   gset(g, 2, 0, "", {bd:"t"}); gset(g, 2, 1, "", {bd:"t"}); gset(g, 2, 2, "", {bd:"t"});
   var x0 = 0; lots.forEach(function(k){ var n = cols.filter(function(c){ return c.lot === k; }).length; if (!n) return;
-    for (var j = 0; j < n; j++) gset(g, 2, c0 + x0 + j, j ? "" : (k || "Destinations"), B); if (n > 1) gmerge(g, 2, c0 + x0, 2, c0 + x0 + n - 1); x0 += n; });
+    for (var j = 0; j < n; j++) gset(g, 2, c0 + x0 + j, j ? "" : (k || (sansLot ? "Destinations" : "Hors commande")), B); if (n > 1) gmerge(g, 2, c0 + x0, 2, c0 + x0 + n - 1); x0 += n; });
   gset(g, 2, cT, "", {bd:"t"}); gset(g, 2, cM, "", {bd:"t"});
   ["Model", "LIBELLE", "Taille"].concat(cols.map(function(c){ return c.cl; })).concat(["Total", "Total"]).forEach(function(h, i){ gset(g, 3, i, h, i === cM ? {b:1, sz:12, fg:"C00000", al:"c", bd:"m"} : H); });
   var r = 4, deb = 5, pm = null, mtop = 4, fins = {}, colT = cols.map(function(){ return 0; }), grand = 0;
@@ -957,6 +964,7 @@ function colisExport(e){
     var items = [], q = 0;
     /* FLÉCHÉS / VESTIAIRES : « LIBELLÉ · FLÉCHÉS » sur les documents, pour le client de l'export */
     (cdeLimitee(e.cl) ? itemsReunis(e.cl, c.it) : c.it).forEach(function(x){ if (!x[1]) return; var i = infoItem(x); items.push({lineId:i.l ? i.l.id : null, lib:libAvecType(i.lib, i.sp), size:i.size, q:x[1], lot:i.lot, src:i.sp ? e.cl : (i.src || e.cl), sp:i.sp}); q += x[1]; });
+    if (c.pk){ items.push({lineId:null, lib:"PACKAGING", size:"TU", q:c.pk, lot:"", src:e.cl, pack:true}); q += c.pk; }   /* packagings hors commande */
     items.sort(function(a, b){ return a.lib === b.lib ? (a.lot === b.lot ? sizeIdx(a.size) - sizeIdx(b.size) : (a.lot < b.lot ? -1 : 1)) : compareLibelles(a.lib, b.lib); });
     return {n:c.n, id:c.id, manuel:true, items:items, q:q, poids:Math.round(poidsDe(e, c) * 10) / 10, ouvert:false, lots:lotsDeCarton(c)};
   });
@@ -1327,5 +1335,5 @@ function docsCard(e){
   return c;
 }
 /* pour les tests */
-window.pkExports = {totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
+window.pkExports = {piecesFacture:piecesFacture, totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
 })();
