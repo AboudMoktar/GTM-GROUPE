@@ -109,3 +109,19 @@ table.pf-t tbody tr:hover td{background:#F4F8FF}
 table th,table td,.sx-art .hd,.xp-mx td,.pf-t td{text-transform:uppercase}
 table td input,table td select,table td textarea,table td .mut,table td small.nc-mot{text-transform:none}
 table thead th{letter-spacing:-.01em}
+/* ===== Petits portables (écran 1024 × 600, 10/12/2026) : en-tête sur une ligne, onglets en haut, plus de place pour le travail ===== */
+@media (min-width:700px) and (max-height:600px){
+  header{padding:6px 14px !important;gap:6px 12px;flex-wrap:nowrap}
+  header .brand{display:none !important}
+  header label{flex-direction:row;align-items:center;gap:8px;flex:0 1 auto;white-space:nowrap}
+  header label:first-of-type{flex:0 1 300px}
+  header select,header .fixed{padding:5px 8px}
+  #tabs{order:1;justify-content:flex-start;border-top:0;border-bottom:1px solid var(--line);box-shadow:none}
+  #view{order:2}
+  #tabs button,#tabs.n8 button{flex:0 0 auto;flex-direction:row;gap:6px;min-width:0;min-height:36px;padding:6px 10px;font-size:12.5px}
+  #tabs button b svg{width:16px;height:16px}
+  #tabs button.on b{padding:0;background:none}
+  #tabs button.on::before{top:auto;bottom:0;left:6px;right:6px;height:2px;border-radius:2px 2px 0 0}
+  #view{padding:8px 12px 16px !important}
+  .card{padding:10px 14px !important;margin-bottom:8px !important}
+}
