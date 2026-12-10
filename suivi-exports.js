@@ -235,8 +235,8 @@ function refsPackaging(){
 }
 function nomPack(ref){ var m = (S.mat || {})[ref]; return ref === "PACKAGING" || !m ? "PACKAGING" : String(m[0] || ref); }
 function packsDe(c){ var o = []; if (+c.pk) o.push(["PACKAGING", +c.pk]); Object.keys(c.pks || {}).forEach(function(r){ if (+c.pks[r] > 0) o.push([r, +c.pks[r]]); }); return o; }
-/* packagings : sur la liste de colisage, la base NiceLabel et la facture (10/12/2026) ; ailleurs (liste total, récapitulatif,
-   fiches cartons A4) on les retire, et un carton qui n'a que des packs n'y apparaît pas */
+/* packagings : sur la liste de colisage, les fiches cartons, la base NiceLabel et la facture (10/12/2026) ; ailleurs
+   (liste total, récapitulatif) on les retire, et un carton qui n'a que des packs n'y apparaît pas */
 function sansPacks(colis){ return colis.map(function(c){ return Object.assign({}, c, {items:c.items.filter(function(x){ return !x.pack; })}); }).filter(function(c){ return c.items.length; }); }
 function nbPacks(c){ return packsDe(c).reduce(function(s, x){ return s + x[1]; }, 0); }
 function numeroLibre(e){ var pris = {}, i = 1; e.cartons.forEach(function(c){ pris[c.n] = 1; }); while (pris[i]) i++; return i; }
@@ -1315,7 +1315,7 @@ function suffixe(){ return ui.xpSansLot ? "_sans_lot" : ""; }
 function imprimerX(e, quoi, o){
   var colis = colisExport(e), pp = etqChoix(), lot = libelleLots(e), sl = !!ui.xpSansLot, suf = suffixe();
   avecDest(e, function(){
-    if (quoi === "fiches") return imprimerDoc(docCartonsHtml(e.cl, sansPacks(colis), pp, lot), etqFormat(), "8mm", titreFichier(e, "Fiches_cartons"));
+    if (quoi === "fiches") return imprimerDoc(docCartonsHtml(e.cl, colis, pp, lot), etqFormat(), "8mm", titreFichier(e, "Fiches_cartons"));
     if (quoi === "colis"){ var gc = colisageGridX(e, colis, sl); if (o){ gc.landscape = o === "landscape"; gc.fixeOri = true; } var oc = oriUnePage(gc); return imprimerDoc(GRL_CSS + grilleHtml(gc), "A4 " + oc, "10mm", titreFichier(e, "Colisage") + suf); }
     if (quoi === "total"){ if (o) setOri("tot", o); return imprimerDoc(totalHtml(e, colis, sl), "A4 " + ori("tot"), "10mm", titreFichier(e, "Liste_total") + suf); }
     if (quoi === "etat"){ var oe = o || "portrait", ets = etatsCommandes(e); ets.forEach(function(x){ x.grid.landscape = oe === "landscape"; x.grid.fixeOri = true; }); return imprimerDoc(GRL_CSS + ets.map(function(x, i){ return '<div' + (i ? ' class="grl-saut"' : '') + '>' + grilleHtml(x.grid) + '</div>'; }).join(""), "A4 " + oe, "10mm", titreFichier(e, "Etat_commandes")); }
@@ -1331,7 +1331,7 @@ function feuillesDoc(e, quoi, o){
 }
 function feuillesDocBrut(e, quoi){
   var colis = colisExport(e), sl = !!ui.xpSansLot;
-  if (quoi === "fiches"){ var f = fichesCartonsGrid(libelleLots(e), e.cl, sansPacks(colis), etqModeGrille()); f.grid.img = logoOctets(); f.grid.anchors = f.anchors;
+  if (quoi === "fiches"){ var f = fichesCartonsGrid(libelleLots(e), e.cl, colis, etqModeGrille()); f.grid.img = logoOctets(); f.grid.anchors = f.anchors;
     return [{name:"Fiches cartons", grid:f.grid, first:1, image:{data:logoOctets(), ext:"jpeg"}, anchors:f.anchors}]; }
   if (quoi === "colis") return [{name:"Liste de colisage", grid:colisageGridX(e, colis, sl)}];
   if (quoi === "total") return [{name:"Liste total", grid:totalExportGrid(e, colis, sl)}]
