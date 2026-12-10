@@ -811,6 +811,63 @@ function totalCommandeGrid(e, colis, lot){
   g.sticky = 4;
   return g;
 }
+/* ---------- liste total, une seule page pour tout l'export (10/12/2026, modèle de la feuille papier) ----------
+   Model | LIBELLE | Taille | une colonne par destination (NEOLYS, ALLOGA…) pour chaque commande (lot) | Total | Total du modèle.
+   Seulement les tailles qui ont des pièces (10/12/2026) ; totaux en formules dans l'Excel. Sans lot : une colonne par destination. */
+function totalExportGrid(e, colis, sansLot){
+  var lotsE = lotsExport(e), lots = sansLot ? [""] : (lotsE.length ? lotsE : [""]), q = {}, cliLot = {}, libs = [], vus = {};
+  function clDe(x){ var l = x.lineId ? lineById(x.lineId) : null; return l ? l.client : (x.src || e.cl); }
+  function ajLib(lib, model, sz){ var b = vus[lib]; if (!b){ b = vus[lib] = {lib:lib, model:model || modelOf(lib) || lib, sizes:[]}; libs.push(b); }
+    (sz || []).forEach(function(z){ if (b.sizes.indexOf(z) < 0) b.sizes.push(z); }); }
+  (lotsE.length ? lotsE : [""]).forEach(function(lot){
+    var cls = sortedUnique(S.lines.filter(function(l){ return l.lot === lot && !estSpecial(l.client); }).map(function(l){ return l.client; }));
+    var k = sansLot ? "" : lot; cliLot[k] = cliLot[k] || []; cls.forEach(function(c){ if (cliLot[k].indexOf(c) < 0) cliLot[k].push(c); });
+    cls.forEach(function(c){ clientLibs(lot, c).forEach(function(b){ ajLib(b.lib, b.model, b.sizes); }); });
+  });
+  colis.forEach(function(c){ c.items.forEach(function(x){ var k = sansLot ? "" : (x.lot || ""), cl = clDe(x);
+    cliLot[k] = cliLot[k] || []; if (cliLot[k].indexOf(cl) < 0) cliLot[k].push(cl); if (lots.indexOf(k) < 0) lots.push(k);
+    ajLib(x.lib, null, [x.size]); var key = k + "|" + cl + "|" + x.lib + "|" + x.size; q[key] = (q[key] || 0) + x.q; }); });
+  var lo = libOrder();
+  libs.forEach(function(b, i){ b.i = i; b.sizes.sort(function(a, c){ return sizeIdx(a) - sizeIdx(c); }); });
+  libs.sort(function(a, b){ var A = libBase(a.lib), B = libBase(b.lib); return ((A in lo ? lo[A] : 999) - (B in lo ? lo[B] : 999)) || (a.i - b.i); });
+  var ordreCl = function(a, b){ return (a === "NEOLYS" ? 0 : a === "ALLOGA" ? 1 : 2) - (b === "NEOLYS" ? 0 : b === "ALLOGA" ? 1 : 2) || (a < b ? -1 : 1); };
+  var cols = []; lots.forEach(function(k){ (cliLot[k] || [e.cl]).sort(ordreCl).forEach(function(cl){ cols.push({lot:k, cl:cl}); }); });
+  var nC = cols.length, c0 = 3, cT = c0 + nC, cM = cT + 1, L = colName;
+  var g = {cols:[20, 40, 8].concat(cols.map(function(){ return 10; })).concat([10, 11]), rows:[], merges:[], plein:true, onePage:true, landscape:ori("tot") === "landscape"};
+  var H = {b:1, sz:10, fg:"C00000", al:"c", bd:"m"}, B = {b:1, sz:11, al:"c", bd:"m"}, C = {sz:10, al:"c", bd:"t"}, TT = {b:1, sz:11, al:"c", bd:"m", bg:"EEEEEE"};
+  gset(g, 0, 0, "Commande :", B); gset(g, 0, 1, sansLot ? (lotsE.join(" + ") || "—") : lotsE.join(" + ") || "—", B);
+  gset(g, 0, 2, "Export : " + dmyL(e.d) + " — " + (e.dest || destDefaut(e.cl)).nom, B); for (var j = 3; j <= cM; j++) gset(g, 0, j, "", B); gmerge(g, 0, 2, 0, cM); g.rows[0].h = 20;
+  /* ligne 2 : la commande au-dessus de ses colonnes ; ligne 3 : titres */
+  gset(g, 2, 0, "", {bd:"t"}); gset(g, 2, 1, "", {bd:"t"}); gset(g, 2, 2, "", {bd:"t"});
+  var x0 = 0; lots.forEach(function(k){ var n = cols.filter(function(c){ return c.lot === k; }).length; if (!n) return;
+    for (var j = 0; j < n; j++) gset(g, 2, c0 + x0 + j, j ? "" : (k || "Destinations"), B); if (n > 1) gmerge(g, 2, c0 + x0, 2, c0 + x0 + n - 1); x0 += n; });
+  gset(g, 2, cT, "", {bd:"t"}); gset(g, 2, cM, "", {bd:"t"});
+  ["Model", "LIBELLE", "Taille"].concat(cols.map(function(c){ return c.cl; })).concat(["Total", "Total"]).forEach(function(h, i){ gset(g, 3, i, h, i === cM ? {b:1, sz:12, fg:"C00000", al:"c", bd:"m"} : H); });
+  var r = 4, deb = 5, pm = null, mtop = 4, fins = {}, colT = cols.map(function(){ return 0; }), grand = 0;
+  libs.forEach(function(b){
+    /* seulement les tailles qui ont des pièces dans l'export (10/12/2026) */
+    b.sizes = b.sizes.filter(function(z){ return cols.some(function(c){ return q[c.lot + "|" + c.cl + "|" + b.lib + "|" + z] > 0; }); });
+    if (!b.sizes.length) return;
+    var col = couleurLib(b.lib), top = r, tm = 0;
+    b.sizes.forEach(function(z){
+      var t = 0;
+      gset(g, r, 0, "", {b:1, sz:10, al:"c", bd:"t"}); gset(g, r, 1, b.lib, {sz:9, al:"l", bd:"t", bg:col[0], fg:col[1]}); gset(g, r, 2, z === "TU" ? "Unique" : z, {sz:10, al:"c", bd:"t"});
+      cols.forEach(function(c, i){ var v = q[c.lot + "|" + c.cl + "|" + b.lib + "|" + z] || 0; t += v; colT[i] += v; gset(g, r, c0 + i, v || "", C); });
+      gset(g, r, cT, t, C); if (nC) g.rows[r].cells[cT].f = "SUM(" + L(c0) + (r + 1) + ":" + L(c0 + nC - 1) + (r + 1) + ")";
+      gset(g, r, cM, "", {b:1, sz:12, al:"c", bd:"t"}); g.rows[r].h = 14; tm += t; r++;
+    });
+    g.rows[top].cells[cM].v = tm; g.rows[top].cells[cM].f = "SUM(" + L(cT) + (top + 1) + ":" + L(cT) + r + ")"; if (r - 1 > top) gmerge(g, top, cM, r - 1, cM); grand += tm;
+    if (b.model !== pm){ mtop = top; g.rows[top].cells[0].v = b.model; pm = b.model; } fins[mtop] = r - 1;
+  });
+  Object.keys(fins).forEach(function(t){ if (fins[t] > +t) gmerge(g, +t, 0, fins[t], 0); });
+  var fin = r;
+  gset(g, r, 0, "TOTAL", {b:1, sz:11, al:"l", bd:"m", bg:"EEEEEE"}); gset(g, r, 1, "", TT); gset(g, r, 2, "", TT); gmerge(g, r, 0, r, 2);
+  cols.forEach(function(c, i){ gset(g, r, c0 + i, colT[i], TT); g.rows[r].cells[c0 + i].f = "SUM(" + L(c0 + i) + deb + ":" + L(c0 + i) + fin + ")"; });
+  gset(g, r, cT, grand, TT); g.rows[r].cells[cT].f = "SUM(" + L(cT) + deb + ":" + L(cT) + fin + ")";
+  gset(g, r, cM, grand, {b:1, sz:12, al:"c", bd:"m", bg:"EEEEEE", fg:"C00000"}); g.rows[r].cells[cM].f = "SUM(" + L(cM) + deb + ":" + L(cM) + fin + ")"; g.rows[r].h = 18;
+  g.sticky = 4;
+  return g;
+}
 /* ---------- récapitulatif de la liste total ----------
    Une ligne par référence (Model, LIBELLE), une colonne par commande (lot) puis le total ;
    en bas : total des pièces par commande et nombre de cartons. Sans lot : seulement le total.
@@ -955,8 +1012,7 @@ function totalHtml(e, colis, sansLot){
   /* une page par commande, puis le récapitulatif sur sa page ; chaque page tient sur une seule feuille A4 */
   var pays = ori("tot") === "landscape", G = function(g){ g.landscape = pays; return grilleHtml(g); };
   recap = '<div class="grl-saut">' + G(recapTotalGrid(e, colis, sansLot)) + '</div>';
-  if (sansLot) return css + G(totalCommandeGrid(e, colis, null)) + recap;
-  return css + lotsExport(e).map(function(lot, i){ return '<div' + (i ? ' class="grl-saut"' : '') + '>' + G(totalCommandeGrid(e, colis, lot)) + '</div>'; }).join("") + recap;
+  return css + G(totalExportGrid(e, colis, sansLot)) + recap;   /* une seule page pour tout l'export (10/12/2026) */
 }
 function totalHtmlAncien(e, colis, sansLot){
   if (sansLot){ var T = totalSansLot(colis);
@@ -1226,7 +1282,7 @@ function feuillesDocBrut(e, quoi){
   if (quoi === "fiches"){ var f = fichesCartonsGrid(libelleLots(e), e.cl, colis, etqModeGrille()); f.grid.img = logoOctets(); f.grid.anchors = f.anchors;
     return [{name:"Fiches cartons", grid:f.grid, first:1, image:{data:logoOctets(), ext:"jpeg"}, anchors:f.anchors}]; }
   if (quoi === "colis") return [{name:"Liste de colisage", grid:colisageGridX(e, colis, sl)}];
-  if (quoi === "total") return (sl ? [{name:"Liste total", grid:totalCommandeGrid(e, colis, null)}] : lotsExport(e).map(function(l){ return {name:"Liste total " + l, grid:totalCommandeGrid(e, colis, l)}; }))
+  if (quoi === "total") return [{name:"Liste total", grid:totalExportGrid(e, colis, sl)}]
     .concat([{name:"Récapitulatif", grid:recapTotalGrid(e, colis, sl)}]);
   return etatsCommandes(e).map(function(x){ return {name:"Etat " + x.lot, grid:x.grid}; });
 }
@@ -1252,7 +1308,7 @@ function docsCard(e){
   var docs = [
     ["fiches", "📦 Fiches cartons", "Une fiche à coller sur chaque carton", pp],
     ["colis", "📋 Liste de colisage", sansLot ? "Sans N° de commande" : "Avec le N° de commande de chaque ligne", oriSeg("col"), "col"],
-    ["total", "🧾 Liste total", sansLot ? "Tout l'export, au format de la commande" : "Au format de la commande, une page par commande", oriSeg("tot"), "tot"]
+    ["total", "🧾 Liste total", sansLot ? "Tout l'export, une colonne par destination" : "Tout l'export, colonnes par commande et destination", oriSeg("tot"), "tot"]
   ];
   if (!sansLot) docs.push(["etat", "📊 État des commandes", "Au format de la commande : NEOLYS, ALLOGA, FLÉCHÉS, VESTIAIRES, total, exporté, reste", oriSeg("etat"), "etat"]);
   var L = el("div", {class:"xp-docs"});
@@ -1271,5 +1327,5 @@ function docsCard(e){
   return c;
 }
 /* pour les tests */
-window.pkExports = {rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
+window.pkExports = {totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
 })();
