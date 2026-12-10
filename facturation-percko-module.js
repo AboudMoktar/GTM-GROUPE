@@ -156,7 +156,8 @@ function percLignesExport(pieces){
     const q = Number(p.qte) || 0; if(!q) return;
     if(p.pack){ packs += q; return; }   // packagings de l'export (hors commande) : ligne « Frais PACKAGING », 1 € le pack
     const m = percLireModele(p.model, p.lib), fl = /FL[EÉ]CH/i.test(p.client || '') || /FL[EÉ]CH/i.test(p.sp || '');
-    const i = tarif.findIndex(a => a.fam === m.fam && m.fam && (a.genre === m.genre || !a.genre) && a.fleches === fl && (a.tailles || []).indexOf(p.size) >= 0);
+    // article sans tailles (exosquelette, 10/12/2026) : taille unique, son prix du tarif s'applique
+    const i = tarif.findIndex(a => a.fam === m.fam && m.fam && (a.genre === m.genre || !a.genre) && a.fleches === fl && ((a.fam === 'exo' && !(a.tailles || []).length) || (a.tailles || []).indexOf(p.size) >= 0));
     if(i < 0){ const k = (p.lib || p.model || '?') + ' · ' + (p.size || '') + (fl ? ' · FLÉCHÉS' : ''); inconnus[k] = (inconnus[k] || 0) + q; return; }
     const a = tarif[i], k = a.code + '|' + (a.fam === 'pharma' ? m.col + '|' + m.couleur : '');
     if(!groupes[k]){ groupes[k] = {i, a, m, qte:0}; ordre.push(k); }
