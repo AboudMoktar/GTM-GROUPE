@@ -235,8 +235,8 @@ function refsPackaging(){
 }
 function nomPack(ref){ var m = (S.mat || {})[ref]; return ref === "PACKAGING" || !m ? "PACKAGING" : String(m[0] || ref); }
 function packsDe(c){ var o = []; if (+c.pk) o.push(["PACKAGING", +c.pk]); Object.keys(c.pks || {}).forEach(function(r){ if (+c.pks[r] > 0) o.push([r, +c.pks[r]]); }); return o; }
-/* packagings : seulement sur la liste de colisage et la facture (10/12/2026) ; ailleurs (liste total, récapitulatif,
-   fiches cartons, NiceLabel) on les retire, et un carton qui n'a que des packs n'y apparaît pas */
+/* packagings : sur la liste de colisage, la base NiceLabel et la facture (10/12/2026) ; ailleurs (liste total, récapitulatif,
+   fiches cartons A4) on les retire, et un carton qui n'a que des packs n'y apparaît pas */
 function sansPacks(colis){ return colis.map(function(c){ return Object.assign({}, c, {items:c.items.filter(function(x){ return !x.pack; })}); }).filter(function(c){ return c.items.length; }); }
 function nbPacks(c){ return packsDe(c).reduce(function(s, x){ return s + x[1]; }, 0); }
 function numeroLibre(e){ var pris = {}, i = 1; e.cartons.forEach(function(c){ pris[c.n] = 1; }); while (pris[i]) i++; return i; }
@@ -1344,7 +1344,7 @@ function excelDoc(e, quoi, o){ avecDest(e, function(){ saveFile(nomDocX(e, quoi)
 function niceLabelX(e){
   var colis = colisExport(e);
   avecDest(e, function(){
-    var rows = [NL_CHAMPS].concat(niceLabelLignes(libelleLots(e), e.cl, sansPacks(colis)));
+    var rows = [NL_CHAMPS].concat(niceLabelLignes(libelleLots(e), e.cl, colis)   /* avec les packagings, comme dans le carton (10/12/2026) */);
     var g = {cols:NL_CHAMPS.map(function(h){ return Math.max(12, h.length + 2); }), rows:[], merges:[]};
     rows.forEach(function(r, i){ r.forEach(function(v, k){ gset(g, i, k, v, {sz:10}); }); });
     saveFile(titreFichier(e, "NiceLabel_cartons") + ".xlsx", xlsxBuild([{name:"Feuil1", grid:g, first:1}]));

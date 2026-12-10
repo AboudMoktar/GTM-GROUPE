@@ -5144,7 +5144,9 @@ var NL_CHAMPS = ["N_Colis", "Bloc_Tailles", "Bloc_Modeles", "Bloc_Quantites", "T
 function blocsNiceLabel(c){
   var L = [], m = {};
   c.items.forEach(function(x){ var k = nomDoc(x.lib) + "|" + x.size; if (!m[k]){ m[k] = {t:x.size, mod:nomDoc(x.lib), q:0}; L.push(m[k]); } m[k].q += +x.q || 0; });
-  return [L.map(function(x){ return x.t; }).join("\n"), L.map(function(x){ return x.mod; }).join("\n"), L.map(function(x){ return String(x.q); }).join("\n"), String(c.q)];
+  /* carton de packagings seuls : son total = ses packs (10/12/2026) */
+  var tot = c.q || c.items.reduce(function(t, x){ return t + (x.pack ? +x.q || 0 : 0); }, 0);
+  return [L.map(function(x){ return x.t === "STANDARD" ? "Standard" : x.t; }).join("\n"), L.map(function(x){ return x.mod; }).join("\n"), L.map(function(x){ return String(x.q); }).join("\n"), String(tot)];
 }
 function niceLabelLignes(lot, client, colis){
   return colis.map(function(c){ return [String(c.n)].concat(blocsNiceLabel(c)); });

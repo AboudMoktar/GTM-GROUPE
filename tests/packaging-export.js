@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Exports (10/12/2026) : packagings hors commande, par référence du stock (catégorie « Packaging »), quantités libres par
-// carton → seulement la liste de colisage (devant le N° de carton, taille « Standard ») et la facture (« Frais PACKAGING », 1 € le pack), sans toucher aux
+// carton → la liste de colisage (devant le N° de carton, taille « Standard »), la base NiceLabel et la facture (« Frais PACKAGING », 1 € le pack), sans toucher aux
 // commandes ni à la production. Lancement (dans tests/) : node packaging-export.js
 'use strict';
 const {chromium} = require('playwright'); const serveur = require(__dirname + '/serveur.js');
@@ -24,13 +24,15 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     const cg = pkExports.colisageGridX(e, col, false), rows = cg.rows.map(r => r.cells.map(c => c && c.v));
     const hdr = rows.find(r => r[0] === 'N° colis'), ip = rows.findIndex(r => r[2] === 'PACK BRASSIERE'), tot = rows.find(r => r[0] === 'Total t-shirt pour export');
     x0 = [hdr.slice(-2).join('|'), rows[ip][0] + '|' + rows[ip][1] + '|' + rows[ip][hdr.length - 2] + '|' + rows[ip][hdr.length - 1], tot[hdr.length - 1]].join(' / ');
-    return {colis:x0, pks:c2 && JSON.stringify(c2.pks), it:c2 && c2.it.length, doc:col[1].items.map(i => i.lib + ':' + i.size + ':' + i.q).join(), fac:f.filter(y => y.pack).map(y => y.qte).join(), lines:S.lines.length, txt:document.getElementById('view').textContent,
+    const nl = niceLabelLignes('PK202612', 'NEOLYS', col).find(l => l[0] === '2');
+    return {nl:nl && nl.join('|'), colis:x0, pks:c2 && JSON.stringify(c2.pks), it:c2 && c2.it.length, doc:col[1].items.map(i => i.lib + ':' + i.size + ':' + i.q).join(), fac:f.filter(y => y.pack).map(y => y.qte).join(), lines:S.lines.length, txt:document.getElementById('view').textContent,
       tot:g.rows.filter(r => r.cells[1] && /^PACK /.test(r.cells[1].v)).map(r => r.cells[1].v).join()}; });
   r.push(['carton : 1500 PACK BRASSIERE + 690 PACK FLEX HOMME, sans pièce de commande', x.pks === '{"PAC-PACK-BRASSIERE":1500,"PAC-PACK-FLEX-HOMME":690}' && x.it === 0]);
   r.push(['commandes inchangées', x.lines === 1]);
   r.push(['colisage : une ligne par référence devant le carton N°2', x.doc === 'PACK BRASSIERE:STANDARD:1500,PACK FLEX HOMME:STANDARD:690' || x.doc]);
   r.push(['liste total : pas de packs (seulement sur le colisage et la facture)', x.tot === '' || x.tot]);
   r.push(['colisage : colonne Standard, commande vide, total du carton = packs, total de l\'export = pièces seulement', x.colis === 'Standard|Total / 2||1500|2190 / 60' || x.colis]);
+  r.push(['NiceLabel : les packs du carton (Standard / référence / quantité), total 2190', x.nl === '2|Standard\nStandard|PACK BRASSIERE\nPACK FLEX HOMME|1500\n690|2190' || JSON.stringify(x.nl)]);
   r.push(['facture : 2190 packs transmis', x.fac === '2190']);
   r.push(['carte du carton : « 2190 packs »', /2\s?190 packs/.test(x.txt)]);
   // carton rouvert : les quantités par référence sont reprises
