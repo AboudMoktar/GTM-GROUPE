@@ -58,6 +58,26 @@ html.tk-charte .tk-bd-l{display:none}
   html.tk-charte .tk-bd-tx i{display:none}
   html.tk-charte .tk-bd-photo{width:44%}
 }
+/* petits portables (écran 1024 × 600, 10/12/2026) : bandeau, barre du haut et menu plus bas et plus étroits */
+@media (min-width:1024px) and (max-height:640px){
+  html[data-soc]{--side-w:190px !important; --top-h:52px !important}
+  html[data-soc] .topbar{height:52px !important;min-height:0 !important}
+  html.tk-charte .tk-bandeau{height:84px;border-radius:0 0 14px 14px;width:calc(100% - 32px)}
+  html.tk-charte .tk-bd-tx{padding:0 22px}
+  html.tk-charte .tk-bd-tx h1{font-size:26px} html.tk-charte .tk-bd-tx p{font-size:14px;margin-top:3px}
+  html.tk-charte .tk-bd-tx i{display:none}
+  html.tk-charte .tk-bd-photo{width:min(46%,380px);background-image:url('./bandeau-tek-m.jpg')}
+  html.tk-charte.tk-avec-bandeau main{padding-top:10px !important}
+  /* Suivi des commandes, Gestion de stock (cadre) : tout l'écran pour le travail, comme sur téléphone */
+  html.tk-charte.tk-cadre .tk-bandeau,html.tk-charte.tk-cadre .tk-pied{display:none !important}
+  html[data-soc] .sidebar{padding:8px 0 6px !important}
+  html[data-soc] .sidebar > .gtmh-wm{transform:scale(.7);transform-origin:center top;margin-bottom:-22px}
+  html[data-soc] .sidebar .side-logo{padding-top:4px !important;padding-bottom:4px !important}
+  html[data-soc] .sidebar .side-logo .logo-wrap{height:40px !important;min-height:0 !important;padding:4px 8px !important}
+  html[data-soc] .sidebar .side-logo .logo-wrap img{max-height:32px !important}
+  html[data-soc] .sidebar nav button{min-height:0 !important;padding-top:7px !important;padding-bottom:7px !important;font-size:14px !important;margin-top:1px !important;margin-bottom:1px !important;white-space:nowrap}
+  html[data-soc] .sidebar nav button svg{width:18px;height:18px}
+}
 html.tk-charte[data-theme="dark"] .tk-bandeau{background:linear-gradient(100deg,#111A2B 0%,#14223A 60%,#18294A 100%);border-color:#223049}
 html.tk-charte[data-theme="dark"] .tk-bd-tx h1{color:#E8EFFA}
 html.tk-charte[data-theme="dark"] .tk-bd-tx p{color:#9CC3F5}
@@ -131,4 +151,9 @@ html.tk-charte[data-theme="dark"] .rh2-hero{background:linear-gradient(100deg,#1
 @media (min-width:1024px){
   html.tk-charte main .suivi-frame{height:calc(100vh - 56px - 196px - 20px - 42px) !important;min-height:360px}
   html.tk-charte main:has(.suivi-frame){padding-bottom:42px !important}
+}
+/* petits portables (10/12/2026) : sans bandeau ni barre d'état, le cadre prend toute la hauteur sous la barre du haut */
+@media (min-width:1024px) and (max-height:640px){
+  html.tk-charte.tk-cadre main{padding-top:calc(var(--top-h) + 6px) !important;padding-bottom:6px !important}
+  html.tk-charte.tk-cadre main .suivi-frame{height:calc(100vh - var(--top-h) - 12px) !important;min-height:300px}
 }
