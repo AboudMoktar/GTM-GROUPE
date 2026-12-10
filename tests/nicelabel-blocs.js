@@ -16,7 +16,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     const g = {cols:NL_CHAMPS.map(() => 12), rows:[], merges:[]}; [NL_CHAMPS].concat(L).forEach((row, a) => row.forEach((v, c) => gset(g, a, c, v, {sz:10})));
     return {champs:NL_CHAMPS.slice(), c1:[L[0][i('N_Colis')], L[0][i('Bloc_Tailles')], L[0][i('Bloc_Modeles')], L[0][i('Bloc_Quantites')]],
       c2:[L[1][i('Bloc_Tailles')], L[1][i('Bloc_Modeles')], L[1][i('Bloc_Quantites')], L[1][i('Total_Carton')]], c3:[L[2][i('Bloc_Tailles')], L[2][i('Bloc_Quantites')]],
-      xlsx:Array.from(xlsxBuild([{name:'Etiquettes', grid:g, first:1}]))};
+      xlsx:Array.from(xlsxBuild([{name:'Feuil1', grid:g, first:1}]))};
   });
   r.push(['seulement les champs variables (logo, destinataire, titres et tableau sont dans le modèle NiceLabel)', R.champs.join() === 'N_Colis,Bloc_Tailles,Bloc_Modeles,Bloc_Quantites,Total_Carton']);
   r.push(['carton 1 : M / PHARMA FEMME COL V NOIR / 60', R.c1.join('|') === '1|M|PHARMA FEMME COL V NOIR|60']);

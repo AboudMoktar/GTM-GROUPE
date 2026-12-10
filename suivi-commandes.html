@@ -5155,7 +5155,7 @@ function exportNiceLabel(lot, client, colis){
   var nom = nomFichier("NiceLabel_cartons_" + client + "_" + lot) + ".xlsx", data;
   var g = {cols:NL_CHAMPS.map(function(h){ return Math.max(12, h.length + 2); }), rows:[], merges:[]};
   rows.forEach(function(r, i){ r.forEach(function(v, k){ gset(g, i, k, v, {sz:10}); }); });
-  data = xlsxBuild([{name:"Etiquettes", grid:g, first:1}]);
+  data = xlsxBuild([{name:"Feuil1", grid:g, first:1}]);
   saveFile(nom, data);
 }
 /* carte « Fiches cartons » des cartons prévus : imprimante normale (A4), Excel, base NiceLabel */
@@ -5183,7 +5183,7 @@ function fichesPrevuesCards(lot){
       el("button", {class:"btn small", text:"🖨 Imprimer les fiches (imprimante normale)", onclick:function(){ imprimerDoc(docCartonsHtml(cl, plan, etqChoix(), lot), etqFormat(), "8mm", "Fiches_cartons_" + cl + "_" + lot); }}),
       el("button", {class:"btn small sec", text:"📗 Fiches cartons (Excel)", onclick:function(){ exportFichesCartons(lot, cl, plan); }}),
       el("button", {class:"btn small sec", text:"🏷 Base NiceLabel (Excel)", onclick:function(){ exportNiceLabel(lot, cl, plan); }})));
-    card.appendChild(el("p", {class:"mut", style:"margin:8px 0 0;font-size:12px", text:"NiceLabel 2017 : dans votre étiquette (logo, destinataire, « Carton N° », « Taille », « Modèle », « Quantité » et tableau déjà dessinés), Base de données › Excel, choisissez ce fichier et la feuille « Etiquettes » (une ligne = une étiquette). Champs : N_Colis, Bloc_Tailles, Bloc_Modeles, Bloc_Quantites (une ligne par modèle et taille), Total_Carton."}));
+    card.appendChild(el("p", {class:"mut", style:"margin:8px 0 0;font-size:12px", text:"NiceLabel 2017 : dans votre étiquette (logo, destinataire, « Carton N° », « Taille », « Modèle », « Quantité » et tableau déjà dessinés), Base de données › Excel, choisissez ce fichier et la feuille « Feuil1 », comme dans votre modèle « colisage » (une ligne = une étiquette). Champs : N_Colis, Bloc_Tailles, Bloc_Modeles, Bloc_Quantites (une ligne par modèle et taille), Total_Carton."}));
     out.push(card);
   });
   return out;

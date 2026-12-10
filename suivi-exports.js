@@ -1239,7 +1239,7 @@ function niceLabelX(e){
     var rows = [NL_CHAMPS].concat(niceLabelLignes(libelleLots(e), e.cl, colis));
     var g = {cols:NL_CHAMPS.map(function(h){ return Math.max(12, h.length + 2); }), rows:[], merges:[]};
     rows.forEach(function(r, i){ r.forEach(function(v, k){ gset(g, i, k, v, {sz:10}); }); });
-    saveFile(titreFichier(e, "NiceLabel_cartons") + ".xlsx", xlsxBuild([{name:"Etiquettes", grid:g, first:1}]));
+    saveFile(titreFichier(e, "NiceLabel_cartons") + ".xlsx", xlsxBuild([{name:"Feuil1", grid:g, first:1}]));
   });
 }
 function docsCard(e){
