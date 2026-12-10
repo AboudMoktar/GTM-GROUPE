@@ -151,8 +151,10 @@ function percRefArticle(a, m){
 // pieces : [{model, lib, size, client, qte}] → lignes de facture (une par article du tarif ; par couleur et col pour les PHARMA)
 function percLignesExport(pieces){
   const tarif = percTarif(), groupes = {}, ordre = [], inconnus = {};
+  let packs = 0;
   (pieces || []).forEach(p => {
     const q = Number(p.qte) || 0; if(!q) return;
+    if(p.pack){ packs += q; return; }   // packagings de l'export (hors commande) : ligne « Frais PACKAGING », 1 € le pack
     const m = percLireModele(p.model, p.lib), fl = /FL[EÉ]CH/i.test(p.client || '') || /FL[EÉ]CH/i.test(p.sp || '');
     const i = tarif.findIndex(a => a.fam === m.fam && m.fam && (a.genre === m.genre || !a.genre) && a.fleches === fl && (a.tailles || []).indexOf(p.size) >= 0);
     if(i < 0){ const k = (p.lib || p.model || '?') + ' · ' + (p.size || '') + (fl ? ' · FLÉCHÉS' : ''); inconnus[k] = (inconnus[k] || 0) + q; return; }
@@ -166,6 +168,7 @@ function percLignesExport(pieces){
   const lignes = ordre.map(k => groupes[k]).sort((x, y) => { const a = cle(x), b = cle(y); for(let j = 0; j < a.length; j++) if(a[j] !== b[j]) return a[j] - b[j]; return 0; })
     .map(g => ({ref:percRefArticle(g.a, g.m), code:g.a.code, exp:true, designation:percDesignationExport(g.a, g.m), qte:g.qte, pu:Number(g.a.prix) || 0, remise:0}));
   Object.keys(inconnus).forEach(k => lignes.push({ref:'', exp:true, designation:k, qte:inconnus[k], pu:0, remise:0}));
+  if(packs) lignes.push({ref:'PACKAGING', code:'PACKAGING', exp:true, pack:true, designation:'Frais PACKAGING', qte:packs, pu:1, remise:0});
   return {lignes, inconnus:Object.keys(inconnus), familles:Array.from(new Set(ordre.map(k => groupes[k].a.fam)))};
 }
 // Valeur matière première = pièces × valeur par pièce + exosquelettes × valeur par exosquelette (16/11/2026).
@@ -181,6 +184,7 @@ function percValeurMatiere(f){
   let pieces = 0, exos = 0;
   (f.lignes || []).forEach(l => {
     const fm = fam[l.code] || fam[l.ref], q = Number(l.qte) || 0, estExo = fm === 'exo' || /EXOSQUELETTE/i.test(l.designation || '');
+    if(l.pack || l.ref === 'PACKAGING') return;   // packagings : pas de la matière première
     if(estExo) exos += q; else if(l.exp || l.emb || fm) pieces += q;
   });
   return {pieces, exos, valeur:Math.round((pieces * V.piece + exos * V.exo) * 100) / 100};
