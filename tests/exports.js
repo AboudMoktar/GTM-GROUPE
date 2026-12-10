@@ -113,10 +113,10 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   const rc = await p.evaluate(() => { const e = S.exports[0], c = pkExports.colisExport(e), v = (g, r) => g.rows[r].cells.map(x => x ? x.v : '');
     const g = pkExports.recapTotalGrid(e, c, false), gs = pkExports.recapTotalGrid(e, c, true), iT = g.rows.findIndex(r => r.cells[0] && r.cells[0].v === 'TOTAL'), iS = gs.rows.findIndex(r => r.cells[0] && r.cells[0].v === 'TOTAL');
     return {cl: e.cl, lots: v(g, 2).join('|'), head: v(g, 3).join('|'), tot: v(g, iT).slice(2).join('|'), ct: v(g, iT + 1).slice(2).join('|'), f: g.rows[iT].cells[4].f, headS: v(gs, 3).join('|'), totS: gs.rows[iS].cells[3].v,
-      noms: pkExports.feuillesDoc(e, 'total').map(x => x.name).join('|'), html: /Récapitulatif — enlèvement du/.test(pkExports.totalHtml(e, c)) && /TOTAL/.test(pkExports.totalHtml(e, c, true))}; });
+      noms: pkExports.feuillesDoc(e, 'total').map(x => x.name).join('|'), html: !/Récapitulatif/.test(pkExports.totalHtml(e, c)) && /TOTAL/.test(pkExports.totalHtml(e, c, true))}; });
   r.push(['liste total : récapitulatif par commande et destination, et total', rc.lots === '||PK202610|PK202612|' && rc.head === 'Model|LIBELLE|' + rc.cl + '|' + rc.cl + '|TOTAL' && rc.tot === '22|14|36' && rc.ct === '2|2|2' && /^SUM\(C\d+:D\d+\)$/.test(rc.f) || JSON.stringify(rc)]);
   r.push(['récapitulatif sans lot (une colonne par destination)', rc.headS === 'Model|LIBELLE|' + rc.cl + '|TOTAL' && rc.totS === 36 || JSON.stringify(rc)]);
-  r.push(['liste total sur une seule page (colonnes par commande et destination) puis récapitulatif, imprimés, en PDF et en Excel', rc.html && rc.noms === 'Liste total|Récapitulatif']);
+  r.push(['liste total de l\'export seule (le récapitulatif du jour est un document à part), imprimée, en PDF et en Excel', rc.html && rc.noms === 'Liste total']);
   const etA = html.D.etat.find(x => x.lot === 'PK202610');
   const ec = await p.evaluate(() => { const e = S.exports[0], g = pkExports.etatCommandeGrid(e, 'PK202610'), v = (r) => g.rows[r].cells.map(x => x ? x.v : '');
     const iS = g.rows.findIndex(r => r.cells[2] && r.cells[2].v === 'S'), iT = g.rows.length - 1;
@@ -131,7 +131,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['état : une page par commande',ec.noms === 'Etat PK202610|Etat PK202612']);
   r.push(['état des commandes (commandé, cet export, reste)', etA && etA.T.cde === 30 && etA.T.ce === 22 && etA.T.reste === 8]);
   const doc = (d, b) => p.locator('.xp-doc[data-doc="' + d + '"]').locator('button', {hasText: b});
-  r.push(['chaque document à part : imprimer, PDF, Excel', await p.locator('.xp-doc').count() === 5 && await doc('total', 'PDF').count() === 1 && await doc('colis', 'Excel').count() === 1 && await p.locator('text=Tout en PDF').count() === 0]);
+  r.push(['chaque document à part : imprimer, PDF, Excel', await p.locator('.xp-doc').count() === 6 && await doc('recap', 'PDF').count() === 1 && await doc('total', 'PDF').count() === 1 && await doc('colis', 'Excel').count() === 1 && await p.locator('text=Tout en PDF').count() === 0]);
   await doc('total', 'Excel').click(); await p.waitForTimeout(300);
   r.push(['liste total en Excel', /Fichier prêt : Liste_total_Export1_NEOLYS_20261107\.xlsx/.test(await p.locator('#toast').textContent())]);
   const sl = await p.evaluate(() => { const e = S.exports[0], c = pkExports.colisExport(e); return {col: pkExports.colisageHtml(e, c, true), tot: pkExports.totalHtml(e, c, true), g: pkExports.totalGridX(e, c, true)}; });
@@ -141,7 +141,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     ['fiches', 'colis', 'total', 'etat'].forEach(q => pkExports.pdfDoc(S.exports[0], q)); window.saveFile = sv; return Object.keys(out).map(n => ({n, ok: out[n].startsWith('%PDF-1.4'), logo: /\/Subtype \/Image/.test(out[n]) && /DCTDecode/.test(out[n])})); });
   r.push(['PDF de chaque document (fiches avec logo)', pdf.length === 4 && pdf.every(x => x.ok) && pdf.find(x => x.n === 'Fiches_cartons_Export1_NEOLYS_20261107.pdf').logo && !!pdf.find(x => x.n === 'Liste_total_Export1_NEOLYS_20261107.pdf')]);
   await p.click('text=Sans lot'); await p.waitForTimeout(150);
-  r.push(['choix « sans lot » pour les documents', /Tout l'export/.test(await p.locator('.xp-doc[data-doc="total"]').textContent()) && await p.locator('.xp-doc[data-doc="etat"]').count() === 0]);
+  r.push(['choix « sans lot » pour les documents', /Cet export/.test(await p.locator('.xp-doc[data-doc="total"]').textContent()) && !/une colonne par commande/.test(await p.locator('.xp-doc[data-doc="total"]').textContent()) && await p.locator('.xp-doc[data-doc="etat"]').count() === 0]);
   await p.click('text=Avec les lots (par commande)'); await p.waitForTimeout(150);
   await doc('total', 'Imprimer').click(); await p.waitForTimeout(300);
   r.push(['impression de la liste total seule', await p.evaluate(() => { const z = document.getElementById('pk-doc-zone'); return !!z && /LIBELLE/.test(z.innerHTML) && /PK202612/.test(z.innerHTML) && !/CARTON N°2/.test(z.innerHTML); })]);
@@ -156,7 +156,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   const exp = (id) => mv.filter(m => m.ct === E[0].id && m.stage === 'exp' && m.lineId === id).reduce((a, m) => a + m.qty, 0);
   r.push(['export validé : FINI', E[0].st === 'fini']);
   r.push(['pièces expédiées sur leurs commandes', exp('A_S') === 12 && exp('A_M') === 10 && mv.filter(m => m.stage === 'exp').length === 3]);
-  r.push(['export validé : ouvert dans l\'Archive avec ses détails', await p.evaluate(() => ui.tab === 'arch' && ui.amodeX === 'exp') && /Export validé \(archivé\)/.test(await p.locator('#view').textContent()) && await p.locator('.xp-carton').count() === 2 && await p.locator('.xp-doc').count() === 5]);
+  r.push(['export validé : ouvert dans l\'Archive avec ses détails', await p.evaluate(() => ui.tab === 'arch' && ui.amodeX === 'exp') && /Export validé \(archivé\)/.test(await p.locator('#view').textContent()) && await p.locator('.xp-carton').count() === 2 && await p.locator('.xp-doc').count() === 6]);
   await p.evaluate(() => { ui.tab = 'exp'; ui.xp = {}; render(); }); await p.waitForTimeout(150);
   r.push(['Exports : seulement les exports en cours', await p.locator('.xp-li').count() === 0 && /1 export\(s\) validé/.test(await p.locator('#view').textContent())]);
   await p.click('text=Voir les exports expédiés'); await p.waitForTimeout(150);
