@@ -843,30 +843,41 @@ function totalCommandeGrid(e, colis, lot){
 /* ---------- liste total, une seule page pour tout l'export (10/12/2026, modèle de la feuille papier) ----------
    Model | LIBELLE | Taille | une colonne par commande (lot), à la destination de l'export | Total | Total du modèle.
    Seulement les tailles qui ont des pièces (10/12/2026) ; totaux en formules dans l'Excel. Sans lot : une colonne par destination. */
-function totalExportGrid(e, colis, sansLot){
-  colis = sansPacks(colis);
-  var lotsE = lotsExport(e), lots = sansLot ? [""] : (lotsE.length ? lotsE.slice() : [""]), q = {}, cliLot = {}, libs = [], vus = {};
+/* exportsDuJour(e) : les exports qui ont la même date (ex. NEOLYS et ALLOGA), NEOLYS d'abord */
+function exportsDuJour(e){
+  var exs = EX().filter(function(x){ return x.d === e.d && x.cartons.length; }); if (!exs.some(function(x){ return x.id === e.id; })) exs.push(e);
+  return exs.sort(function(a, b){ return (a.cl === "NEOLYS" ? 0 : a.cl === "ALLOGA" ? 1 : 2) - (b.cl === "NEOLYS" ? 0 : b.cl === "ALLOGA" ? 1 : 2) || a.n - b.n; });
+}
+/* multi = true : récapitulatif détaillé (10/12/2026) de tous les exports du même jour, même présentation que la liste total,
+   une colonne par commande et par destination, + nombre de cartons */
+function totalExportGrid(e, colis, sansLot, multi){
+  var parts = (multi ? exportsDuJour(e) : [e]).map(function(x){ return {e:x, colis:sansPacks(x.id === e.id ? colis : colisExport(x))}; });
+  colis = parts.filter(function(p){ return p.e.id === e.id; })[0].colis;
+  var lotsE = sortedUnique([].concat.apply([], parts.map(function(p){ return lotsExport(p.e); }))), lots = sansLot ? [""] : (lotsE.length ? lotsE.slice() : [""]), q = {}, cliLot = {}, libs = [], vus = {}, ctn = {};
   function clDe(x){ var l = x.lineId ? lineById(x.lineId) : null; return l ? l.client : (x.src || e.cl); }
   function ajLib(lib, model, sz){ var b = vus[lib]; if (!b){ b = vus[lib] = {lib:lib, model:model || modelOf(lib) || lib, sizes:[]}; libs.push(b); }
     (sz || []).forEach(function(z){ if (b.sizes.indexOf(z) < 0) b.sizes.push(z); }); }
   (lotsE.length ? lotsE : [""]).forEach(function(lot){
     var cls = sortedUnique(S.lines.filter(function(l){ return l.lot === lot && !estSpecial(l.client); }).map(function(l){ return l.client; }));
-    var k = sansLot ? "" : lot; cliLot[k] = [e.cl];   /* une seule colonne par commande : la destination de l'export (10/12/2026) */
+    var k = sansLot ? "" : lot; cliLot[k] = [];   /* une colonne par commande et par destination d'export (10/12/2026) */
     cls.forEach(function(c){ clientLibs(lot, c).forEach(function(b){ ajLib(b.lib, b.model, b.sizes); }); });
   });
-  colis.forEach(function(c){ c.items.forEach(function(x){ var k = sansLot ? "" : (x.lot || ""), cl = e.cl;   /* tout ce qui part dans l'export compte pour sa destination */
-    cliLot[k] = [e.cl]; if (lots.indexOf(k) < 0) lots.push(k);
-    ajLib(x.lib, x.pack ? "PACKAGING" : null, [x.size]); var key = k + "|" + cl + "|" + x.lib + "|" + x.size; q[key] = (q[key] || 0) + x.q; }); });
+  parts.forEach(function(P){ P.colis.forEach(function(c){ var vu = {};
+    c.items.forEach(function(x){ var k = sansLot ? "" : (x.lot || ""), cl = P.e.cl;   /* tout ce qui part dans un export compte pour sa destination */
+      cliLot[k] = cliLot[k] || []; if (cliLot[k].indexOf(cl) < 0) cliLot[k].push(cl); if (lots.indexOf(k) < 0) lots.push(k);
+      ajLib(x.lib, x.pack ? "PACKAGING" : null, [x.size]); var key = k + "|" + cl + "|" + x.lib + "|" + x.size; q[key] = (q[key] || 0) + x.q; vu[k + "|" + cl] = 1; });
+    Object.keys(vu).forEach(function(k){ ctn[k] = (ctn[k] || 0) + 1; }); }); });
+  lots = lots.filter(function(k){ return (cliLot[k] || []).length; }); if (!lots.length) lots = [sansLot ? "" : lotsE[0] || ""];
   var lo = libOrder();
   libs.forEach(function(b, i){ b.i = i; b.sizes.sort(function(a, c){ return sizeIdx(a) - sizeIdx(c); }); });
   libs.sort(function(a, b){ var A = libBase(a.lib), B = libBase(b.lib); return ((A in lo ? lo[A] : 999) - (B in lo ? lo[B] : 999)) || (a.i - b.i); });
   var ordreCl = function(a, b){ return (a === "NEOLYS" ? 0 : a === "ALLOGA" ? 1 : 2) - (b === "NEOLYS" ? 0 : b === "ALLOGA" ? 1 : 2) || (a < b ? -1 : 1); };
-  var cols = []; lots.forEach(function(k){ (cliLot[k] || [e.cl]).sort(ordreCl).forEach(function(cl){ cols.push({lot:k, cl:cl}); }); });
+  var cols = []; lots.forEach(function(k){ ((cliLot[k] || []).length ? cliLot[k] : [e.cl]).sort(ordreCl).forEach(function(cl){ cols.push({lot:k, cl:cl}); }); });
   var nC = cols.length, c0 = 3, cT = c0 + nC, cM = cT + 1, L = colName;
   var g = {cols:[20, 40, 8].concat(cols.map(function(){ return 10; })).concat([10, 11]), rows:[], merges:[], plein:true, onePage:true, landscape:ori("tot") === "landscape"};
   var H = {b:1, sz:10, fg:"C00000", al:"c", bd:"m"}, B = {b:1, sz:11, al:"c", bd:"m"}, C = {sz:10, al:"c", bd:"t"}, TT = {b:1, sz:11, al:"c", bd:"m", bg:"EEEEEE"};
   gset(g, 0, 0, "Commande :", B); gset(g, 0, 1, sansLot ? (lotsE.join(" + ") || "—") : lotsE.join(" + ") || "—", B);
-  gset(g, 0, 2, "Export : " + dmyL(e.d) + " — " + (e.dest || destDefaut(e.cl)).nom, B); for (var j = 3; j <= cM; j++) gset(g, 0, j, "", B); gmerge(g, 0, 2, 0, cM); g.rows[0].h = 20;
+  gset(g, 0, 2, multi ? "Récapitulatif — enlèvement du " + dmyL(e.d) + " — " + parts.map(function(p){ return "export N°" + p.e.n + " (" + p.e.cl + ")"; }).join(" + ") : "Export : " + dmyL(e.d) + " — " + (e.dest || destDefaut(e.cl)).nom, B); for (var j = 3; j <= cM; j++) gset(g, 0, j, "", B); gmerge(g, 0, 2, 0, cM); g.rows[0].h = 20;
   /* ligne 2 : la commande au-dessus de ses colonnes ; ligne 3 : titres */
   gset(g, 2, 0, "", {bd:"t"}); gset(g, 2, 1, "", {bd:"t"}); gset(g, 2, 2, "", {bd:"t"});
   var x0 = 0; lots.forEach(function(k){ var n = cols.filter(function(c){ return c.lot === k; }).length; if (!n) return;
@@ -895,6 +906,10 @@ function totalExportGrid(e, colis, sansLot){
   cols.forEach(function(c, i){ gset(g, r, c0 + i, colT[i], TT); g.rows[r].cells[c0 + i].f = "SUM(" + L(c0 + i) + deb + ":" + L(c0 + i) + fin + ")"; });
   gset(g, r, cT, grand, TT); g.rows[r].cells[cT].f = "SUM(" + L(cT) + deb + ":" + L(cT) + fin + ")";
   gset(g, r, cM, grand, {b:1, sz:12, al:"c", bd:"m", bg:"EEEEEE", fg:"C00000"}); g.rows[r].cells[cM].f = "SUM(" + L(cM) + deb + ":" + L(cM) + fin + ")"; g.rows[r].h = 18;
+  if (multi){ r++; var nbT = 0; parts.forEach(function(p){ nbT += p.e.cartons.length; });
+    gset(g, r, 0, "Nombre de cartons", {b:1, sz:10, al:"l", bd:"t"}); gset(g, r, 1, "", {bd:"t"}); gset(g, r, 2, "", {bd:"t"}); gmerge(g, r, 0, r, 2);
+    cols.forEach(function(c, i){ gset(g, r, c0 + i, ctn[c.lot + "|" + c.cl] || 0, C); }); gset(g, r, cT, "", {bd:"t"}); gset(g, r, cM, nbT, {b:1, sz:11, al:"c", bd:"t"}); g.rows[r].h = 16;
+    if (cols.length > 1){ r++; gset(g, r, 0, "Un carton peut contenir plusieurs commandes : le nombre total de cartons est celui des exports.", {sz:8, fg:"666666", al:"l"}); gmerge(g, r, 0, r, cM); } }
   g.sticky = 4;
   return g;
 }
@@ -1058,8 +1073,7 @@ function totalHtml(e, colis, sansLot){
   var recap;
   /* une page par commande, puis le récapitulatif sur sa page ; chaque page tient sur une seule feuille A4 */
   var pays = ori("tot") === "landscape", G = function(g){ g.landscape = pays; return grilleHtml(g); };
-  recap = '<div class="grl-saut">' + G(recapTotalGrid(e, colis, sansLot)) + '</div>';
-  return css + G(totalExportGrid(e, colis, sansLot)) + recap;   /* une seule page pour tout l'export (10/12/2026) */
+  return css + G(totalExportGrid(e, colis, sansLot));   /* la liste de l'export seule ; le récapitulatif du jour est un document à part */
 }
 function totalHtmlAncien(e, colis, sansLot){
   if (sansLot){ var T = totalSansLot(colis);
@@ -1318,11 +1332,13 @@ function imprimerX(e, quoi, o){
     if (quoi === "fiches") return imprimerDoc(docCartonsHtml(e.cl, colis, pp, lot), etqFormat(), "8mm", titreFichier(e, "Fiches_cartons"));
     if (quoi === "colis"){ var gc = colisageGridX(e, colis, sl); if (o){ gc.landscape = o === "landscape"; gc.fixeOri = true; } var oc = oriUnePage(gc); return imprimerDoc(GRL_CSS + grilleHtml(gc), "A4 " + oc, "10mm", titreFichier(e, "Colisage") + suf); }
     if (quoi === "total"){ if (o) setOri("tot", o); return imprimerDoc(totalHtml(e, colis, sl), "A4 " + ori("tot"), "10mm", titreFichier(e, "Liste_total") + suf); }
+    if (quoi === "recap"){ if (o) setOri("rec", o); var gr = totalExportGrid(e, colis, sl, true); gr.landscape = ori("rec") === "landscape"; return imprimerDoc(GRL_CSS + grilleHtml(gr), "A4 " + ori("rec"), "10mm", titreRecap(e) + suf); }
     if (quoi === "etat"){ var oe = o || "portrait", ets = etatsCommandes(e); ets.forEach(function(x){ x.grid.landscape = oe === "landscape"; x.grid.fixeOri = true; }); return imprimerDoc(GRL_CSS + ets.map(function(x, i){ return '<div' + (i ? ' class="grl-saut"' : '') + '>' + grilleHtml(x.grid) + '</div>'; }).join(""), "A4 " + oe, "10mm", titreFichier(e, "Etat_commandes")); }
   });
 }
 /* un document de l'export, en feuilles (Excel) ou en pages (PDF) : chacun à part */
-var DOCS = {fiches:"Fiches_cartons", colis:"Colisage", total:"Liste_total", etat:"Etat_commandes"};
+var DOCS = {fiches:"Fiches_cartons", colis:"Colisage", total:"Liste_total", recap:"Recapitulatif", etat:"Etat_commandes"};
+function titreRecap(e){ return nomFichier("Recapitulatif_" + exportsDuJour(e).map(function(x){ return "Export" + x.n + "_" + x.cl; }).join("_") + "_" + e.d.replace(/-/g, "")); }
 function feuillesDoc(e, quoi, o){
   var f = feuillesDocBrut(e, quoi);
   /* orientation choisie (onglet Documents) : tous les documents sauf les fiches cartons */
@@ -1334,11 +1350,11 @@ function feuillesDocBrut(e, quoi){
   if (quoi === "fiches"){ var f = fichesCartonsGrid(libelleLots(e), e.cl, colis, etqModeGrille()); f.grid.img = logoOctets(); f.grid.anchors = f.anchors;
     return [{name:"Fiches cartons", grid:f.grid, first:1, image:{data:logoOctets(), ext:"jpeg"}, anchors:f.anchors}]; }
   if (quoi === "colis") return [{name:"Liste de colisage", grid:colisageGridX(e, colis, sl)}];
-  if (quoi === "total") return [{name:"Liste total", grid:totalExportGrid(e, colis, sl)}]
-    .concat([{name:"Récapitulatif", grid:recapTotalGrid(e, colis, sl)}]);
+  if (quoi === "total") return [{name:"Liste total", grid:totalExportGrid(e, colis, sl)}];
+  if (quoi === "recap") return [{name:"Récapitulatif", grid:totalExportGrid(e, colis, sl, true)}];
   return etatsCommandes(e).map(function(x){ return {name:"Etat " + x.lot, grid:x.grid}; });
 }
-function nomDocX(e, quoi){ return titreFichier(e, DOCS[quoi]) + (quoi === "colis" || quoi === "total" ? suffixe() : ""); }
+function nomDocX(e, quoi){ return (quoi === "recap" ? titreRecap(e) : titreFichier(e, DOCS[quoi])) + (quoi === "colis" || quoi === "total" || quoi === "recap" ? suffixe() : ""); }
 function pdfDoc(e, quoi, o){ avecDest(e, function(){ saveFile(nomDocX(e, quoi) + ".pdf", pdfBuild(feuillesDoc(e, quoi, o).map(function(f){ return f.grid; }))); }); }
 function excelDoc(e, quoi, o){ avecDest(e, function(){ saveFile(nomDocX(e, quoi) + ".xlsx", xlsxBuild(feuillesDoc(e, quoi, o))); }); }
 function niceLabelX(e){
@@ -1360,7 +1376,8 @@ function docsCard(e){
   var docs = [
     ["fiches", "📦 Fiches cartons", "Une fiche à coller sur chaque carton", pp],
     ["colis", "📋 Liste de colisage", sansLot ? "Sans N° de commande" : "Avec le N° de commande de chaque ligne", oriSeg("col"), "col"],
-    ["total", "🧾 Liste total", sansLot ? "Tout l'export, une colonne par destination" : "Tout l'export, colonnes par commande et destination", oriSeg("tot"), "tot"]
+    ["total", "🧾 Liste total", "Cet export (" + e.cl + ")" + (sansLot ? "" : ", une colonne par commande"), oriSeg("tot"), "tot"],
+    ["recap", "📑 Récapitulatif du " + dmyL(e.d), "Détaillé, tous les exports de cette date : " + exportsDuJour(e).map(function(x){ return "N°" + x.n + " " + x.cl; }).join(" + "), oriSeg("rec"), "rec"]
   ];
   if (!sansLot) docs.push(["etat", "📊 État des commandes", "Au format de la commande : NEOLYS, ALLOGA, FLÉCHÉS, VESTIAIRES, total, exporté, reste", oriSeg("etat"), "etat"]);
   var L = el("div", {class:"xp-docs"});

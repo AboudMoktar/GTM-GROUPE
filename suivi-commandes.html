@@ -5350,7 +5350,7 @@ function imprimerIci(full, titre){
   setTimeout(function(){ window.print(); }, 150);
 }
 /* orientation d'impression de la liste de colisage et de la liste total (retenue sur l'appareil) */
-var ORI_DEF = {col:"landscape", tot:"portrait", etat:"portrait"};
+var ORI_DEF = {col:"landscape", tot:"portrait", rec:"portrait", etat:"portrait"};
 function ori(k){ try { var o = JSON.parse(localStorage.getItem("pk_orient") || "{}"); if (o[k] === "portrait" || o[k] === "landscape") return o[k]; } catch (e) {} return ORI_DEF[k]; }
 function setOri(k, v){ try { var o = JSON.parse(localStorage.getItem("pk_orient") || "{}"); o[k] = v; localStorage.setItem("pk_orient", JSON.stringify(o)); } catch (e) {} }
 /* bouton Portrait / Paysage d'un document (k : col, tot, etat) ; le choix est gardé sur l'appareil */
