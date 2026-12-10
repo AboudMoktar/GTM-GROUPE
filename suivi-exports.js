@@ -866,7 +866,7 @@ function totalExportGrid(e, colis, sansLot){
   /* ligne 2 : la commande au-dessus de ses colonnes ; ligne 3 : titres */
   gset(g, 2, 0, "", {bd:"t"}); gset(g, 2, 1, "", {bd:"t"}); gset(g, 2, 2, "", {bd:"t"});
   var x0 = 0; lots.forEach(function(k){ var n = cols.filter(function(c){ return c.lot === k; }).length; if (!n) return;
-    for (var j = 0; j < n; j++) gset(g, 2, c0 + x0 + j, j ? "" : (k || (sansLot ? "Destinations" : "Hors commande")), B); if (n > 1) gmerge(g, 2, c0 + x0, 2, c0 + x0 + n - 1); x0 += n; });
+    for (var j = 0; j < n; j++) gset(g, 2, c0 + x0 + j, j ? "" : (k || (sansLot ? "Destinations" : "PACKAGING")), B); if (n > 1) gmerge(g, 2, c0 + x0, 2, c0 + x0 + n - 1); x0 += n; });
   gset(g, 2, cT, "", {bd:"t"}); gset(g, 2, cM, "", {bd:"t"});
   ["Model", "LIBELLE", "Taille"].concat(cols.map(function(c){ return c.cl; })).concat(["Total", "Total"]).forEach(function(h, i){ gset(g, 3, i, h, i === cM ? {b:1, sz:12, fg:"C00000", al:"c", bd:"m"} : H); });
   var r = 4, deb = 5, pm = null, mtop = 4, fins = {}, colT = cols.map(function(){ return 0; }), grand = 0;
@@ -899,38 +899,52 @@ function totalExportGrid(e, colis, sansLot){
    en bas : total des pièces par commande et nombre de cartons. Sans lot : seulement le total.
    Sommes en formules dans l'Excel. */
 function recapTotalGrid(e, colis, sansLot){
-  var lots = sansLot ? [] : lotsExport(e), q = {}, ordre = [], lo = libOrder(), cartons = {}, packs = {};
-  colis.forEach(function(c){ c.items.forEach(function(x){ if (x.pack) packs[x.lib] = 1; }); });
-  colis.forEach(function(c){ var vus = {};
-    c.items.forEach(function(x){ if (!q[x.lib]){ q[x.lib] = {}; ordre.push(x.lib); } q[x.lib][x.lot] = (q[x.lib][x.lot] || 0) + x.q; q[x.lib].__t = (q[x.lib].__t || 0) + x.q; vus[x.lot] = 1; });
-    Object.keys(vus).forEach(function(l){ cartons[l] = (cartons[l] || 0) + 1; }); });
-  ordre.sort(function(a, b){ var A = libBase(a), B = libBase(b); return ((A in lo ? lo[A] : 999) - (B in lo ? lo[B] : 999)) || (a < b ? -1 : 1); });
-  var nL = lots.length, cT = 2 + nL, L = colName;
-  var g = {cols:[20, 34].concat(lots.map(function(){ return 14; })).concat([14]), rows:[], merges:[], plein:true, onePage:true, landscape:ori("tot") === "landscape"};
-  var H = {b:1, sz:11, fg:"C00000", al:"c", bd:"m"}, C = {sz:10, al:"c", bd:"t"}, TT = {b:1, sz:11, al:"c", bd:"m", bg:"EEEEEE"};
-  gset(g, 0, 0, "Récapitulatif — Export N°" + e.n + " — " + dmyL(e.d) + " — " + (e.dest || destDefaut(e.cl)).nom, {b:1, sz:12, al:"l"}); gmerge(g, 0, 0, 0, cT); g.rows[0].h = 20;
-  ["Model", "LIBELLE"].concat(lots).concat(["TOTAL"]).forEach(function(h, i){ gset(g, 2, i, h, H); }); g.rows[2].h = 18;
-  var r = 3, deb = 4, pm = null, mtop = 3, fins = {};
+  /* 10/12/2026 : un seul récapitulatif pour les exports qui partent le même jour (ex. NEOLYS et ALLOGA) ;
+     colonnes par commande (lot) et destination, puis le total ; les packagings dans la colonne « PACKAGING » */
+  var exs = EX().filter(function(x){ return x.d === e.d && x.cartons.length; }); if (!exs.some(function(x){ return x.id === e.id; })) exs.push(e);
+  exs.sort(function(a, b){ return (a.cl === "NEOLYS" ? 0 : a.cl === "ALLOGA" ? 1 : 2) - (b.cl === "NEOLYS" ? 0 : b.cl === "ALLOGA" ? 1 : 2) || a.n - b.n; });
+  var q = {}, ordre = [], lo = libOrder(), cartons = {}, packs = {}, cols = [], vusC = {}, nbCartons = 0;
+  exs.forEach(function(x){ var col = x.id === e.id ? colis : colisExport(x); nbCartons += col.length;
+    col.forEach(function(c){ var vus = {};
+      c.items.forEach(function(it){ var lot = sansLot ? "" : (it.pack ? "PACKAGING" : it.lot || ""), k = lot + "|" + x.cl;
+        if (it.pack) packs[it.lib] = 1;
+        if (!vusC[k]){ vusC[k] = 1; cols.push({lot:lot, cl:x.cl, k:k}); }
+        if (!q[it.lib]){ q[it.lib] = {}; ordre.push(it.lib); } q[it.lib][k] = (q[it.lib][k] || 0) + it.q; q[it.lib].__t = (q[it.lib].__t || 0) + it.q; vus[k] = 1; });
+      Object.keys(vus).forEach(function(k){ cartons[k] = (cartons[k] || 0) + 1; }); }); });
+  var rgCl = function(c){ return c === "NEOLYS" ? 0 : c === "ALLOGA" ? 1 : 2; };
+  cols.sort(function(a, b){ var pa = a.lot === "PACKAGING", pb = b.lot === "PACKAGING"; if (pa !== pb) return pa ? 1 : -1; return (a.lot < b.lot ? -1 : a.lot > b.lot ? 1 : 0) || rgCl(a.cl) - rgCl(b.cl); });
+  ordre.sort(function(a, b){ if (!packs[a] !== !packs[b]) return packs[a] ? 1 : -1; var A = libBase(a), B = libBase(b); return ((A in lo ? lo[A] : 999) - (B in lo ? lo[B] : 999)) || (a < b ? -1 : 1); });
+  var nC = cols.length, c0 = 2, cT = c0 + nC, L = colName;
+  var g = {cols:[20, 34].concat(cols.map(function(){ return 11; })).concat([13]), rows:[], merges:[], plein:true, onePage:true, landscape:ori("tot") === "landscape"};
+  var H = {b:1, sz:10, fg:"C00000", al:"c", bd:"m"}, B = {b:1, sz:10, al:"c", bd:"m"}, C = {sz:10, al:"c", bd:"t"}, TT = {b:1, sz:11, al:"c", bd:"m", bg:"EEEEEE"};
+  gset(g, 0, 0, "Récapitulatif — enlèvement du " + dmyL(e.d) + " — " + exs.map(function(x){ return "export N°" + x.n + " (" + x.cl + ")"; }).join(" + "), {b:1, sz:12, al:"l"}); gmerge(g, 0, 0, 0, cT); g.rows[0].h = 20;
+  /* ligne 2 : commande au-dessus de ses destinations ; ligne 3 : titres */
+  gset(g, 2, 0, "", {bd:"t"}); gset(g, 2, 1, "", {bd:"t"});
+  var x0 = 0; while (x0 < nC){ var lot = cols[x0].lot, n = 0; while (x0 + n < nC && cols[x0 + n].lot === lot) n++;
+    for (var j2 = 0; j2 < n; j2++) gset(g, 2, c0 + x0 + j2, j2 ? "" : (lot || "Destinations"), B); if (n > 1) gmerge(g, 2, c0 + x0, 2, c0 + x0 + n - 1); x0 += n; }
+  gset(g, 2, cT, "", {bd:"t"});
+  ["Model", "LIBELLE"].concat(cols.map(function(c){ return c.cl; })).concat(["TOTAL"]).forEach(function(h, i){ gset(g, 3, i, h, i === cT ? {b:1, sz:11, fg:"C00000", al:"c", bd:"m"} : H); }); g.rows[3].h = 18;
+  var r = 4, deb = 5, pm = null, mtop = 4, fins = {};
   ordre.forEach(function(lib){
     var mod = packs[lib] ? "PACKAGING" : modelOf(lib) || lib, col = couleurLib(lib);
     gset(g, r, 0, mod !== pm ? mod : "", {b:1, sz:10, al:"c", bd:"t"});
     if (mod !== pm){ mtop = r; pm = mod; } fins[mtop] = r;
-    gset(g, r, 1, lib, {sz:9, al:"l", bd:"t", bg:col[0], fg:col[1]});
-    lots.forEach(function(l, i){ gset(g, r, 2 + i, q[lib][l] || "", C); });
+    gset(g, r, 1, lib, {sz:9, al:"l", bd:"t", bg:packs[lib] ? null : col[0], fg:packs[lib] ? null : col[1]});
+    cols.forEach(function(c, i){ gset(g, r, c0 + i, q[lib][c.k] || "", C); });
     gset(g, r, cT, q[lib].__t, {b:1, sz:11, al:"c", bd:"t"});
-    if (nL) g.rows[r].cells[cT].f = "SUM(" + L(2) + (r + 1) + ":" + L(1 + nL) + (r + 1) + ")";
+    if (nC) g.rows[r].cells[cT].f = "SUM(" + L(c0) + (r + 1) + ":" + L(c0 + nC - 1) + (r + 1) + ")";
     g.rows[r].h = 15; r++;
   });
   Object.keys(fins).forEach(function(t){ if (fins[t] > +t) gmerge(g, +t, 0, fins[t], 0); });
   var fin = r, tot = 0; ordre.forEach(function(lib){ tot += q[lib].__t; });
-  gset(g, r, 0, "TOTAL PIÈCES", {b:1, sz:11, al:"l", bd:"m", bg:"EEEEEE"}); gset(g, r, 1, "", TT); gmerge(g, r, 0, r, 1);
-  lots.forEach(function(l, i){ var s = 0; ordre.forEach(function(lib){ s += q[lib][l] || 0; }); gset(g, r, 2 + i, s, TT); g.rows[r].cells[2 + i].f = "SUM(" + L(2 + i) + deb + ":" + L(2 + i) + fin + ")"; });
+  gset(g, r, 0, "TOTAL", {b:1, sz:11, al:"l", bd:"m", bg:"EEEEEE"}); gset(g, r, 1, "", TT); gmerge(g, r, 0, r, 1);
+  cols.forEach(function(c, i){ var s2 = 0; ordre.forEach(function(lib){ s2 += q[lib][c.k] || 0; }); gset(g, r, c0 + i, s2, TT); g.rows[r].cells[c0 + i].f = "SUM(" + L(c0 + i) + deb + ":" + L(c0 + i) + fin + ")"; });
   gset(g, r, cT, tot, {b:1, sz:12, al:"c", bd:"m", bg:"EEEEEE", fg:"C00000"}); g.rows[r].cells[cT].f = "SUM(" + L(cT) + deb + ":" + L(cT) + fin + ")"; g.rows[r].h = 18; r++;
   gset(g, r, 0, "Nombre de cartons", {b:1, sz:10, al:"l", bd:"t"}); gset(g, r, 1, "", {bd:"t"}); gmerge(g, r, 0, r, 1);
-  lots.forEach(function(l, i){ gset(g, r, 2 + i, cartons[l] || 0, C); });
-  gset(g, r, cT, colis.length, {b:1, sz:10, al:"c", bd:"t"}); g.rows[r].h = 16;
-  if (nL > 1){ r++; gset(g, r, 0, "Un carton peut contenir plusieurs commandes : le total des cartons est celui de l'export.", {sz:8, fg:"666666", al:"l"}); gmerge(g, r, 0, r, cT); }
-  g.sticky = 3;
+  cols.forEach(function(c, i){ gset(g, r, c0 + i, cartons[c.k] || 0, C); });
+  gset(g, r, cT, nbCartons, {b:1, sz:10, al:"c", bd:"t"}); g.rows[r].h = 16;
+  if (nC > 1){ r++; gset(g, r, 0, "Un carton peut contenir plusieurs commandes : le total des cartons est celui des exports.", {sz:8, fg:"666666", al:"l"}); gmerge(g, r, 0, r, cT); }
+  g.sticky = 4;
   return g;
 }
 /* grille → tableau HTML pour l'impression (fusions, couleurs, gras)
@@ -1355,5 +1369,5 @@ function docsCard(e){
   return c;
 }
 /* pour les tests */
-window.pkExports = {colisageGridX:colisageGridX, piecesFacture:piecesFacture, totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
+window.pkExports = {recapTotalGrid:recapTotalGrid, colisageGridX:colisageGridX, piecesFacture:piecesFacture, totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
 })();
