@@ -5135,10 +5135,10 @@ function figerPlans(lot){
   });
 }
 /* Base de données pour NiceLabel 2017 : une ligne par carton (= une étiquette), noms de champs simples, valeurs en texte */
-var NL_CHAMPS = ["N_CARTON", "NB_CARTONS", "CARTON_SUR", "CLIENT", "DEST_NOM", "DEST_ADR1", "DEST_ADR2", "DEST_ADR3", "DEST_ADR4", "DEST_TEL", "MODELE", "TAILLE", "QUANTITE", "CODE_ACL", "EAN", "SKU", "DESIGNATION", "LOT", "PEREMPTION", "COMMANDE",
-  /* 03/12/2026 : mêmes champs que l'étiquette « colisage » (100 × 150 mm, Zebra ZT411) : une ligne par modèle et taille
-     du carton, séparées par un retour à la ligne, à lier à des objets « Paragraphe » dans NiceLabel */
-  "N_Colis", "Bloc_Tailles", "Bloc_Modeles", "Bloc_Quantites", "Total_Carton"];
+/* 10/12/2026 : le modèle NiceLabel (étiquette 100 × 150 mm, Zebra ZT411) contient déjà le logo PERCKO, le destinataire,
+   les mots « Carton N° », « Taille », « Modèle », « Quantité » et le tableau : le fichier ne donne que ce qui change d'un carton
+   à l'autre. Blocs : une ligne par modèle et taille du carton, séparées par un retour à la ligne (objets « Paragraphe »). */
+var NL_CHAMPS = ["N_Colis", "Bloc_Tailles", "Bloc_Modeles", "Bloc_Quantites", "Total_Carton"];
 /* blocs de l'étiquette colisage : une ligne par référence (modèle + taille) du carton ; une même référence venant de
    plusieurs commandes n'apparaît qu'une fois, quantités additionnées (03/12/2026) */
 function blocsNiceLabel(c){
@@ -5147,17 +5147,7 @@ function blocsNiceLabel(c){
   return [L.map(function(x){ return x.t; }).join("\n"), L.map(function(x){ return x.mod; }).join("\n"), L.map(function(x){ return String(x.q); }).join("\n"), String(c.q)];
 }
 function niceLabelLignes(lot, client, colis){
-  var d = destDe(client), nb = colis.length;
-  return colis.map(function(c){
-    var it = c.items, ref = it.length === 1 ? (refArticle(it[0].lib, it[0].size) || {}) : {};
-    function j(f){ return it.map(f).join(" + "); }
-    return [String(c.n), String(nb), c.n + "/" + nb, client, d.nom, d.lignes[0] || "", d.lignes[1] || "", d.lignes[2] || "", d.lignes.slice(3).join(" ") , d.tel || "",
-      j(function(x){ return nomDoc(x.lib); }), j(function(x){ return x.size; }), String(c.q), j(function(x){ return aclDe(x); }),
-      j(function(x){ return (refArticle(x.lib, x.size) || {}).ean || ""; }), j(function(x){ return (refArticle(x.lib, x.size) || {}).sku || ""; }),
-      j(function(x){ var r = refArticle(x.lib, x.size); return r && r.nom ? r.nom + " - " + x.size : nomDoc(x.lib) + " - " + x.size; }),
-      lotsCarton(c, lot).join(" + "), peremptionLots(lotsCarton(c, lot)), "PERCKO",
-      String(c.n)].concat(blocsNiceLabel(c));
-  });
+  return colis.map(function(c){ return [String(c.n)].concat(blocsNiceLabel(c)); });
 }
 function exportNiceLabel(lot, client, colis){
   if (!colis || !colis.length){ toast("Aucun carton pour l'instant."); return; }
@@ -5193,7 +5183,7 @@ function fichesPrevuesCards(lot){
       el("button", {class:"btn small", text:"🖨 Imprimer les fiches (imprimante normale)", onclick:function(){ imprimerDoc(docCartonsHtml(cl, plan, etqChoix(), lot), etqFormat(), "8mm", "Fiches_cartons_" + cl + "_" + lot); }}),
       el("button", {class:"btn small sec", text:"📗 Fiches cartons (Excel)", onclick:function(){ exportFichesCartons(lot, cl, plan); }}),
       el("button", {class:"btn small sec", text:"🏷 Base NiceLabel (Excel)", onclick:function(){ exportNiceLabel(lot, cl, plan); }})));
-    card.appendChild(el("p", {class:"mut", style:"margin:8px 0 0;font-size:12px", text:"NiceLabel 2017 : dans votre étiquette, Base de données › Excel, choisissez ce fichier et la feuille « Etiquettes » (une ligne = une étiquette). Champs : N_CARTON, CARTON_SUR, MODELE, TAILLE, QUANTITE, CODE_ACL, EAN, LOT, PEREMPTION, DEST_NOM… et, pour l'étiquette « colisage » 100 × 150 : N_Colis, Bloc_Tailles, Bloc_Modeles, Bloc_Quantites (une ligne par modèle/taille)."}));
+    card.appendChild(el("p", {class:"mut", style:"margin:8px 0 0;font-size:12px", text:"NiceLabel 2017 : dans votre étiquette (logo, destinataire, « Carton N° », « Taille », « Modèle », « Quantité » et tableau déjà dessinés), Base de données › Excel, choisissez ce fichier et la feuille « Etiquettes » (une ligne = une étiquette). Champs : N_Colis, Bloc_Tailles, Bloc_Modeles, Bloc_Quantites (une ligne par modèle et taille), Total_Carton."}));
     out.push(card);
   });
   return out;
