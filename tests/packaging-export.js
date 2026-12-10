@@ -26,6 +26,19 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['documents : PACKAGING TU 2190 ; liste total : ligne PACKAGING', x.doc === 'PACKAGING:TU:2190' && x.tot]);
   r.push(['facture : 2190 packs transmis', x.fac === '2190']);
   r.push(['carte du carton : « 2190 packs »', /2\s?190 packs/.test(x.txt)]);
+  // répartition : 2190 packs, 300 par carton → 7 × 300 + 90 dans de nouveaux cartons
+  await p.evaluate(() => { ui.xp = {id:'X1'}; ui.xpPacks = 'X1'; ui.xpPacksMode = 'nouveaux'; render(); });
+  await p.locator('[data-pk="total"]').fill('2190'); await p.locator('[data-pk="par"]').fill('300'); await p.locator('[data-pk="kg"]').fill('15');
+  await p.locator('[data-pk="ok"]').click(); await p.waitForTimeout(200);
+  const R1 = await p.evaluate(() => S.exports[0].cartons.filter(c => c.n > 2).map(c => c.n + ':' + c.pk + ':' + c.kg).join());
+  r.push(['répartition dans de nouveaux cartons : 7 × 300 + 90, poids 15 kg', R1 === '3:300:15,4:300:15,5:300:15,6:300:15,7:300:15,8:300:15,9:300:15,10:90:15' || R1]);
+  // répartition dans des cartons existants N°1 à 2 : 101 packs → 51 + 50
+  await p.evaluate(() => { ui.xpPacks = 'X1'; ui.xpPacksMode = 'existants'; render(); });
+  await p.locator('[data-pk="total"]').fill('101'); await p.locator('[data-pk="de"]').fill('1'); await p.locator('[data-pk="a"]').fill('2'); await p.locator('[data-pk="ok"]').click(); await p.waitForTimeout(200);
+  const R2 = await p.evaluate(() => S.exports[0].cartons.filter(c => c.n <= 2).sort((a, b) => a.n - b.n).map(c => c.n + ':' + (c.pk || 0)).join());
+  r.push(['répartition dans les cartons N°1 et 2 : +51 et +50', R2 === '1:51,2:2240' || R2]);
+  const LT = await p.evaluate(() => { const e = S.exports[0], g = pkExports.totalExportGrid(e, pkExports.colisExport(e), false), row = g.rows.find(r => r.cells[1] && r.cells[1].v === 'PACKAGING'); return row ? row.cells.map(c => c.v).filter(v => v !== '').join('|') : 'absent'; });
+  r.push(['liste total : PACKAGING = 51 + 2240 + 2190 = 4481', /4481/.test(LT) || LT]);
   // facture : ligne « Frais PACKAGING » à 1 €, hors valeur matière
   const q = await ctx.newPage();   // index.html sans Firebase (hors ligne) : erreurs de connexion ignorées
   await q.goto('http://localhost:8835/index.html'); await q.waitForFunction(() => typeof percLignesExport === 'function');

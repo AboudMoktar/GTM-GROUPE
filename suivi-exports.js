@@ -226,6 +226,46 @@ function enregistrerCartonExport(e, c){
    Un numéro peut rester libre (carton supprimé « en gardant les numéros ») : il est signalé sur la fiche de
    l'export et le prochain carton créé le reprend. « Renuméroter » remet 1, 2, 3… sans trou. */
 function numerosManquants(e){ var pris = {}, mx = 0, o = []; e.cartons.forEach(function(c){ pris[c.n] = 1; if (c.n > mx) mx = c.n; }); for (var i = 1; i < mx; i++) if (!pris[i]) o.push(i); return o; }
+/* répartition des packagings (10/12/2026) : un total de packs mis dans de nouveaux cartons (N par carton, le reste dans le
+   dernier) ou partagé entre des cartons existants (N° de … à …). Hors commande : ni commandes, ni production, ni stock. */
+function repartirPacksCard(e){
+  var card = el("div", {class:"card"}, el("h2", {text:"📦 Répartir des packagings"}));
+  var tot = el("input", {type:"number", min:"1", step:"1", inputmode:"numeric", class:"xp-kg", placeholder:"ex. 2190", "data-pk":"total"});
+  var par = el("input", {type:"number", min:"1", step:"1", inputmode:"numeric", class:"xp-kg", placeholder:"ex. 300", "data-pk":"par"});
+  var kg = el("input", {type:"number", min:"0", step:"0.1", inputmode:"decimal", class:"xp-kg", placeholder:"kg", "data-pk":"kg"});
+  var nums = e.cartons.map(function(c){ return c.n; }).sort(function(a, b){ return a - b; });
+  var de = el("input", {type:"number", min:"1", step:"1", class:"xp-kg", value:nums.length ? String(nums[0]) : "", "data-pk":"de"}), a = el("input", {type:"number", min:"1", step:"1", class:"xp-kg", value:nums.length ? String(nums[nums.length - 1]) : "", "data-pk":"a"});
+  var mode = ui.xpPacksMode || "nouveaux", info = el("p", {class:"mut", style:"margin:6px 0 0"});
+  var seg = el("div", {class:"seg", style:"flex-wrap:wrap;margin-bottom:8px"});
+  [["nouveaux", "Dans de nouveaux cartons"], ["existants", "Dans des cartons existants"]].forEach(function(o){ seg.appendChild(el("button", {class:mode === o[0] ? "on" : "", "data-pk-mode":o[0], text:o[1], onclick:function(){ ui.xpPacksMode = o[0]; render(); }})); });
+  card.appendChild(seg);
+  if (mode === "nouveaux") card.appendChild(el("div", {class:"xp-cedit"}, el("label", null, "Total des packs", tot), el("label", null, "Packs par carton", par), el("label", null, "Poids d'un carton (kg)", kg)));
+  else card.appendChild(el("div", {class:"xp-cedit"}, el("label", null, "Total des packs", tot), el("label", null, "Du carton N°", de), el("label", null, "au carton N°", a)));
+  function plan(){
+    var T = Math.round(+tot.value || 0); if (T <= 0) return null;
+    if (mode === "nouveaux"){ var P = Math.round(+par.value || 0); if (P <= 0) return null; var o = []; for (var r = T; r > 0; r -= P) o.push(Math.min(P, r)); return {q:o}; }
+    var A = Math.round(+de.value || 0), B = Math.round(+a.value || 0), cs = e.cartons.filter(function(c){ return c.n >= Math.min(A, B) && c.n <= Math.max(A, B); }).sort(function(x, y){ return x.n - y.n; });
+    if (!cs.length) return null; var base = Math.floor(T / cs.length), reste = T - base * cs.length;
+    return {cs:cs, q:cs.map(function(c, i){ return base + (i < reste ? 1 : 0); })};
+  }
+  function maj(){ var p = plan(); info.textContent = !p ? "Indiquez le total des packs et " + (mode === "nouveaux" ? "le nombre de packs par carton." : "les numéros des cartons.") :
+    mode === "nouveaux" ? p.q.length + " nouveau(x) carton(s) : " + (p.q.length > 1 ? (p.q.length - 1) + " × " + fmt(p.q[0]) + " + " : "") + fmt(p.q[p.q.length - 1]) + " packs."
+    : fmt(p.q.reduce(function(s, x){ return s + x; }, 0)) + " packs ajoutés à " + p.cs.length + " carton(s) (N°" + p.cs[0].n + " à N°" + p.cs[p.cs.length - 1].n + ") : " + fmt(p.q[0]) + " par carton" + (p.q[0] !== p.q[p.q.length - 1] ? " (ou " + fmt(p.q[p.q.length - 1]) + ")" : "") + "."; }
+  [tot, par, kg, de, a].forEach(function(x){ x.addEventListener("input", maj); });
+  card.appendChild(info); maj();
+  card.appendChild(el("div", {class:"actions", style:"margin:10px 0 0"},
+    el("button", {class:"btn", "data-pk":"ok", text:"✔ Répartir", onclick:function(){
+      var p = plan(); if (!p){ toast("Indiquez le total des packs et " + (mode === "nouveaux" ? "le nombre de packs par carton." : "les numéros des cartons.")); return; }
+      var k = lireKg(kg.value), n0 = 0;
+      var ok = commit(function(){ var ex = exportDe(e.id) || e;
+        if (mode === "nouveaux") p.q.forEach(function(q){ var c = {id:nid("XC"), n:numeroLibre(ex), kg:k, com:"", it:[], pk:q}; if (!n0) n0 = c.n; enregistrerCartonExport(ex, c); });
+        else p.cs.forEach(function(c, i){ c.pk = (+c.pk || 0) + p.q[i]; });
+        ui.xpPacks = null; });
+      if (ok) toast(mode === "nouveaux" ? p.q.length + " carton(s) de packagings ajouté(s) à partir du N°" + n0 : "Packagings répartis sur " + p.cs.length + " carton(s)");
+    }}),
+    el("button", {class:"btn sec", text:"Annuler", onclick:function(){ ui.xpPacks = null; render(); }})));
+  return card;
+}
 function numeroLibre(e){ var pris = {}, i = 1; e.cartons.forEach(function(c){ pris[c.n] = 1; }); while (pris[i]) i++; return i; }
 function noterNumero(e, x){ S.moves.forEach(function(m){ if (m.ct === x.id) m.note = (m.stage === "ctl" ? "Contrôle (auto) · export N°" + e.n + " carton N°" : "Export N°" + e.n + " · carton N°") + x.n; }); }
 function renumeroterCartons(e){ e.cartons.slice().sort(function(a, b){ return a.n - b.n; }).forEach(function(x, i){ if (x.n !== i + 1){ x.n = i + 1; noterNumero(e, x); } }); }
@@ -437,12 +477,14 @@ function ficheExport(v, e, arch){
     e.com ? el("div", {class:"xp-com-box", text:"💬 " + e.com}) : null);
   var acts = el("div", {class:"actions", style:"margin:12px 0 0"});
   if (!fini) acts.appendChild(el("button", {class:"btn", text:"+ Ajouter un carton", onclick:function(){ ui.xp = {id:e.id, carton:{nouveau:true}}; render(); }}));
+  if (!fini) acts.appendChild(el("button", {class:"btn sec", "data-xp":"packs", text:"📦 Répartir des packagings", title:"Mettre des packs (hors commande) dans plusieurs cartons d'un coup", onclick:function(){ ui.xpPacks = ui.xpPacks === e.id ? null : e.id; render(); }}));
   /* facture TEK-TREND préparée à partir des cartons de l'export (module Facturation) */
   if (typeof HOST !== "undefined" && HOST && typeof HOST.facturerExport === "function" && VUE !== "gadh" && e.cartons.length)
     acts.appendChild(el("button", {class:"btn sec", "data-xp":"facture", text:"🧾 Facture", title:"Prépare la facture à partir des cartons de cet export (modifiable ensuite)", onclick:function(){ facturerExport(e); }}));
   acts.appendChild(el("button", {class:"btn sec", text:"✏️ Modifier les informations", title:"N°, date, nature, destinataire, commentaire", onclick:function(){ ui.tab = "exp"; ui.xp = {id:e.id, modif:true, retourArch:!!arch}; render(); }}));
   head.appendChild(acts);
   v.appendChild(head);
+  if (!fini && ui.xpPacks === e.id) v.appendChild(repartirPacksCard(e));
   var ar = aRattacher(e), libres = 0; e.cartons.forEach(function(c){ c.it.forEach(function(x){ if (!(x[0] && lineById(x[0]))) libres += x[1]; }); });
   if (ar) v.appendChild(el("div", {class:"sx-tout", style:"margin-bottom:12px"},
     el("div", {style:"font-weight:700", text:fmt(ar) + " pièce(s) concernent des commandes maintenant enregistrées."}),
@@ -479,7 +521,10 @@ function ficheExport(v, e, arch){
     kgIn.addEventListener("change", function(){ commit(function(){ c.kg = lireKg(kgIn.value); }, "Poids du carton N°" + c.n + " : " + fmtKg(poidsDe(e, c)) + " kg"); });
     var comIn = el("input", {type:"text", class:"xp-cin", value:c.com || "", placeholder:"Commentaire (facultatif)"});
     comIn.addEventListener("change", function(){ commit(function(){ c.com = comIn.value.trim(); }, "Commentaire du carton N°" + c.n + " enregistré"); });
-    b.appendChild(el("div", {class:"xp-cedit"}, el("label", null, "Poids (kg)", kgIn), el("label", {class:"lg2"}, "Commentaire", comIn)));
+    var pkIn = el("input", {type:"number", min:"0", step:"1", inputmode:"numeric", class:"xp-kg", value:c.pk ? String(c.pk) : "", placeholder:"0", title:"Packagings (hors commande) de ce carton"});
+    pkIn.addEventListener("change", function(){ var v = Math.max(0, Math.round(+pkIn.value || 0)); if (!v && !c.it.length){ toast("Carton vide : supprimez-le plutôt."); pkIn.value = c.pk || ""; return; }
+      commit(function(){ if (v) c.pk = v; else delete c.pk; }, "Carton N°" + c.n + " : " + fmt(v) + " packs"); });
+    b.appendChild(el("div", {class:"xp-cedit"}, el("label", null, "Poids (kg)", kgIn), el("label", null, "📦 Packs", pkIn), el("label", {class:"lg2"}, "Commentaire", comIn)));
     if (!fini) b.appendChild(el("div", {class:"actions", style:"margin:8px 0 0"},
       el("button", {class:"btn small sec", text:"Modifier", onclick:function(){ ui.xp = {id:e.id, carton:{id:c.id}}; render(); }}),
       el("button", {class:"btn small sec", text:"Refaire le même", title:"Nouveau carton avec le même contenu", onclick:function(){ ui.xp = {id:e.id, carton:{nouveau:true, depuis:c.id}}; render(); }}),
@@ -822,7 +867,7 @@ function totalCommandeGrid(e, colis, lot){
    Model | LIBELLE | Taille | une colonne par destination (NEOLYS, ALLOGA…) pour chaque commande (lot) | Total | Total du modèle.
    Seulement les tailles qui ont des pièces (10/12/2026) ; totaux en formules dans l'Excel. Sans lot : une colonne par destination. */
 function totalExportGrid(e, colis, sansLot){
-  var lotsE = lotsExport(e), lots = sansLot ? [""] : (lotsE.length ? lotsE : [""]), q = {}, cliLot = {}, libs = [], vus = {};
+  var lotsE = lotsExport(e), lots = sansLot ? [""] : (lotsE.length ? lotsE.slice() : [""]), q = {}, cliLot = {}, libs = [], vus = {};
   function clDe(x){ var l = x.lineId ? lineById(x.lineId) : null; return l ? l.client : (x.src || e.cl); }
   function ajLib(lib, model, sz){ var b = vus[lib]; if (!b){ b = vus[lib] = {lib:lib, model:model || modelOf(lib) || lib, sizes:[]}; libs.push(b); }
     (sz || []).forEach(function(z){ if (b.sizes.indexOf(z) < 0) b.sizes.push(z); }); }
