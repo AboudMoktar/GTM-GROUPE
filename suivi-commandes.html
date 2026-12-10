@@ -1850,6 +1850,13 @@ function render(keepScroll){
   if (keepScroll){ v.scrollTop = sy; Array.prototype.forEach.call(v.querySelectorAll(SCROLLERS), function(e,i){ if (sx[i]){ e.scrollLeft = sx[i][0]; e.scrollTop = sx[i][1]; } }); }
   else v.scrollTop = 0;
 }
+/* après une commande enregistrée ou importée : pièces des exports rattachées automatiquement (10/12/2026) */
+function rattacherExports(){
+  if (!(window.pkExports && pkExports.rattacherTout) || lectureSeule()) return "";
+  var r = {n:0, err:[]}; try { r = pkExports.rattacherTout(); } catch (e) { return ""; }
+  if (r.n) persist();
+  return (r.n ? " · " + fmt(r.n) + " pièce(s) d'export rattachée(s)" : "") + (r.err.length ? " · à rattacher à la main : " + r.err.join(", ") : "");
+}
 function commit(fn, okMsg){
   if (lectureSeule()){ toast("Lecture seule : votre profil permet de consulter, pas de modifier."); return false; }
   try { fn(); } catch (e) { toast(e.message); var m = document.getElementById("view"); render(true); return false; }
@@ -1929,8 +1936,8 @@ var clients = sortedUnique(S.lines.map(function(l){ return l.client; }).concat([
       if (!file.files.length){ toast("Choisissez un fichier .xlsx"); return; }
       readWorkbook(file.files[0]).then(function(sheets){
         var r; try { r = importOrder(sheets, ""); } catch (e) { toast(e.message); res.innerHTML = ""; res.appendChild(el("div", {class:"msg err", text:e.message})); return; }
-        persist(); ui.lot = r.lot; ui.client = "*"; render();
-        var box = el("div", {class:"msg"}, "Lot " + r.lot + " importé.");
+        persist(); var rx = rattacherExports(); ui.lot = r.lot; ui.client = "*"; render();
+        var box = el("div", {class:"msg"}, "Lot " + r.lot + " importé." + rx);
         r.sheets.forEach(function(s){ box.appendChild(el("div", {text:"• " + s.name + " : " + (s.skipped ? "ignorée (" + s.skipped + ")" : s.created + " créée(s), " + s.updated + " mise(s) à jour")})); });
         if (r.unknown.length) box.appendChild(el("div", {class:"msg err", text:"Absents de la nomenclature : " + r.unknown.join(", ")}));
         var holder = document.getElementById("view").querySelector(".importres"); if (holder){ holder.innerHTML = ""; holder.appendChild(box); }
@@ -2171,7 +2178,7 @@ function vCmdSaisie(v, clients, cli, libs){
         if (Ed.mois !== undefined){ ensureLot(lot); if (Ed.mois) S.lots[lot].mois = +Ed.mois; else delete S.lots[lot].mois; }
         Object.keys(Ed.st || {}).forEach(function(lib){ ensureLot(lot); var st = S.lots[lot].statuts = S.lots[lot].statuts || {}; if (Ed.st[lib]) st[lib] = Ed.st[lib]; else delete st[lib]; });
       }, null);
-      if (ok){ ui.cmdEd = null; ui.lot = lot; render(); toast(Ed.nouveau ? "Commande " + lot + " créée" : ch.length + " modification(s) enregistrée(s) sur " + lot); }
+      if (ok){ var rx = rattacherExports(); ui.cmdEd = null; ui.lot = lot; render(); toast((Ed.nouveau ? "Commande " + lot + " créée" : ch.length + " modification(s) enregistrée(s) sur " + lot) + rx); }
     }}));
     box.appendChild(el("button", {class:"sx-annul", text:"Revenir à la saisie", onclick:sxClose}));
   }

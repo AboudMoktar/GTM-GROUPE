@@ -159,7 +159,7 @@ function importer(file){
         catch (e){ S.moves = m0; S.lines = l0; q0.forEach(function(x){ x[0].qty = x[1]; x[0].cc = x[2]; }); S.lots = JSON.parse(lots0); throw e; }
         ui.lot = bons[bons.length - 1].lot;
       });
-      if (ok) toast(bons.length + " commande(s) importée(s)" + (mauvais.length ? " · " + mauvais.length + " non importée(s)" : ""));
+      if (ok) toast(bons.length + " commande(s) importée(s)" + (mauvais.length ? " · " + mauvais.length + " non importée(s)" : "") + (typeof rattacherExports === "function" ? rattacherExports() : ""));
     }}));
     box.appendChild(el("button", {class:"sx-annul", text:bons.length ? "Annuler" : "Fermer", onclick:sxClose}));
   }).catch(function(e){ toast(e.message); });
