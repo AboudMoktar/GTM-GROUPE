@@ -4924,6 +4924,8 @@ function enCarton(lot, cl, lineId, saufId){
   return q + enCartonExports(lineId, saufId, cl);
 }
 function aclDe(item){ var r = refArticle(item.lib, item.size); return r && r.acl ? r.acl : ""; }
+/* total d'une fiche carton : ses pièces ; un carton de packagings seuls : ses packs (10/12/2026) */
+function totalFiche(c){ return c.q || (c.items || []).reduce(function(t, x){ return t + (x.pack ? +x.q || 0 : 0); }, 0); }
 function docCartonsHtml(client, colis, pp, lot){
   var info = client === "ALLOGA";
   function etq(c){
@@ -4932,8 +4934,8 @@ function docCartonsHtml(client, colis, pp, lot){
     var grp = [], par = {};
     c.items.forEach(function(x){ var g = par[x.lib]; if (!g){ g = par[x.lib] = {lib:x.lib, it:[]}; grp.push(g); } g.it.push(x); });
     var lignes = grp.map(function(g){ return g.it.map(function(x, i){
-      return '<tr' + (i === 0 ? ' class="etq-mod"' : '') + '>' + (i === 0 ? '<td class="etq-nom" rowspan="' + g.it.length + '">' + hx(nomDoc(g.lib)) + '</td>' : '') + '<td>' + hx(x.size) + '</td>' + (info ? '<td>' + hx(aclDe(x)) + '</td>' : '') + '<td class="etq-q">' + x.q + '</td></tr>'; }).join(""); }).join("");
-    if (c.items.length > 1) lignes += '<tr class="etq-tot"><td colspan="' + (info ? 3 : 2) + '">Total</td><td class="etq-q">' + c.q + '</td></tr>';
+      return '<tr' + (i === 0 ? ' class="etq-mod"' : '') + '>' + (i === 0 ? '<td class="etq-nom" rowspan="' + g.it.length + '">' + hx(nomDoc(g.lib)) + '</td>' : '') + '<td>' + hx(x.size === "STANDARD" ? "Standard" : x.size) + '</td>' + (info ? '<td>' + hx(aclDe(x)) + '</td>' : '') + '<td class="etq-q">' + x.q + '</td></tr>'; }).join(""); }).join("");
+    if (c.items.length > 1) lignes += '<tr class="etq-tot"><td colspan="' + (info ? 3 : 2) + '">Total</td><td class="etq-q">' + totalFiche(c) + '</td></tr>';
     return '<div class="etq"><div class="etq-haut"><div class="etq-logo"><img src="' + PK_LOGO + '" alt="PERCKO"></div><div class="etq-dest">' + destHtml(client) + '</div></div>' +
       '<div class="etq-num">CARTON N°' + c.n + '</div>' +
       '<table class="etq-tab"><thead><tr><th>Modèle</th><th style="width:17%">Taille</th>' + (info ? '<th style="width:20%">Code ACL</th>' : '') + '<th style="width:17%">Qté</th></tr></thead><tbody>' + lignes + '</tbody></table>' +
@@ -5041,12 +5043,12 @@ function fichesCartonsGrid(lot, client, colis, mode){
     else { gset(g, r, o, "Taille", TH); gset(g, r, o + 1, "Modèles", TH); for (cc = 2; cc < 5; cc++) gset(g, r, o + cc, "", TH); gmerge(g, r, o + 1, r, o + 4); gset(g, r, o + 5, "Quantité", TH); }
     h(r, Z.hh); r++;
     c.items.forEach(function(x){
-      gset(g, r, o, "T" + x.size, TDB); gset(g, r, o + 1, nomDoc(x.lib), TD);
+      gset(g, r, o, x.size === "STANDARD" ? "Standard" : "T" + x.size, TDB); gset(g, r, o + 1, nomDoc(x.lib), TD);
       if (info){ gset(g, r, o + 2, "", TD); gset(g, r, o + 3, "", TD); gmerge(g, r, o + 1, r, o + 3); gset(g, r, o + 4, aclDe(x), TDB); }
       else { for (cc = 2; cc < 5; cc++) gset(g, r, o + cc, "", TD); gmerge(g, r, o + 1, r, o + 4); }
       gset(g, r, o + 5, x.q, TDB); h(r, Z.hi); r++;
     });
-    if (c.items.length > 1){ gset(g, r, o, "Total", TDB); for (cc = 1; cc < 5; cc++) gset(g, r, o + cc, "", TD); gmerge(g, r, o, r, o + 4); gset(g, r, o + 5, c.q, TDB); h(r, Z.hi); r++; }
+    if (c.items.length > 1){ gset(g, r, o, "Total", TDB); for (cc = 1; cc < 5; cc++) gset(g, r, o + cc, "", TD); gmerge(g, r, o, r, o + 4); gset(g, r, o + 5, totalFiche(c), TDB); h(r, Z.hi); r++; }
     if (info){
       [["Lot", lotsCarton(c, lot).join(" + ")], ["Date de péremption", peremptionLots(lotsCarton(c, lot))]].forEach(function(p){
         gset(g, r, o, "  " + p[0], {sz:Z.sl, al:"l", bd:B}); gset(g, r, o + 1, "", {bd:B}); gset(g, r, o + 2, "", {bd:B}); gmerge(g, r, o, r, o + 2);
