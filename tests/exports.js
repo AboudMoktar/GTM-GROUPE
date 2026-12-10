@@ -111,11 +111,11 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['liste total : seulement les modèles et tailles avec quantité', gt.nRefs === 7 && gt.vides === 0]);
   r.push(['liste total : une par commande, ou sans lot', gt.A[1] === 22 && gt.B[1] === 14 && gt.tout[1] === 36 && /PK202610/.test(html.tot) && /PK202612/.test(html.tot)]);
   const rc = await p.evaluate(() => { const e = S.exports[0], c = pkExports.colisExport(e), v = (g, r) => g.rows[r].cells.map(x => x ? x.v : '');
-    const g = pkExports.recapTotalGrid(e, c, false), gs = pkExports.recapTotalGrid(e, c, true), iT = g.rows.findIndex(r => r.cells[0] && r.cells[0].v === 'TOTAL PIÈCES'), iS = gs.rows.findIndex(r => r.cells[0] && r.cells[0].v === 'TOTAL PIÈCES');
-    return {head: v(g, 2).join('|'), tot: v(g, iT).slice(2).join('|'), ct: v(g, iT + 1).slice(2).join('|'), f: g.rows[iT].cells[4].f, headS: v(gs, 2).join('|'), totS: gs.rows[iS].cells[2].v,
-      noms: pkExports.feuillesDoc(e, 'total').map(x => x.name).join('|'), html: /Récapitulatif — Export N°1/.test(pkExports.totalHtml(e, c)) && /TOTAL PIÈCES/.test(pkExports.totalHtml(e, c, true))}; });
-  r.push(['liste total : récapitulatif par commande et total', rc.head === 'Model|LIBELLE|PK202610|PK202612|TOTAL' && rc.tot === '22|14|36' && rc.ct === '2|2|2' && /^SUM\(E\d+:E\d+\)$/.test(rc.f)]);
-  r.push(['récapitulatif sans lot (total seul)', rc.headS === 'Model|LIBELLE|TOTAL' && rc.totS === 36]);
+    const g = pkExports.recapTotalGrid(e, c, false), gs = pkExports.recapTotalGrid(e, c, true), iT = g.rows.findIndex(r => r.cells[0] && r.cells[0].v === 'TOTAL'), iS = gs.rows.findIndex(r => r.cells[0] && r.cells[0].v === 'TOTAL');
+    return {cl: e.cl, lots: v(g, 2).join('|'), head: v(g, 3).join('|'), tot: v(g, iT).slice(2).join('|'), ct: v(g, iT + 1).slice(2).join('|'), f: g.rows[iT].cells[4].f, headS: v(gs, 3).join('|'), totS: gs.rows[iS].cells[3].v,
+      noms: pkExports.feuillesDoc(e, 'total').map(x => x.name).join('|'), html: /Récapitulatif — enlèvement du/.test(pkExports.totalHtml(e, c)) && /TOTAL/.test(pkExports.totalHtml(e, c, true))}; });
+  r.push(['liste total : récapitulatif par commande et destination, et total', rc.lots === '||PK202610|PK202612|' && rc.head === 'Model|LIBELLE|' + rc.cl + '|' + rc.cl + '|TOTAL' && rc.tot === '22|14|36' && rc.ct === '2|2|2' && /^SUM\(C\d+:D\d+\)$/.test(rc.f) || JSON.stringify(rc)]);
+  r.push(['récapitulatif sans lot (une colonne par destination)', rc.headS === 'Model|LIBELLE|' + rc.cl + '|TOTAL' && rc.totS === 36 || JSON.stringify(rc)]);
   r.push(['liste total sur une seule page (colonnes par commande et destination) puis récapitulatif, imprimés, en PDF et en Excel', rc.html && rc.noms === 'Liste total|Récapitulatif']);
   const etA = html.D.etat.find(x => x.lot === 'PK202610');
   const ec = await p.evaluate(() => { const e = S.exports[0], g = pkExports.etatCommandeGrid(e, 'PK202610'), v = (r) => g.rows[r].cells.map(x => x ? x.v : '');
