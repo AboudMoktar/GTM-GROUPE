@@ -47,8 +47,9 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   const q = await ctx.newPage();   // index.html sans Firebase (hors ligne) : erreurs de connexion ignorées
   await q.goto('http://localhost:8835/index.html'); await q.waitForFunction(() => typeof percLignesExport === 'function');
   const F = await q.evaluate(() => { const R = percLignesExport([{model:'PHARMA-HOMME', lib:'PHARMA_HOMME COL V NOIR', size:'M', client:'NEOLYS', qte:60}, {model:'PACKAGING', lib:'PACKAGING', size:'TU', client:'', qte:2190, pack:true}]);
-    const l = R.lignes.find(y => y.pack), v = percValeurMatiere({lignes:R.lignes}); return {l:l && [l.ref, l.designation, l.qte, l.pu].join('|'), inconnus:R.inconnus.length, pieces:v ? v.pieces : 'sans valeur'}; });
+    const l = R.lignes.find(y => y.pack), v = percValeurMatiere({lignes:R.lignes}); const X = percLignesExport([{model:'EXOSQUELETTE', lib:'EXOSQUELETTE', size:'TU', client:'NEOLYS', qte:90}]); return {exo:X.inconnus.length === 0 && X.lignes[0].ref === 'ART047' && X.lignes[0].designation === 'EXOSQUELETTE', l:l && [l.ref, l.designation, l.qte, l.pu].join('|'), inconnus:R.inconnus.length, pieces:v ? v.pieces : 'sans valeur'}; });
   r.push(['facture : PACKAGING | Frais PACKAGING | 2190 | 1 €', F.l === 'PACKAGING|Frais PACKAGING|2190|1' && F.inconnus === 0]);
+  r.push(['exosquelette : reconnu dans le tarif (ART047, son prix des réglages)', F.exo]);
   r.push(['valeur matière : packs non comptés', F.pieces === 60 || F.pieces === 'sans valeur']);
   r.push(['aucune erreur', err.length === 0 || err.join(' | ')]);
   r.forEach(([t, ok]) => console.log((ok === true ? 'ok   ' : 'ÉCHEC ') + t + (ok === true ? '' : ' : ' + ok)));
