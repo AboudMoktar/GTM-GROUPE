@@ -813,7 +813,7 @@ function totalCommandeGrid(e, colis, lot){
 }
 /* ---------- liste total, une seule page pour tout l'export (10/12/2026, modèle de la feuille papier) ----------
    Model | LIBELLE | Taille | une colonne par destination (NEOLYS, ALLOGA…) pour chaque commande (lot) | Total | Total du modèle.
-   Toutes les références et tailles de la commande, même à 0 ; totaux en formules dans l'Excel. Sans lot : une colonne par destination. */
+   Seulement les tailles qui ont des pièces (10/12/2026) ; totaux en formules dans l'Excel. Sans lot : une colonne par destination. */
 function totalExportGrid(e, colis, sansLot){
   var lotsE = lotsExport(e), lots = sansLot ? [""] : (lotsE.length ? lotsE : [""]), q = {}, cliLot = {}, libs = [], vus = {};
   function clDe(x){ var l = x.lineId ? lineById(x.lineId) : null; return l ? l.client : (x.src || e.cl); }
@@ -845,6 +845,8 @@ function totalExportGrid(e, colis, sansLot){
   ["Model", "LIBELLE", "Taille"].concat(cols.map(function(c){ return c.cl; })).concat(["Total", "Total"]).forEach(function(h, i){ gset(g, 3, i, h, i === cM ? {b:1, sz:12, fg:"C00000", al:"c", bd:"m"} : H); });
   var r = 4, deb = 5, pm = null, mtop = 4, fins = {}, colT = cols.map(function(){ return 0; }), grand = 0;
   libs.forEach(function(b){
+    /* seulement les tailles qui ont des pièces dans l'export (10/12/2026) */
+    b.sizes = b.sizes.filter(function(z){ return cols.some(function(c){ return q[c.lot + "|" + c.cl + "|" + b.lib + "|" + z] > 0; }); });
     if (!b.sizes.length) return;
     var col = couleurLib(b.lib), top = r, tm = 0;
     b.sizes.forEach(function(z){
