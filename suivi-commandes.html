@@ -893,11 +893,12 @@ function applyDocs(docs){
     } else if (id === "stock-mv"){
       S.stk = (d.mv || []).map(function(a){ return {id:a[0], d:a[1], t:a[2], a:a[3], q:+a[4] || 0, dest:a[5] || "", lot:a[6] || "", n:a[7] || ""}; });
     } else if (id === "exports"){
-      S.exports = (d.liste || []).map(function(e){ return {id:e.id, n:e.n, d:e.d, cl:e.cl, nat:e.nat || e.cl, dest:e.dest || null, st:e.st === "fini" ? "fini" : "cours", dv:e.dv || "", com:e.com || "", bl:e.bl || "",
+      S.exports = (d.liste || []).map(function(e){ return {id:e.id, n:e.n, d:e.d, cl:e.cl, nat:e.nat || e.cl, dest:e.dest || null, st:e.st === "fini" ? "fini" : "cours", dv:e.dv || "", com:e.com || "",
         cartons:(e.cartons || []).map(function(c){ var o = {id:c.id, n:c.n, kg:c.kg === undefined ? null : c.kg, com:c.com || "", it:(c.it || []).map(function(x){ var y = [x[0] || "", +x[1] || 0, x[2] || "", x[3] || "", x[4] || ""]; if (x[5]) y.push(x[5]); return y; })};
           /* packagings (10/12/2026) et produit spécial d'une case (x[5]) : gardés au rechargement */
           if (+c.pk) o.pk = +c.pk; if (c.pks && typeof c.pks === "object"){ var pk = {}; Object.keys(c.pks).forEach(function(r){ if (+c.pks[r] > 0) pk[r] = +c.pks[r]; }); if (Object.keys(pk).length) o.pks = pk; }
           return o; })}; });
+      S.exports.forEach(function(x, i){ var b = (d.liste[i] || {}).bl; if (b) x.bl = String(b); });   /* N° de BL saisi à la main (11/12/2026) */
     } else if (id.indexOf("cartons-") === 0){
       S.cartons[d.lot] = (d.cartons || []).map(function(c){ return {id:c.id, n:c.n, cl:c.cl, d:c.d, it:(c.it || []).map(function(x){ return [x[0], x[1]]; }), kg:c.kg === undefined ? null : c.kg}; });
     }
