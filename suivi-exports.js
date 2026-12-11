@@ -1359,7 +1359,7 @@ function blGrid(e){
   var lots = lotsExport(e), dest = e.dest || destDefaut(e.cl), D = [dest.nom].concat(dest.lignes || []).concat(dest.tel ? ["Tél. : " + dest.tel] : []);
   var g = {cols:[15, 34, 8, 12, 15, 12], rows:[], merges:[], plein:true, onePage:false, landscape:false};
   var T = {b:1, sz:11, bg:"D9E1F2", al:"l", bd:"m"}, V = {sz:10.5, al:"l", bd:"t"}, Lb = {b:1, sz:10.5, al:"l", bd:"t", bg:"EEF2F8"}, Vc = {sz:10.5, al:"c", bd:"t"};
-  gset(g, 0, 0, "BON DE LIVRAISON", {b:1, sz:18, al:"c"}); gmerge(g, 0, 0, 0, 5); g.rows[0].h = 30;
+  gset(g, 0, 0, "BON DE LIVRAISON EXPORT ALLOGA DU " + dmyL(e.d), {b:1, sz:16, al:"c"}); gmerge(g, 0, 0, 0, 5); g.rows[0].h = 30;
   var info = [["N° BL", blNumero(e) || "—"], ["Date", dmyL(e.d)], ["N° de lot", lots.join(" / ") || "—"], ["Date d'expiration", lots.map(peremption).filter(Boolean).join(" / ")], ["Code labo", BL_CODE_LABO]];
   gset(g, 2, 0, "EXPÉDITEUR", T); gset(g, 2, 1, "", T); gmerge(g, 2, 0, 2, 1);
   gset(g, 2, 4, "DESTINATAIRE", T); gset(g, 2, 5, "", T); gmerge(g, 2, 4, 2, 5);
