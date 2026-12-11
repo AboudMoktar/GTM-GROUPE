@@ -485,22 +485,22 @@ function percTableauHTML(annee){
       <td class="pt-num">${r.f.numero ? esc(r.f.numero) : '<i>brouillon</i>'}</td><td class="pt-mois">${m}</td><td>${mgtDate(r.f.date)}</td>
       <td class="pt-n">${sansValeur ? 'Sans valeur' : fmtDT(r.t.ttc)}</td><td class="pt-etat">${percEtatTxt(r)}</td>
       <td class="pt-n">${r.t.reste > 0.005 && r.st !== 'brouillon' ? fmtDT(r.t.reste) : ''}</td>
-      <td class="pt-n">${n(r.p.sv)}</td><td class="pt-n">${n(r.p.exo)}</td><td class="pt-n">${n(r.p.bra)}</td></tr>`;
+      <td class="pt-n">${n(r.p.sv)}</td><td class="pt-n">${n(r.p.exo)}</td><td class="pt-n">${n(r.p.bra)}</td><td class="pt-n pt-tot">${n(r.p.sv + r.p.exo + r.p.bra)}</td></tr>`;
   }).join('');
   return `<div class="card pt-carte"><div class="pt-titre"><b>Factures PERCKO ${annee}</b><span>${D.rows.length} facture(s) · cliquez une ligne pour l'ouvrir</span>
       <button class="btn btn-ghost" onclick="percTableauExcel('${annee}')">📗 Excel</button></div>
-    <div class="pt-scroll"><table class="pt-t"><thead><tr><th>Facture N°</th><th>Mois</th><th>Date</th><th>Valeur</th><th>État</th><th>Reste</th><th>Sous-vêtement</th><th>Exosquelette</th><th>Brassière</th></tr></thead>
-    <tbody>${lignes || '<tr><td colspan="9" style="text-align:center;padding:18px;color:var(--ink-soft);">Aucune facture en ' + annee + '</td></tr>'}</tbody>
-    <tfoot><tr><td colspan="3">Total (factures émises)</td><td class="pt-n">${fmtDT(D.tot.v)}</td><td></td><td class="pt-n">${D.tot.reste > 0.005 ? fmtDT(D.tot.reste) : ''}</td><td class="pt-n">${percEntier(D.tot.sv)}</td><td class="pt-n">${percEntier(D.tot.exo)}</td><td class="pt-n">${percEntier(D.tot.bra)}</td></tr></tfoot></table></div></div>`;
+    <div class="pt-scroll"><table class="pt-t"><thead><tr><th>Facture N°</th><th>Mois</th><th>Date</th><th>Valeur</th><th>État</th><th>Reste</th><th>Sous-vêtement</th><th>Exosquelette</th><th>Brassière</th><th>Total pièces</th></tr></thead>
+    <tbody>${lignes || '<tr><td colspan="10" style="text-align:center;padding:18px;color:var(--ink-soft);">Aucune facture en ' + annee + '</td></tr>'}</tbody>
+    <tfoot><tr><td colspan="3">Total (factures émises)</td><td class="pt-n">${fmtDT(D.tot.v)}</td><td></td><td class="pt-n">${D.tot.reste > 0.005 ? fmtDT(D.tot.reste) : ''}</td><td class="pt-n">${percEntier(D.tot.sv)}</td><td class="pt-n">${percEntier(D.tot.exo)}</td><td class="pt-n">${percEntier(D.tot.bra)}</td><td class="pt-n pt-tot">${percEntier(D.tot.sv + D.tot.exo + D.tot.bra)}</td></tr></tfoot></table></div></div>`;
 }
 window.percTableauExcel = async function(annee){
   try { await chargerBib('xlsx'); } catch(e) {}
   if(typeof XLSX === 'undefined'){ showToast('Bibliothèque Excel indisponible'); return; }
   const D = percTableauDonnees(annee); let mp = -1;
-  const aoa = [['Facture Percko ' + annee], [], ['Facture N°', 'Mois', 'Date', 'Valeur (€)', 'État', 'Reste (€)', 'Sous-vêtement', 'Exosquelette', 'Brassière']]
-    .concat(D.rows.map(r => { const m = r.mois !== mp ? PERC_MOIS[r.mois] || '' : ''; mp = r.mois; return [r.f.numero || 'brouillon', m, mgtDate(r.f.date), r.t.ttc < 0.005 ? 'Sans valeur' : Math.round(r.t.ttc * 100) / 100, percEtatTxt(r), r.t.reste > 0.005 && r.st !== 'brouillon' ? Math.round(r.t.reste * 100) / 100 : '', r.p.sv || '', r.p.exo || '', r.p.bra || '']; }))
-    .concat([['Total', '', '', Math.round(D.tot.v * 100) / 100, '', Math.round(D.tot.reste * 100) / 100, D.tot.sv, D.tot.exo, D.tot.bra]]);
-  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [14, 11, 12, 14, 11, 13, 14, 13, 11].map(w => ({wch:w})); ws['!merges'] = [{s:{r:0, c:0}, e:{r:0, c:8}}];
+  const aoa = [['Facture Percko ' + annee], [], ['Facture N°', 'Mois', 'Date', 'Valeur (€)', 'État', 'Reste (€)', 'Sous-vêtement', 'Exosquelette', 'Brassière', 'Total pièces']]
+    .concat(D.rows.map(r => { const m = r.mois !== mp ? PERC_MOIS[r.mois] || '' : ''; mp = r.mois; return [r.f.numero || 'brouillon', m, mgtDate(r.f.date), r.t.ttc < 0.005 ? 'Sans valeur' : Math.round(r.t.ttc * 100) / 100, percEtatTxt(r), r.t.reste > 0.005 && r.st !== 'brouillon' ? Math.round(r.t.reste * 100) / 100 : '', r.p.sv || '', r.p.exo || '', r.p.bra || '', (r.p.sv + r.p.exo + r.p.bra) || '']; }))
+    .concat([['Total', '', '', Math.round(D.tot.v * 100) / 100, '', Math.round(D.tot.reste * 100) / 100, D.tot.sv, D.tot.exo, D.tot.bra, D.tot.sv + D.tot.exo + D.tot.bra]]);
+  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [14, 11, 12, 14, 11, 13, 14, 13, 11, 13].map(w => ({wch:w})); ws['!merges'] = [{s:{r:0, c:0}, e:{r:0, c:9}}];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Factures ' + annee);
   XLSX.writeFile(wb, 'TEK-TREND_Factures_PERCKO_' + annee + '.xlsx');
 };
@@ -536,6 +536,7 @@ percCssT.textContent = `
 .pt-t{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums;}
 .pt-t th{position:sticky;top:0;z-index:2;background:#0F3D66 !important;color:#fff !important;padding:8px 10px;font-size:12px;white-space:nowrap;text-align:center;}
 .pt-t td{padding:7px 10px;border-bottom:1px solid var(--border);white-space:nowrap;}
+.pt-t td.pt-tot{font-weight:700;}
 .pt-t tbody tr{cursor:pointer;} .pt-t tbody tr:hover td{background:var(--accent-bg) !important;}
 .pt-t .pt-n{text-align:right;} .pt-t .pt-num{font-weight:800;position:sticky;left:0;background:var(--surface);z-index:1;} .pt-t th:first-child{left:0;z-index:3;}
 .pt-t .pt-mois{font-weight:700;color:var(--ink-soft);} .pt-t .pt-etat{text-align:center;font-weight:700;}

@@ -33,12 +33,12 @@ const CAPTURES = process.env.CAPTURES || '';
       dx: document.documentElement.scrollWidth - document.documentElement.clientWidth}));
     const tag = mob ? 'téléphone' : 'ordinateur';
     if (!mob) {
-      r.push(['colonnes comme le classeur', t.th.join('|') === 'Facture N°|Mois|Date|Valeur|État|Reste|Sous-vêtement|Exosquelette|Brassière']);
+      r.push(['colonnes comme le classeur', t.th.join('|') === 'Facture N°|Mois|Date|Valeur|État|Reste|Sous-vêtement|Exosquelette|Brassière|Total pièces']);
       r.push(['année en cours seulement, triée par numéro', t.rows.length === 3 && t.rows[0][0] === 'FA26/001' && t.rows[2][0] === 'FA26/003']);
       r.push(['mois affiché à la première facture du mois', t.rows[0][1] === 'Janvier' && t.rows[1][1] === '' && t.rows[2][1] === 'Février']);
       r.push(['état : payé / non payé ; facture à 0 « Sans valeur »', t.rows[0][4] === 'payé' && /non payé|en retard/.test(t.rows[1][4]) && t.rows[2][3] === 'Sans valeur']);
       r.push(['pièces par famille (le transport ne compte pas)', t.rows[0][6] === '100' && t.rows[1][6] === '50' && t.rows[1][7] === '3' && t.rows[1][8] === '20']);
-      r.push(['totaux en bas', t.foot[4] === '150' && t.foot[5] === '3' && t.foot[6] === '20']);
+      r.push(['totaux en bas', t.foot[4] === '150' && t.foot[5] === '3' && t.foot[6] === '20' && t.foot[7] === '173']);
       r.push(['la liste est cachée en vue Tableau', !t.liste]);
     }
     r.push([tag + ' : aucun débordement de la page', t.dx === 0]);
