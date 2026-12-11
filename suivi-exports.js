@@ -1016,6 +1016,7 @@ function grilleHtml(g){
         plus = "padding:0 1.2mm!important;line-height:1.05!important;overflow:hidden;" + (uneLigne ? "white-space:nowrap;" : txt.indexOf("\n") >= 0 ? "white-space:pre-line;" : "white-space:normal;");
       }
       var css = (st.bd ? "border:" + (st.bd === "m" ? "1.5px" : "1px") + " solid #000;" : "border:0;") + (st.bg ? "background:#" + st.bg + ";" : "") + (st.fg ? "color:#" + st.fg + "!important;" : "") + (st.b ? "font-weight:bold;" : "") + "text-align:" + (st.al === "l" ? "left" : st.al === "r" ? "right" : "center") + ";" + (taille ? "font-size:" + taille + "!important;" : "") + plus;
+      if (txt && txt.indexOf("\n") >= 0 && css.indexOf("white-space") < 0) css += "white-space:pre-line;";   /* texte sur plusieurs lignes (adresses du BL) */
       h += "<td" + (m ? ' rowspan="' + (m[2] - m[0] + 1) + '" colspan="' + (m[3] - m[1] + 1) + '"' : "") + ' style="' + css + '">' + hx(txt) + "</td>";
     }
     h += "</tr>";
@@ -1358,16 +1359,16 @@ function blGrid(e){
   var lots = lotsExport(e), dest = e.dest || destDefaut(e.cl), D = [dest.nom].concat(dest.lignes || []).concat(dest.tel ? ["Tél. : " + dest.tel] : []);
   var g = {cols:[15, 34, 8, 12, 15, 12], rows:[], merges:[], plein:true, onePage:false, landscape:false};
   var T = {b:1, sz:11, bg:"D9E1F2", al:"l", bd:"m"}, V = {sz:10.5, al:"l", bd:"t"}, Lb = {b:1, sz:10.5, al:"l", bd:"t", bg:"EEF2F8"}, Vc = {sz:10.5, al:"c", bd:"t"};
-  gset(g, 0, 0, "BON DE LIVRAISON", {b:1, sz:18, al:"c"}); gmerge(g, 0, 0, 0, 5); g.rows[0].h = 30;
+  gset(g, 0, 0, "BON DE LIVRAISON EXPORT ALLOGA DU " + dmyL(e.d), {b:1, sz:16, al:"c"}); gmerge(g, 0, 0, 0, 5); g.rows[0].h = 30;
   var info = [["N° BL", blNumero(e) || "—"], ["Date", dmyL(e.d)], ["N° de lot", lots.join(" / ") || "—"], ["Date d'expiration", lots.map(peremption).filter(Boolean).join(" / ")], ["Code labo", BL_CODE_LABO]];
   gset(g, 2, 0, "EXPÉDITEUR", T); gset(g, 2, 1, "", T); gmerge(g, 2, 0, 2, 1);
   gset(g, 2, 4, "DESTINATAIRE", T); gset(g, 2, 5, "", T); gmerge(g, 2, 4, 2, 5);
-  for (var i = 0; i < 5; i++){
-    var r = 2 + i;
-    if (i){ gset(g, r, 0, BL_EXPEDITEUR[i - 1] || "", V); gset(g, r, 1, "", V); gmerge(g, r, 0, r, 1); gset(g, r, 4, D[i - 1] || "", V); gset(g, r, 5, "", V); gmerge(g, r, 4, r, 5); }
-    gset(g, r, 2, info[i][0], Lb); gset(g, r, 3, info[i][1], Vc); g.rows[r].h = 17;
-  }
-  if (D.length > 4){ var r2 = 7; gset(g, r2, 4, D.slice(4).join(" "), V); gset(g, r2, 5, "", V); gmerge(g, r2, 4, r2, 5); }
+  /* adresses (11/12/2026) : un seul cadre, ligne après ligne, sans traits entre les lignes ; colonnes du milieu inchangées */
+  var AD = {sz:10.5, al:"l", bd:"t", wrap:1};
+  for (var i = 0; i < 5; i++){ var r = 2 + i;
+    if (i){ gset(g, r, 0, i === 1 ? BL_EXPEDITEUR.join("\n") : "", AD); gset(g, r, 1, "", AD); gset(g, r, 4, i === 1 ? D.join("\n") : "", AD); gset(g, r, 5, "", AD); }
+    gset(g, r, 2, info[i][0], Lb); gset(g, r, 3, info[i][1], Vc); g.rows[r].h = Math.max(17, Math.ceil(Math.max(BL_EXPEDITEUR.length, D.length) * 14.5 / 4)); }
+  gmerge(g, 3, 0, 6, 1); gmerge(g, 3, 4, 6, 5);
   gset(g, 9, 0, "CLIENT", T); for (var j = 1; j < 6; j++) gset(g, 9, j, "", T); gmerge(g, 9, 0, 9, 5);
   gset(g, 10, 0, BL_CLIENT, {sz:11, al:"l", bd:"t"}); for (j = 1; j < 6; j++) gset(g, 10, j, "", {bd:"t"}); gmerge(g, 10, 0, 10, 5);
   var H = {b:1, sz:10.5, al:"c", bd:"m", bg:"D9E1F2"};
