@@ -898,6 +898,7 @@ function applyDocs(docs){
           /* packagings (10/12/2026) et produit spécial d'une case (x[5]) : gardés au rechargement */
           if (+c.pk) o.pk = +c.pk; if (c.pks && typeof c.pks === "object"){ var pk = {}; Object.keys(c.pks).forEach(function(r){ if (+c.pks[r] > 0) pk[r] = +c.pks[r]; }); if (Object.keys(pk).length) o.pks = pk; }
           return o; })}; });
+      S.exports.forEach(function(x, i){ var b = (d.liste[i] || {}).bl; if (b) x.bl = String(b); });   /* N° de BL saisi à la main (11/12/2026) */
     } else if (id.indexOf("cartons-") === 0){
       S.cartons[d.lot] = (d.cartons || []).map(function(c){ return {id:c.id, n:c.n, cl:c.cl, d:c.d, it:(c.it || []).map(function(x){ return [x[0], x[1]]; }), kg:c.kg === undefined ? null : c.kg}; });
     }
