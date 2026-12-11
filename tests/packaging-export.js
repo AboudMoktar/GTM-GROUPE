@@ -38,6 +38,8 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['fiches cartons : carton de packs (Standard, référence, quantité, total 2190)', x.fiche === 'true / Standard|PACK BRASSIERE|1500,Standard|PACK FLEX HOMME|690,Total|2190' || x.fiche]);
   r.push(['facture : 2190 packs transmis', x.fac === '2190']);
   r.push(['carte du carton : « 2190 packs »', /2\s?190 packs/.test(x.txt)]);
+  // rechargement des données (Firebase) : les packs du carton sont gardés
+  r.push(['packs gardés au rechargement des données', await p.evaluate(() => { const d = JSON.parse(JSON.stringify(desiredDocs())); applyDocs(d); const c = S.exports[0].cartons.find(c => c.n === 2); return JSON.stringify(c.pks); }) === '{"PAC-PACK-BRASSIERE":1500,"PAC-PACK-FLEX-HOMME":690}']);
   // carton rouvert : les quantités par référence sont reprises
   await p.evaluate(() => { const c = S.exports[0].cartons.find(c => c.n === 2); ui.xp = {id:'X1', carton:{id:c.id}}; render(); });
   r.push(['carton rouvert : 1500 / 690', await p.locator('[data-pack="PAC-PACK-BRASSIERE"]').inputValue() === '1500' && await p.locator('[data-pack="PAC-PACK-FLEX-HOMME"]').inputValue() === '690']);
