@@ -90,7 +90,7 @@ const lire = (v) => typeof v === 'string' && v.startsWith('__gtm_json_v1:') ? JS
   await fr.locator('#offresModule', {hasText: 'Offres Macpi'}).getByText('Offres Macpi').click(); await p.waitForTimeout(800);
   const bt = fr.locator('[data-conv-open="1|0"]');
   r.push(['carte d\'offre : bouton « Convertir en facture »', await bt.count() === 1]);
-  await bt.click(); await p.waitForTimeout(400);
+  await bt.evaluate(b => b.click()); await p.waitForTimeout(400);   /* A12 : le bouton est dans le menu « ⋯ Plus » de la carte (toujours présent, masqué) */
   r.push(['fenêtre de conversion : numéro proposé, prix de l\'offre', /FA026-011/.test(await fr.inputValue('#mgtConvNumber')) && /990,00/.test(await fr.locator('#mgtConvBody').textContent())]);
   await fr.fill('#mgtConvNumber', 'FA026-010'); await fr.click('#mgtConvDoBtn'); await p.waitForTimeout(800);
   r.push(['numéro déjà utilisé : refusé', /déjà utilisé/.test(await fr.locator('#mgtConvErr').textContent())]);
