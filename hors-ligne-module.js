@@ -183,7 +183,9 @@ function hlMemoriserTexte(cle, texte, valeur){
 const HL_PAR_FICHE = {mgt_crm_clients:'ID', mgt_crm_history:'id', mgt_crm_listing:'id',   // + Listing (catalogue d'articles)
   // GADH · Gestion des commandes : une fiche par enregistrement (saisies simultanées sur plusieurs appareils, hors ligne).
   gadh_gc_articles:'id', gadh_gc_fournisseurs:'id', gadh_gc_tarifs:'id', gadh_gc_demandes:'id', gadh_gc_offres:'id', gadh_gc_cmd_clients:'id', gadh_gc_cmd_fournisseurs:'id',
-  gadh_gc_receptions:'id', gadh_gc_livraisons:'id', gadh_gc_mouvements:'id', gadh_gc_journal:'id', gadh_gc_sauvegardes:'id'};
+  gadh_gc_receptions:'id', gadh_gc_livraisons:'id', gadh_gc_mouvements:'id', gadh_gc_journal:'id', gadh_gc_sauvegardes:'id',
+  // CRM MGT · messagerie interne (11/12/2026) : un message, un salon, un membre… = une fiche (personne n'efface le message d'un autre).
+  mgt_chat_salons:'id', mgt_chat_membres:'id', mgt_chat_messages:'id', mgt_chat_lus:'id', mgt_chat_pieces:'id', mgt_chat_annuaire:'id'};
 const hlFichesServeur = {};    // cle -> {cleFirebase: texte} tel que reçu du serveur ; null = ancien format
 const hlFichesLocales = {};    // cle -> {cleFirebase: texte} de la dernière valeur en mémoire sur cet appareil
 const hlFichesCache = {};      // cle -> {map:{k:{texte,valeur}}, tableau, sig}

@@ -65,7 +65,8 @@
     "gadh-crm-v002": "node gadh-crm-v002.js",
     "gadh-import-pdf": "node gadh-import-pdf.js",
     "mise-a-jour": "node mise-a-jour-sans-rechargement.js",
-    "direction-ca": "node direction-ca.js"
+    "direction-ca": "node direction-ca.js",
+    "mgt-chat": "node ../outils/generer-regles.js && cp ../database.rules.v2.json regles-emulateur.json && firebase emulators:exec --config firebase-fonctions.json --only auth,database --project demo-gtm-groupe \"node mgt-chat.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

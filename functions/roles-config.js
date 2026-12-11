@@ -58,6 +58,7 @@
     'mgt.crm_suivi':        {societe:'mgt', module:'MGT', libelle:'Historique des actions et étiquettes (CRM)', dossier:'mgt', cles:['mgt_crm_history', 'mgt_crm_history_tags', 'mgt_crm_tags']},
     'mgt.crm_reglages':     {societe:'mgt', module:'MGT', libelle:'Réglages et droits par profil du CRM', dossier:'mgt', cles:['mgt_crm_settings', 'mgt_crm_droits']},
     'mgt.listing':          {societe:'mgt', module:'MGT', libelle:'Listing : catalogue d\'articles et prix (CRM)', dossier:'mgt', cles:['mgt_crm_listing', 'mgt_crm_listing_meta']},
+    'mgt.chat':             {societe:'mgt', module:'MGT', libelle:'Messagerie interne du CRM (salons, messages, pièces jointes)', dossier:'mgt', cles:['mgt_chat_salons', 'mgt_chat_membres', 'mgt_chat_messages', 'mgt_chat_lus', 'mgt_chat_pieces', 'mgt_chat_annuaire']},
     'mgt.tout':             {societe:'mgt', module:'MGT', libelle:'Toutes les autres données MGT (SAV, parc, tâches internes…)', dossier:'mgt', tout:true},
     'mgt.fichiers':         {societe:'mgt', module:'MGT', libelle:'Fichiers joints (PDF, photos)', dossier:'fichiers', tout:true}
   };
@@ -135,7 +136,7 @@
       aide:'Factures, offres, planning, parc machines et SAV MGT, liés aux clients (validé le 01/11/2026, parc et SAV le 12/11/2026)',
       // Dans le CRM : Offres, Facturation, Planning, Parc machines et SAV complets ; Clients en consultation (voir mgt-crm-app.html, profil secretaire_mgt).
       interface:{mgt:'*'},
-      droits:{'mgt.crm_clients':'lcm', 'mgt.crm_suivi':'lcm', 'mgt.crm_reglages':'l', 'mgt.listing':'l', 'mgt.fichiers':TOUT}
+      droits:{'mgt.crm_clients':'lcm', 'mgt.crm_suivi':'lcm', 'mgt.crm_reglages':'l', 'mgt.listing':'l', 'mgt.fichiers':TOUT, 'mgt.chat':'lcm'}
     },
     direction: {
       label:'Direction (lecture seule)', role:'viewer', groupe:true, societes:{tek:true, gadh:true, mgt:true},
