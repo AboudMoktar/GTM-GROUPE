@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Exports ALLOGA (11/12/2026) : bon de livraison (par lot et taille, péremption 3 ans après le mois du lot, code labo),
-// N° BL proposé à la suite et gardé avec l'export. Lancement (dans tests/) : node bon-livraison.js
+// N° BL = N° de la facture de l'export (sans « FA »), à la main tant qu'il n'y a pas de facture. Lancement (dans tests/) : node bon-livraison.js
 'use strict';
 const {chromium} = require('playwright'); const serveur = require(__dirname + '/serveur.js');
 (async () => {
@@ -19,13 +19,14 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     const e = S.exports[1], g = pkExports.blGrid(e), v = (r, c) => g.rows[r] && g.rows[r].cells[c] && g.rows[r].cells[c].v;
     const rows = []; for (let i = 13; i < g.rows.length; i++) rows.push(g.rows[i].cells.map(c => c && c.v).join('|'));
     ui.tab = 'exp'; ui.xp = {id:'X1'}; render();
-    return {prop:pkExports.blPropose(e), bl:v(2, 3), lot:v(4, 3), exp:v(5, 3), labo:v(6, 3), dest:v(3, 4), rows:rows.join(' / '), titre:v(0, 0)};
+    const sans = pkExports.blNumero(e), H0 = window.HOST; window.HOST = {apercuFacture:() => ({existe:true, numero:'FA26/032', lignes:[1]})}; const avec = pkExports.blNumero(e), g2 = pkExports.blGrid(e); window.HOST = H0;
+    return {prop:sans + ' / ' + avec + ' / ' + g2.rows[2].cells[3].v, bl:v(2, 3), lot:v(4, 3), exp:v(5, 3), labo:v(6, 3), dest:v(3, 4), rows:rows.join(' / '), titre:v(0, 0)};
   });
-  r.push(['N° BL proposé à la suite (26/030)', x.prop === '26/030' && x.bl === '26/030']);
+  r.push(['N° BL = N° de la facture sans « FA » (FA26/032 → 26/032) ; sans facture : vide (—)', x.prop === ' / 26/032 / 26/032' && x.bl === '—' || x.prop + ' ; ' + x.bl]);
   r.push(['lots et péremptions (3 ans après le mois du lot)', x.lot === 'PK202610-1 / PK202612' && x.exp === '01/11/2029 / 01/01/2030' || x.lot + ' ; ' + x.exp]);
   r.push(['code labo 444, destinataire ALLOGA', x.labo === '444' && /ALLOGA/.test(x.dest)]);
   r.push(['lignes par lot, modèle et taille, total 150, sans les packs', x.rows === 'PK202610-1|PHARMA-HOMME COL V NOIR|S|60|01/11/2029|444 / PK202610-1|PHARMA-HOMME COL V NOIR|M|40|01/11/2029|444 / PK202610-1|PHARMA-FEMME COL V NOIR|M|20|01/11/2029|444 / PK202612|PHARMA-HOMME COL V NOIR|XXXL|30|01/01/2030|444 / TOTAL|||150' || x.rows]);
-  r.push(['document « Bon de livraison » dans l\'export ALLOGA, N° modifiable', await p.locator('.xp-doc[data-doc="bl"]').count() === 1 && await p.locator('[data-bl]').inputValue() === '26/030']);
+  r.push(['document « Bon de livraison » dans l\'export ALLOGA, N° modifiable', await p.locator('.xp-doc[data-doc="bl"]').count() === 1 && await p.locator('[data-bl]').inputValue() === '']);
   await p.locator('[data-bl]').fill('26/031'); await p.locator('[data-bl]').dispatchEvent('change');
   r.push(['N° BL saisi gardé avec l\'export (et au rechargement)', await p.evaluate(() => { const d = JSON.parse(JSON.stringify(desiredDocs())); applyDocs(d); return S.exports.find(e => e.id === 'X1').bl; }) === '26/031']);
   r.push(['pas de bon de livraison sur un export NEOLYS', await p.evaluate(() => { S.exports.push({id:'X2', n:9, cl:'NEOLYS', d:'2026-12-12', st:'cours', cartons:[{id:'C9', n:1, kg:1, com:'', it:[]}]}); ui.xp = {id:'X2'}; render(); return document.querySelectorAll('.xp-doc[data-doc="bl"]').length === 0; })]);

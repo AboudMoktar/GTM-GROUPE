@@ -1342,12 +1342,15 @@ function suffixe(){ return ui.xpSansLot ? "_sans_lot" : ""; }
    suivant) et le code labo. N° BL « AA/NNN » : proposé à la suite du dernier, modifiable, gardé avec l'export. Sans les packagings. */
 var BL_EXPEDITEUR = ["Société TEK-TREND", "Rue Sakiet Sidi Youssef", "Sahline 5012 – Monastir – Tunisie", "Tél. : 00216 73 525 567"];
 var BL_CLIENT = "PERCKO 178 Rue du Faubourg Saint Denis – 75010 PARIS", BL_CODE_LABO = "444";
-function blPropose(e){
-  var aa = String(e.d || today()).slice(2, 4), mx = 0;
-  EX().forEach(function(x){ var m = /^(\d{2})\/(\d+)$/.exec(String(x.bl || "").trim()); if (m && m[1] === aa && +m[2] > mx) mx = +m[2]; });
-  return aa + "/" + String(mx + 1).padStart(3, "0");
+/* N° BL = N° de la facture de l'export sans « FA » (FA26/032 → 26/032) ; sans facture : le N° saisi à la main */
+function blFacture(e){
+  if (typeof HOST === "undefined" || !HOST || typeof HOST.apercuFacture !== "function") return "";
+  /* la facture de cet export, sinon celle d'un export du même jour (une seule facture pour NEOLYS + ALLOGA) */
+  var L = [e].concat(exportsDuJour(e).filter(function(x){ return x.id !== e.id; }));
+  for (var i = 0; i < L.length; i++){ try { var F = HOST.apercuFacture(demandeFacture(L[i])); if (F && F.existe && F.numero) return String(F.numero); } catch (x){} }
+  return "";
 }
-function blNumero(e){ return String(e.bl || "").trim() || blPropose(e); }
+function blNumero(e){ var f = blFacture(e); return f ? f.replace(/^[A-Za-z]+\s*/, "") : String(e.bl || "").trim(); }
 function blGrid(e){
   var colis = sansPacks(colisExport(e)), q = {}, cles = [], lo = libOrder();
   colis.forEach(function(c){ c.items.forEach(function(x){ var k = (x.lot || "") + "|" + x.lib + "|" + x.size; if (!(k in q)){ q[k] = 0; cles.push({k:k, lot:x.lot || "", lib:x.lib, size:x.size}); } q[k] += x.q; }); });
@@ -1356,7 +1359,7 @@ function blGrid(e){
   var g = {cols:[15, 34, 8, 12, 15, 12], rows:[], merges:[], plein:true, onePage:false, landscape:false};
   var T = {b:1, sz:11, bg:"D9E1F2", al:"l", bd:"m"}, V = {sz:10.5, al:"l", bd:"t"}, Lb = {b:1, sz:10.5, al:"l", bd:"t", bg:"EEF2F8"}, Vc = {sz:10.5, al:"c", bd:"t"};
   gset(g, 0, 0, "BON DE LIVRAISON", {b:1, sz:18, al:"c"}); gmerge(g, 0, 0, 0, 5); g.rows[0].h = 30;
-  var info = [["N° BL", blNumero(e)], ["Date", dmyL(e.d)], ["N° de lot", lots.join(" / ") || "—"], ["Date d'expiration", lots.map(peremption).filter(Boolean).join(" / ")], ["Code labo", BL_CODE_LABO]];
+  var info = [["N° BL", blNumero(e) || "—"], ["Date", dmyL(e.d)], ["N° de lot", lots.join(" / ") || "—"], ["Date d'expiration", lots.map(peremption).filter(Boolean).join(" / ")], ["Code labo", BL_CODE_LABO]];
   gset(g, 2, 0, "EXPÉDITEUR", T); gset(g, 2, 1, "", T); gmerge(g, 2, 0, 2, 1);
   gset(g, 2, 4, "DESTINATAIRE", T); gset(g, 2, 5, "", T); gmerge(g, 2, 4, 2, 5);
   for (var i = 0; i < 5; i++){
@@ -1378,15 +1381,13 @@ function blGrid(e){
   g.sticky = 13;
   return g;
 }
-/* N° BL gardé avec l'export dès le premier document */
-function blFixer(e){ if (String(e.bl || "").trim()) return; var n = blPropose(e); commit(function(){ e.bl = n; }); }
 function imprimerX(e, quoi, o){
   var colis = colisExport(e), pp = etqChoix(), lot = libelleLots(e), sl = !!ui.xpSansLot, suf = suffixe();
   avecDest(e, function(){
     if (quoi === "fiches") return imprimerDoc(docCartonsHtml(e.cl, colis, pp, lot), etqFormat(), "8mm", titreFichier(e, "Fiches_cartons"));
     if (quoi === "colis"){ var gc = colisageGridX(e, colis, sl); if (o){ gc.landscape = o === "landscape"; gc.fixeOri = true; } var oc = oriUnePage(gc); return imprimerDoc(GRL_CSS + grilleHtml(gc), "A4 " + oc, "10mm", titreFichier(e, "Colisage") + suf); }
     if (quoi === "total"){ if (o) setOri("tot", o); return imprimerDoc(totalHtml(e, colis, sl), "A4 " + ori("tot"), "10mm", titreFichier(e, "Liste_total") + suf); }
-    if (quoi === "bl"){ blFixer(e); return imprimerDoc(GRL_CSS + grilleHtml(blGrid(e)), "A4 portrait", "10mm", nomDocX(e, "bl")); }
+    if (quoi === "bl"){ return imprimerDoc(GRL_CSS + grilleHtml(blGrid(e)), "A4 portrait", "10mm", nomDocX(e, "bl")); }
     if (quoi === "recap"){ if (o) setOri("rec", o); var gr = totalExportGrid(e, colis, sl, true); gr.landscape = ori("rec") === "landscape"; return imprimerDoc(GRL_CSS + grilleHtml(gr), "A4 " + ori("rec"), "10mm", titreRecap(e) + suf); }
     if (quoi === "etat"){ var oe = o || "portrait", ets = etatsCommandes(e); ets.forEach(function(x){ x.grid.landscape = oe === "landscape"; x.grid.fixeOri = true; }); return imprimerDoc(GRL_CSS + ets.map(function(x, i){ return '<div' + (i ? ' class="grl-saut"' : '') + '>' + grilleHtml(x.grid) + '</div>'; }).join(""), "A4 " + oe, "10mm", titreFichier(e, "Etat_commandes")); }
   });
@@ -1407,10 +1408,10 @@ function feuillesDocBrut(e, quoi){
   if (quoi === "colis") return [{name:"Liste de colisage", grid:colisageGridX(e, colis, sl)}];
   if (quoi === "total") return [{name:"Liste total", grid:totalExportGrid(e, colis, sl)}];
   if (quoi === "recap") return [{name:"Récapitulatif", grid:totalExportGrid(e, colis, sl, true)}];
-  if (quoi === "bl"){ blFixer(e); return [{name:"Bon de livraison", grid:blGrid(e)}]; }
+  if (quoi === "bl"){ return [{name:"Bon de livraison", grid:blGrid(e)}]; }
   return etatsCommandes(e).map(function(x){ return {name:"Etat " + x.lot, grid:x.grid}; });
 }
-function nomDocX(e, quoi){ if (quoi === "bl") return nomFichier("BL_" + blNumero(e).replace("/", "-") + "_Export" + e.n + "_" + e.cl); return (quoi === "recap" ? titreRecap(e) : titreFichier(e, DOCS[quoi])) + (quoi === "colis" || quoi === "total" || quoi === "recap" ? suffixe() : ""); }
+function nomDocX(e, quoi){ if (quoi === "bl") return nomFichier("BL_" + (blNumero(e) || "sans_numero").replace("/", "-") + "_Export" + e.n + "_" + e.cl); return (quoi === "recap" ? titreRecap(e) : titreFichier(e, DOCS[quoi])) + (quoi === "colis" || quoi === "total" || quoi === "recap" ? suffixe() : ""); }
 function pdfDoc(e, quoi, o){ avecDest(e, function(){ saveFile(nomDocX(e, quoi) + ".pdf", pdfBuild(feuillesDoc(e, quoi, o).map(function(f){ return f.grid; }))); }); }
 function excelDoc(e, quoi, o){ avecDest(e, function(){ saveFile(nomDocX(e, quoi) + ".xlsx", xlsxBuild(feuillesDoc(e, quoi, o))); }); }
 function niceLabelX(e){
@@ -1436,9 +1437,11 @@ function docsCard(e){
     ["recap", "📑 Récapitulatif du " + dmyL(e.d), "Détaillé, tous les exports de cette date : " + exportsDuJour(e).map(function(x){ return "N°" + x.n + " " + x.cl; }).join(" + "), oriSeg("rec"), "rec"]
   ];
   if (e.cl === "ALLOGA"){
-    var blI = el("input", {type:"text", class:"xp-kg", value:blNumero(e), "data-bl":"1", style:"width:90px", title:"N° du bon de livraison (AA/NNN)"});
-    blI.addEventListener("change", function(){ var v = blI.value.trim(); if (!v){ blI.value = blNumero(e); return; } commit(function(){ e.bl = v; }, "N° BL : " + v); });
-    docs.splice(0, 0, ["bl", "🚚 Bon de livraison", "Par lot et taille, péremption et code labo " + BL_CODE_LABO, el("label", {class:"mut", style:"display:flex;gap:6px;align-items:center;margin-top:4px"}, "N° BL", blI)]);
+    var blF = blFacture(e), blI = el("input", {type:"text", class:"xp-kg", value:blNumero(e), "data-bl":"1", style:"width:90px", placeholder:"AA/NNN",
+      title:blF ? "N° de la facture " + blF + " (sans « FA »)" : "Pas encore de facture : N° à saisir à la main"});
+    if (blF) blI.disabled = true;
+    blI.addEventListener("change", function(){ var v = blI.value.trim(); commit(function(){ if (v) e.bl = v; else delete e.bl; }, v ? "N° BL : " + v : "N° BL effacé"); });
+    docs.splice(0, 0, ["bl", "🚚 Bon de livraison", "Par lot et taille, péremption et code labo " + BL_CODE_LABO, el("label", {class:"mut", style:"display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap"}, "N° BL", blI, el("span", {style:"font-size:12px", text:blF ? "= facture " + blF : "= N° de la facture (pas encore créée)"}))]);
   }
   if (!sansLot) docs.push(["etat", "📊 État des commandes", "Au format de la commande : NEOLYS, ALLOGA, FLÉCHÉS, VESTIAIRES, total, exporté, reste", oriSeg("etat"), "etat"]);
   var L = el("div", {class:"xp-docs"});
@@ -1457,5 +1460,5 @@ function docsCard(e){
   return c;
 }
 /* pour les tests */
-window.pkExports = {blGrid:blGrid, blPropose:blPropose, decalerCartons:decalerCartons, grilleHtml:grilleHtml, recapTotalGrid:recapTotalGrid, colisageGridX:colisageGridX, piecesFacture:piecesFacture, totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
+window.pkExports = {blGrid:blGrid, blNumero:blNumero, decalerCartons:decalerCartons, grilleHtml:grilleHtml, recapTotalGrid:recapTotalGrid, colisageGridX:colisageGridX, piecesFacture:piecesFacture, totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
 })();
