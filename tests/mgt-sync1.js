@@ -41,7 +41,7 @@ const lire = (v) => typeof v === 'string' && v.startsWith('__gtm_json_v1:') ? JS
   }
   const r = [], base = async () => (await admin.database().ref('/groupe1/mgt').once('value')).val();
   const {p, fr} = await session('sysadmin');
-  r.push(['modules V4.6.9_SYNC1 chargés (aperçus, évaluation, statistiques, import d\'offres, commandes fournisseurs)', await fr.evaluate(() => !!(window.MGT_DOCS && window.MGT_OFFRES_EVAL && window.MGT_OFFRES_STATS && window.MGT_OFFRES_IMPORT && window.MGT_OF_PARSE && window.MGT_CF && window.MGT_LP_PARSE && window.GTM_CF_SB && /V4.7.1_A11/.test(MGT_V469.version) && !!window.MGT_VI14))]);
+  r.push(['modules V4.6.9_SYNC1 chargés (aperçus, évaluation, statistiques, import d\'offres, commandes fournisseurs)', await fr.evaluate(() => !!(window.MGT_DOCS && window.MGT_OFFRES_EVAL && window.MGT_OFFRES_STATS && window.MGT_OFFRES_IMPORT && window.MGT_OF_PARSE && window.MGT_CF && window.MGT_LP_PARSE && window.GTM_CF_SB && /V4.7.1_A14B/.test(MGT_V469.version) && !!window.MGT_VI14 && !!window.MGT_A13_ASSISTANT && !!window.MGT_A14_STATS))]);
   { const D = await fr.evaluate(async () => { const pr = MGT_DLG.confirmer('Supprimer cet essai ?\nCeci est un test.'); await new Promise(r => setTimeout(r, 150));
       const v = !!document.querySelector('#mgtDlg .mgtDlgDanger'), lib = (document.querySelector('#mgtDlg [data-dlg="oui"]') || {}).textContent; document.querySelector('#mgtDlg [data-dlg="oui"]').click(); return {v, lib, ok: await pr, al: typeof __mgtAlea === 'function' && __mgtAlea() < 1, c: typeof __mgtC === 'function'}; });
     r.push(['V4.7.1 : fenêtre de confirmation du CRM (Supprimer), hasard sûr, compteur d\'erreurs', D.v && D.lib === 'Supprimer' && D.ok === true && D.al && D.c]); }
