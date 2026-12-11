@@ -1496,6 +1496,15 @@ function appBrandingHTML(){
     : (activeModule === 'gadh' || activeModule === 'gadh-rh' || activeModule === 'gadh-commandes' || activeModule === 'gadh-tableau' || ((activeModule === 'factures' || activeModule === 'machines') && activeSociete === 'gadh')) ? 'gadh' : 'tek';
   return `<div class="logo-wrap" style="align-items:flex-start;"><span style="display:inline-flex;align-items:center;background:#fff;border-radius:9px;padding:3px 9px;">${societeLogo(soc, 34, societeMot(soc), 120)}</span></div>`;
 }
+/* Boutons de la barre du haut (11/12/2026) : Retour = écran précédent (même parcours que le bouton Retour du téléphone),
+   Accueil = choix du module (ou premier écran du module si l'utilisateur n'a qu'un module). */
+function tbRetour(){
+  if(typeof NH !== 'undefined' && NH.init && NH.pile.length > 1){ history.back(); return; }
+  tbAccueil();
+}
+function tbAccueil(){
+  if(peutChangerDeModule()) switchModule(); else renderShell();
+}
 function renderShell(){
   if(activeModule === 'mgt'){
     firebaseChargerALaDemande();   // liste du CRM (catalogue) téléchargée seulement maintenant
@@ -1526,7 +1535,8 @@ function renderShell(){
     <div class="app-body${activeSociete === 'tek' ? ' fond-tek' : ''}">
       <div class="topbar no-print">
         ${appBrandingHTML()}
-        ${peutChangerDeModule() && typeof GTMH_ICO !== 'undefined' ? `<button class="tb-maison" onclick="switchModule()" title="Accueil : choix du module" aria-label="Accueil">${GTMH_ICO.maison}</button>` : ''}
+        <button class="tb-retour" onclick="tbRetour()" title="Retour à l'écran précédent" aria-label="Retour"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+        ${typeof GTMH_ICO !== 'undefined' ? `<button class="tb-maison" onclick="tbAccueil()" title="${peutChangerDeModule() ? 'Accueil : choix du module' : 'Accueil du module'}" aria-label="Accueil">${GTMH_ICO.maison}</button>` : ''}
         <div class="tb-titre" id="tb-titre"></div>
         <div class="user-chip">
           <div class="sync-wrap">

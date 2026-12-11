@@ -44,13 +44,19 @@ html[data-soc]:not([data-theme="dark"]) .sidebar nav button[onclick^="logout"]{c
 html[data-soc]:not([data-theme="dark"]) .sidebar nav button[onclick^="logout"]:hover{background:rgba(255,255,255,.10) !important;}
 
 /* ---------- 3. Barre du haut (ordinateur) ---------- */
-.topbar .tb-maison{display:none;}
+/* Retour + Accueil (11/12/2026) : visibles sur tous les écrans de TEK-TREND et GADH */
+.topbar .tb-retour,.topbar .tb-maison{display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:36px; height:36px; padding:0; border:1px solid rgba(22,119,232,.45); border-radius:9px; background:#1677E8; color:#fff; cursor:pointer;}
+.topbar .tb-retour svg,.topbar .tb-maison svg{width:20px; height:20px;}
+.topbar .tb-retour:hover,.topbar .tb-maison:hover{background:#3B8DF0;}
+.topbar .tb-retour{margin-left:8px;}
+.topbar .tb-maison{margin-left:6px;}
+@media (max-width:1023px){ .topbar .user-chip .user-extra[onclick^="switchModule"]{display:none;} }
 @media (min-width:1024px){
   html[data-soc]:not([data-theme="dark"]) .topbar{height:62px; border-bottom:1px solid #E3EAF4 !important; box-shadow:0 2px 8px rgba(11,31,58,.04) !important;}
   html[data-soc]:not([data-theme="dark"]){--top-h:62px;}
-  html[data-soc] .topbar .tb-maison{display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:40px; height:40px; border:0; border-radius:10px; background:transparent; color:#0B1F3A; cursor:pointer;}
-  html[data-soc] .topbar .tb-maison:hover{background:#EEF4FC;}
-  html[data-soc] .topbar .tb-maison svg{width:26px; height:26px;}
+  html[data-soc] .topbar .tb-retour,html[data-soc] .topbar .tb-maison{display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:40px; height:40px; margin:0; border:0; border-radius:10px; background:transparent; color:#0B1F3A; cursor:pointer;}
+  html[data-soc] .topbar .tb-retour:hover,html[data-soc] .topbar .tb-maison:hover{background:#EEF4FC;}
+  html[data-soc] .topbar .tb-retour svg,html[data-soc] .topbar .tb-maison svg{width:26px; height:26px;}
   html[data-soc]:not([data-theme="dark"]) .topbar .tb-titre{flex:1 1 auto; justify-content:flex-start; margin:0 0 0 6px; gap:12px; font-size:17px; font-weight:700; color:#0B1F3A;}
   html[data-soc] .topbar > .logo-wrap{display:none !important;}
   html[data-soc]:not([data-theme="dark"]) .topbar .tb-titre .tb-soc,
@@ -85,4 +91,4 @@ html[data-soc]:not([data-theme="dark"]) .btn-ghost{border-color:#CBD7E8 !importa
 }
 
 /* ---------- 6. Impression : rien de tout cela ---------- */
-@media print{ .sidebar .gtmh-wm,.topbar .tb-maison{display:none !important;} }
+@media print{ .sidebar .gtmh-wm,.topbar .tb-maison,.topbar .tb-retour{display:none !important;} }
