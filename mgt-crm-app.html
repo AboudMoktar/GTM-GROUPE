@@ -8374,17 +8374,20 @@ html[data-mgt-theme="light"] body .mgtNavSheet button.mgtNavTile.active:not(.sec
   /* Barre du bas : les 4 écrans les plus utilisés + « Menu » qui ouvre TOUS les écrans.
      Avant : 8 boutons dans une barre qui défilait de côté (SAV, Machines, Listing invisibles
      sans glisser) et pas d'Accueil (bouton rond flottant qui cachait le contenu). */
+  /* 11/12/2026 : même barre que le CRM de l'associé (Offres, Calendrier, Tâches, Facturation, Clients, Plus) ;
+     l'Accueil reste le bouton rond et la tuile de « Tous les écrans ». */
   var ITEMS=[
-    ['dashboard','Accueil'],
-    ['clients','Clients'],
     ['offres','Offres'],
     ['calendar','Calendrier'],
-    ['__menu','Menu']
+    ['tasks','Tâches'],
+    ['billing','Facturation'],
+    ['clients','Clients'],
+    ['__menu','Plus']
   ];
-  var PRINCIPAUX=['dashboard','clients','offres','calendar'];
+  var PRINCIPAUX=['offres','calendar','tasks','billing','clients'];
   /* Écrans retirés du menu « Tous les écrans » (demande du 02/11/2026) : Communication, Rendez-vous, Commercial. */
-  var ECRANS_RETIRES=['communication','appointments','commercial'];
-  var ICONE_MENU='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+  var ECRANS_RETIRES=['communication','appointments','commercial','projetos','visits'];   /* + Projets et Visites (11/12/2026) */
+  var ICONE_MENU='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" focusable="false"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
 
   function iconHtml(id){
     if(id==='__menu') return ICONE_MENU;
@@ -24544,7 +24547,7 @@ button[data-tk-tab].on > b{color:#fff!important;opacity:1!important}
 var VERSION='V4.7.1_A2';
 var NOMS={taskPriorityFilter:'Filtrer par importance',taskUserFilter:'Filtrer par personne',taskDateFilter:'Filtrer par date',tkCat:'Filtrer par catégorie',billingYear:'Année',billingClient:'Client',annualMonthJump:'Aller au mois'};
 function nommer(){for(var id in NOMS){var e=document.getElementById(id);if(e&&!e.getAttribute('aria-label')&&!(e.labels&&e.labels.length))e.setAttribute('aria-label',NOMS[id]);}}
-var VISIBLES=['offres','calendar','tasks','billing','clients'];
+var VISIBLES=['offres','calendar','tasks','billing','clients','__menu'];   /* GTM : « Plus » = « Tous les écrans » */
 var PLUS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" focusable="false"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
 function caches(bar){return [].slice.call(bar.querySelectorAll('.mgtBnItem[data-mgt-bn]')).filter(function(b){return VISIBLES.indexOf(b.getAttribute('data-mgt-bn'))<0;});}
 var enCours=false;
