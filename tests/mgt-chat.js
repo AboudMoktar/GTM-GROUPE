@@ -11,7 +11,7 @@ const SDK = path.join(TESTS, 'node_modules', 'firebase'), MDP = 'Test2026ok';
 (async () => {
   admin.initializeApp({projectId: 'demo-gtm-groupe', databaseURL: 'http://127.0.0.1:9000?ns=demo-gtm-groupe'});
   const comptes = {};
-  for (const p of ['sysadmin', 'technico_mgt', 'secretaire_mgt']){ const u = await admin.auth().createUser({email: p + '@tek-trend.app', password: MDP}), d = C.ROLES[p];
+  for (const p of ['sysadmin', 'technico_mgt', 'secretaire_mgt', 'direction']){ const u = await admin.auth().createUser({email: p + '@tek-trend.app', password: MDP}), d = C.ROLES[p];
     comptes[u.uid] = {nom: d.label, username: p, role: d.role, profil: p, groupe: !!d.groupe, societes: d.societes}; }
   await admin.database().ref('/groupe1').set({users_v2: comptes});
   await fetch('http://127.0.0.1:9000/.settings/rules.json?ns=demo-gtm-groupe', {method: 'PUT', headers: {Authorization: 'Bearer owner'}, body: fs.readFileSync(path.join(__dirname, '..', 'database.rules.v2.json'), 'utf8')});
@@ -76,6 +76,12 @@ const SDK = path.join(TESTS, 'node_modules', 'firebase'), MDP = 'Test2026ok';
   await Sx.fr.evaluate(() => { MGT_CHAT.etat().vue = 'liste'; MGT_CHAT.etat().cur = null; }); await Sx.fr.click('#mgtChatBulle'); await Sx.p.waitForTimeout(500); await Sx.p.screenshot({path: '/tmp/nav/chat-tel-liste.png'});
   await Sx.fr.click('[data-mc-salon="general"]'); await Sx.p.waitForTimeout(800); await Sx.p.screenshot({path: '/tmp/nav/chat-tel-general.png'});
   await A.p.screenshot({path: '/tmp/nav/chat-pc.png'});
+  // Direction (lecture seule ailleurs) : écrit dans le chat (11/12/2026)
+  const D = await session('direction');
+  await D.fr.evaluate(() => { MGT_CHAT.ouvrir(); }); await D.p.waitForTimeout(400); await D.fr.click('[data-mc-salon="general"]'); await D.p.waitForTimeout(600);
+  await D.fr.fill('#mcTexte', 'Message de la direction'); await D.fr.click('[data-mc="envoyer"]'); await D.p.waitForTimeout(4000);
+  r.push(['la Direction écrit dans Général (règles Firebase)', /Message de la direction/.test(JSON.stringify((await admin.database().ref('/groupe1/mgt/mgt_chat_messages').once('value')).val()))]);
+  r.push(['la Direction ne peut toujours pas modifier les clients du CRM', await (async () => { try { await D.p.evaluate(() => fbRootRef.child('mgt/mgt_crm_clients/zz').set('x')); return false; } catch(e) { return /permission/i.test(e.message); } })()]);
   r.push(['aucune erreur', err.length === 0]); if (err.length) console.log(err.join('\n'));
   r.forEach(([t, ok]) => console.log((ok ? 'ok   ' : 'ÉCHEC ') + t));
   await b.close(); process.exit(r.every(x => x[1]) ? 0 : 1);

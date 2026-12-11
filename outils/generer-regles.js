@@ -58,8 +58,9 @@ function reglesDossier(dossier){
     const complet = droits[famille + '.*'];
     if(complet){
       const a = condActions(complet.replace('l', ''), null);
-      if(a) ecriture.push(a === 'true' ? P(role) : et([P(role), a]));
-      return;
+      if(a){ ecriture.push(a === 'true' ? P(role) : et([P(role), a])); return; }
+      // Dossier entier en lecture seule (ex. Direction « mgt.* : l ») : les exceptions par ressource
+      // (ex. « mgt.chat : lcm », messagerie du CRM, 11/12/2026) donnent quand même leur écriture.
     }
     const parRess = [];
     ids.forEach(id => {

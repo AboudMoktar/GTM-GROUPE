@@ -142,7 +142,8 @@
       label:'Direction (lecture seule)', role:'viewer', groupe:true, societes:{tek:true, gadh:true, mgt:true},
       aide:'Lecture seule sur les trois sociétés · aucune modification',
       interface:{tek:'*', gadh:'*', mgt:'*'},
-      droits:{'tek.*':'l', 'gadh.*':'l', 'liaison.*':'l', 'mgt.*':'l'}
+      // Exception (11/12/2026) : la Direction peut écrire dans la messagerie interne du CRM MGT.
+      droits:{'tek.*':'l', 'gadh.*':'l', 'liaison.*':'l', 'mgt.*':'l', 'mgt.chat':'lcm'}
     }
   };
   const ORDRE = ['sysadmin', 'responsable', 'secretaire_tek', 'agent_chaine', 'resp_gadh', 'retours_gadh', 'secretaire_gadh', 'technico_mgt', 'secretaire_mgt', 'direction'];
