@@ -17,7 +17,7 @@ const CAPTURES = process.env.CAPTURES || '';
       const L = (ref, des, q, pu) => ({ref, designation:des, qte:q, pu, remise:0});
       const f = {
         a:{type:'facture', numero:'FA26/001', statut:'emise', date:'2026-01-09', clientId:'', client:{nom:'PERCKO'}, lignes:[L('ART001', 'PHARMA-HOMME', 100, 10), L('', 'Transport', 1, 50)], paiements:[{montant:1050, date:'2026-01-20'}], tva:0, timbre:0, devise:'EUR'},
-        b:{type:'facture', numero:'FA26/002', statut:'emise', date:'2026-01-17', clientId:'', client:{nom:'PERCKO'}, lignes:[L('ART001', 'PHARMA-HOMME', 50, 10), L('', 'EXOSQUELETTE', 3, 100), L('', 'Soutien-gorge M A-B', 20, 5)], paiements:[], tva:0, timbre:0, devise:'EUR'},
+        b:{type:'facture', numero:'FA26/002', statut:'emise', date:'2026-01-17', clientId:'', client:{nom:'PERCKO'}, lignes:[L('ART001', 'PHARMA-HOMME', 50, 10), Object.assign(L('PACKAGING', 'Frais PACKAGING', 2190, 1), {pack:true, exp:1}), Object.assign(L('ART0002', 'FRAIS PACKAGINGS', 2190, 1), {emb:1}), L('', 'EXOSQUELETTE', 3, 100), L('', 'Soutien-gorge M A-B', 20, 5)], paiements:[], tva:0, timbre:0, devise:'EUR'},
         c:{type:'facture', numero:'FA26/003', statut:'emise', date:'2026-02-06', clientId:'', client:{nom:'PERCKO'}, lignes:[L('', 'Retour', 0, 0)], paiements:[], tva:0, timbre:0, devise:'EUR'},
         d:{type:'facture', numero:'FA25/040', statut:'emise', date:'2025-12-20', clientId:'', client:{nom:'PERCKO'}, lignes:[L('ART001', 'x', 1, 1)], paiements:[], tva:0, timbre:0, devise:'EUR'}};
       localStorage.setItem(CACHE_PREFIX + factCle('tek', 'factures'), JSON.stringify(f));

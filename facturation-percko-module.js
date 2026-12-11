@@ -457,6 +457,8 @@ function percPiecesFacture(f){
   (f.lignes || []).forEach(l => {
     const q = Number(l.qte) || 0, d = String(l.designation || ''), fm = fam[l.code] || fam[l.ref];
     if(!q) return;
+    // Packagings et frais (11/12/2026) : ce ne sont pas des pièces, jamais comptés dans les quantités
+    if(l.pack || /^PACKAGING$/i.test(String(l.ref || l.code || '')) || /PACKAGING/i.test(d)) return;
     if(fm === 'exo' || /EXOSQUELETTE/i.test(d)) r.exo += q;
     else if(fm === 'sg' || /SOUTIEN|BRASSI/i.test(d)) r.bra += q;
     else if(fm || l.exp || l.emb) r.sv += q;
