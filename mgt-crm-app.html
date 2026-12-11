@@ -19747,7 +19747,9 @@ window.MGT_NOTES={version:VERSION,revision:'V4.6.9V8',taskState:taskState,viewin
 'use strict';
 function hote(){try{var h=window.parent;return(h&&h!==window&&typeof h.getJSON==='function'&&typeof h.setJSON==='function')?h:null;}catch(e){return null;}}
 function err(m,code){var e=new Error(m);e.message=m;if(code)e.code=code;return e;}
-function cle(t){return 'mgt_crm_cf_'+String(t).replace(/^mgt_cf_/,'');}
+function cle(t){t=String(t);return /^mgt_chat_/.test(t)?t:'mgt_crm_cf_'+t.replace(/^mgt_cf_/,'');}   /* GTM 11/12/2026 : messagerie (mgt_chat_*) sous son propre nom */
+function chat(t){return /^mgt_chat_/.test(String(t));}
+var CROCHETS={};   /* contrôles de la messagerie (gtm-chat-adaptateur) : lecture(t,r), insertion(t,r,arr), modification(t,ancien,nouveau) */
 var MEM={};
 function lire(t){var h=hote(),k=cle(t);
   if(h){try{var v=h.getJSON(k,[]);return Array.isArray(v)?v:(v&&typeof v==='object'?Object.keys(v).map(function(x){return v[x];}):[]);}catch(e){return [];}}
@@ -19803,6 +19805,8 @@ Requete.prototype.is=function(c,v){this.filtres.push(function(r){var x=valeur(r,
 Requete.prototype['in']=function(c,l){var s={};(l||[]).forEach(function(v){s[String(v)]=1;});this.filtres.push(function(r){var x=valeur(r,c);return x!=null&&s[String(x)]===1;});return this;};
 Requete.prototype.gte=function(c,v){this.filtres.push(function(r){var x=valeur(r,c);return x!=null&&cmp(x,v)>=0;});return this;};
 Requete.prototype.lte=function(c,v){this.filtres.push(function(r){var x=valeur(r,c);return x!=null&&cmp(x,v)<=0;});return this;};
+Requete.prototype.lt=function(c,v){this.filtres.push(function(r){var x=valeur(r,c);return x!=null&&cmp(x,v)<0;});return this;};
+Requete.prototype.gt=function(c,v){this.filtres.push(function(r){var x=valeur(r,c);return x!=null&&cmp(x,v)>0;});return this;};
 Requete.prototype.order=function(c,o){this.tri.push({c:c,asc:!(o&&o.ascending===false)});return this;};
 Requete.prototype.limit=function(n){this.lim=n;return this;};
 Requete.prototype.single=function(){this.unique=true;return this;};
@@ -19815,21 +19819,24 @@ Requete.prototype.executer=function(){var self=this;return Promise.resolve().the
     return {data:data,error:null};})['catch'](function(e){return {data:null,error:e};});};
 Requete.prototype.faire=function(){var t=this.t,self=this,arr,act={insert:'create',upsert:'edit',update:'edit','delete':'delete'}[this.op];
   var modDroit=/prix/.test(t)?'commandes-prix':'commandes';
-  if(this.op==='select'){if(!droit('commandes','view'))throw interdit();
-    arr=lire(t).filter(function(r){return self.garde(r);});
+  if(this.op==='select'){if(!chat(t)&&!droit('commandes','view'))throw interdit();
+    arr=lire(t).filter(function(r){return self.garde(r)&&(!chat(t)||!CROCHETS.lecture||CROCHETS.lecture(t,r));});
     if(this.tri.length)arr.sort(function(a,b){for(var i=0;i<self.tri.length;i++){var o=self.tri[i],x=a[o.c],y=b[o.c];if(x==null&&y==null)continue;if(x==null)return o.asc?1:-1;if(y==null)return o.asc?-1:1;var d=cmp(x,y);if(d)return o.asc?d:-d;}return 0;});
     if(this.lim!=null)arr=arr.slice(0,this.lim);
     return projeter(t,arr,this.sel);}
-  if(!droit(modDroit,act==='create'&&modDroit==='commandes-prix'?'edit':act))throw interdit();
+  if(!chat(t)&&!droit(modDroit,act==='create'&&modDroit==='commandes-prix'?'edit':act))throw interdit();
+  if(chat(t)&&this.op==='delete')throw interdit();   /* messagerie : rien n'est jamais effacé */
   arr=lire(t);var touches=[],now=maintenant();
   if(this.op==='insert'||this.op==='upsert'){var L=Array.isArray(this.charge)?this.charge:[this.charge];
-    L.forEach(function(o){var r=Object.assign({},o);if(r.id==null)r.id=uuid();if(r.created_at==null)r.created_at=now;r.updated_at=now;
+    L.forEach(function(o){var r=Object.assign({},o);if(r.id==null)r.id=uuid();if(chat(t)&&self.op==='insert'&&arr.some(function(x){return egal(x.id,r.id);}))throw err('duplicate key value violates unique constraint "'+t+'_pkey"','23505');
+      if(chat(t)&&CROCHETS.insertion)CROCHETS.insertion(t,r,arr);if(r.created_at==null)r.created_at=now;r.updated_at=now;
       if(t==='mgt_cf_historique'&&r.ts==null)r.ts=now;if(VERSIONNE[t]&&r.version==null)r.version=1;if(SUPPR_LOGIQUE[t]&&r.deleted_at===undefined)r.deleted_at=null;
       if(self.op==='upsert'){var i=arr.findIndex(function(x){return egal(x.id,r.id);});if(i>=0){arr[i]=Object.assign(arr[i],r);touches.push(arr[i]);return;}}
       var d=doublon(t,r,arr,null);if(d)throw d;arr.push(r);touches.push(r);});
     ecrire(t,arr);}
   else if(this.op==='update'){var p=this.charge||{};
-    arr.forEach(function(r){if(!self.garde(r))return;var n=Object.assign({},r,p);n.updated_at=now;if(VERSIONNE[t])n.version=(+r.version||1)+1;
+    arr.forEach(function(r){if(!self.garde(r))return;if(chat(t)&&CROCHETS.lecture&&!CROCHETS.lecture(t,r))return;var n=Object.assign({},r,p);n.updated_at=now;if(VERSIONNE[t])n.version=(+r.version||1)+1;
+      if(chat(t)&&CROCHETS.modification)CROCHETS.modification(t,r,n);
       var d=doublon(t,n,arr,r);if(d)throw d;Object.assign(r,n);touches.push(r);});
     if(touches.length)ecrire(t,arr);}
   else if(this.op==='delete'){var garde=[];arr.forEach(function(r){(self.garde(r)?touches:garde).push(r);});
@@ -19854,12 +19861,12 @@ function lireFichier(f){return new Promise(function(ok,ko){var r=new FileReader(
 function versBlob(d){var m=/^data:([^;,]*)(;base64)?,(.*)$/.exec(String(d||''));if(!m)return null;var bin=m[2]?atob(m[3]):decodeURIComponent(m[3]),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:m[1]||'application/octet-stream'});}
 function hoteF(){var h=hote();return h&&typeof h.fichierCharger==='function'&&(typeof h.fichierSauverBrut==='function'||typeof h.fichierSauver==='function')?h:null;}
 function seau(b){return {
-  upload:function(chemin,f){return Promise.resolve().then(async function(){if(!droit('commandes','edit'))throw interdit();if(f&&f.size>MAXF)throw err('Fichier trop lourd (6 Mo au maximum).');
+  upload:function(chemin,f){return Promise.resolve().then(async function(){if(b!=='mgt-chat-pieces'&&!droit('commandes','edit'))throw interdit();if(f&&f.size>MAXF)throw err('Fichier trop lourd (6 Mo au maximum).');
       var h=hoteF();if(!h)throw err('Fichiers joints indisponibles : ouvrez le CRM depuis GTM Groupe.');var d=await lireFichier(f);
       await (typeof h.fichierSauverBrut==='function'?h.fichierSauverBrut(fidDe(b,chemin),d):h.fichierSauver(fidDe(b,chemin),d));return {data:{path:chemin},error:null};})['catch'](function(e){return {data:null,error:e};});},
   download:function(chemin){return Promise.resolve().then(async function(){var h=hoteF();if(!h)throw err('Fichiers joints indisponibles.');var d=await h.fichierCharger(fidDe(b,chemin));if(!d)throw err('Fichier introuvable.');return {data:versBlob(d),error:null};})['catch'](function(e){return {data:null,error:e};});},
   remove:function(l){return Promise.resolve().then(async function(){var h=hote();(l||[]).forEach(function(c){try{if(h&&typeof h.fichierEffacer==='function')h.fichierEffacer(fidDe(b,c));}catch(e){}});return {data:null,error:null};});}};}
-window.GTM_CF_SB={from:function(t){return new Requete(String(t));},rpc:rpc,storage:{from:seau},_cle:cle};
+window.GTM_CF_SB={from:function(t){return new Requete(String(t));},rpc:rpc,storage:{from:seau},_cle:cle,_crochets:CROCHETS,_lire:lire};
 
 /* ---------- lecture des PDF et OCR : bibliothèques du site (vendor/), chargées par GTM Groupe ---------- */
 window.GTM_PDFJS=async function(){var h=window.parent;
@@ -22074,6 +22081,427 @@ window.addEventListener('click',function(e){
   e.preventDefault(); e.stopImmediatePropagation(); try{if(typeof toast==='function')toast('Préparation du PDF…');}catch(x){}
   MGT_EXPORTS.chargerPdf().then(function(){b.click();}).catch(function(err){alert('PDF impossible : '+err.message);});
 },true);
+})();
+</script>
+<style id="mgt-chat1-css">
+/* CHAT1 + CHAT2 (pièces jointes) — bulle et panneau du chat interne (styles propres à #mgtChat / #mgtChatBulle ; thèmes clair et sombre) */
+#mgtChatBulle,#mgtChat{--mcb:#fff;--mcf:#1b2433;--mcm:#566377;--mcl:#d3dae4;--mcs:#eef2f7;--mca:#c93200;--mcmoi:#fff1ea}
+html[data-mgt-theme="dark"] #mgtChatBulle,html[data-mgt-theme="dark"] #mgtChat{--mcb:#171c24;--mcf:#eef2f8;--mcm:#a6b1c2;--mcl:#303947;--mcs:#232b37;--mcmoi:#3a2219}
+#mgtChatBulle{all:unset;box-sizing:border-box;position:fixed;right:18px;bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:99050;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;cursor:pointer;background:var(--mca)!important;color:#fff!important;box-shadow:0 6px 18px rgba(0,0,0,.28)}
+#mgtChatBulle[hidden]{display:none}
+#mgtChatBulle:focus-visible{outline:3px solid var(--mcf);outline-offset:3px}
+#mgtChatBulle .mcNb{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:11px;background:#1b2433;color:#fff;font:800 12px/22px system-ui,sans-serif;text-align:center;border:2px solid #fff}
+#mgtChat{position:fixed;z-index:99060;right:0;top:0;bottom:0;width:min(760px,100vw);display:flex;flex-direction:column;background:var(--mcb);color:var(--mcf);box-shadow:-8px 0 28px rgba(0,0,0,.25);font:15px/1.4 system-ui,sans-serif}
+#mgtChat *{box-sizing:border-box}
+#mgtChat .mcHead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--mcl);padding-top:calc(10px + env(safe-area-inset-top,0px))}
+#mgtChat .mcHead strong{font-size:16px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mgtChat .mcEtat{font-size:12px;font-weight:700;white-space:nowrap}
+#mgtChat .mcEtat.ok{color:#15803d}#mgtChat .mcEtat.secours{color:#a16207}#mgtChat .mcEtat.off{color:#b91c1c}
+html[data-mgt-theme="dark"] #mgtChat .mcEtat.ok{color:#86efac}html[data-mgt-theme="dark"] #mgtChat .mcEtat.secours{color:#fcd34d}html[data-mgt-theme="dark"] #mgtChat .mcEtat.off{color:#fca5a5}
+#mgtChat button{all:unset;box-sizing:border-box;cursor:pointer;min-height:40px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;font-size:14px;font-weight:700;background:var(--mcs)!important;color:var(--mcf)!important;border:1px solid var(--mcl)!important}
+#mgtChat button:focus-visible{outline:2px solid var(--mca);outline-offset:2px}
+#mgtChat button.ok{background:var(--mca)!important;color:#fff!important;border-color:var(--mca)!important}
+#mgtChat .mcBandeau{background:#fef3c7;color:#713f12;padding:8px 12px;font-size:13px;font-weight:700}
+#mgtChat .mcErr{background:#fee2e2;color:#7f1d1d;padding:8px 12px;font-size:13px;font-weight:700}
+#mgtChat .mcCorps{flex:1;min-height:0;display:flex}
+#mgtChat .mcListe{width:230px;flex:none;overflow:auto;border-right:1px solid var(--mcl);padding:8px;display:flex;flex-direction:column;gap:4px}
+#mgtChat .mcConv{flex:1;min-width:0;display:flex;flex-direction:column}
+#mgtChat .mcCorps:not(.large) .mcListe{display:none}
+#mgtChat .mcCorps.liste:not(.large) .mcListe{display:flex;width:100%;border:0}
+#mgtChat .mcCorps.liste:not(.large) .mcConv{display:none}
+#mgtChat .mcTitre{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mcm);margin:8px 4px 2px}
+#mgtChat .mcSal{justify-content:space-between!important;width:100%;text-align:left;background:transparent!important;border-color:transparent!important;font-weight:600}
+#mgtChat .mcSal.on{background:var(--mcs)!important;border-color:var(--mcl)!important}
+#mgtChat .mcSal span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mgtChat .mcNouveau{color:var(--mcm)!important}
+#mgtChat .mcNb{min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--mca);color:#fff;font-size:12px;line-height:22px;text-align:center}
+#mgtChat .mcFil{flex:1;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+#mgtChat .mcJour{align-self:center;font-size:12px;font-weight:700;color:var(--mcm);padding:2px 10px;border-radius:10px;background:var(--mcs)}
+#mgtChat .mcMsg{max-width:85%;align-self:flex-start;background:var(--mcs);border:1px solid var(--mcl);border-radius:12px;padding:6px 10px}
+#mgtChat .mcMsg.moi{align-self:flex-end;background:var(--mcmoi)}
+#mgtChat .mcMsg.retire{opacity:.7}
+#mgtChat .mcAut{font-size:12px;font-weight:700;color:var(--mcm)}
+#mgtChat .mcTxt{white-space:normal;overflow-wrap:anywhere;margin-top:2px}
+#mgtChat .mcFiche{margin-top:6px;min-height:34px;font-size:13px}
+#mgtChat .mcRestreint{display:inline-block;font-size:13px;color:var(--mcm)}
+#mgtChat .mcAct{display:flex;gap:6px;margin-top:6px}
+#mgtChat .mcAct button{min-height:32px;font-size:12px;padding:0 8px}
+#mgtChat .mcPlus{align-self:center}
+#mgtChat .mcVide,#mgtChat .mcAide{color:var(--mcm);font-size:14px;margin:8px 0}
+#mgtChat .mcSaisie{border-top:1px solid var(--mcl);padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:6px}
+#mgtChat textarea,#mgtChat input:not([type=checkbox]){width:100%;font:inherit;font-size:15px;padding:8px 10px;border-radius:10px;border:1px solid var(--mcl)!important;background:var(--mcs)!important;color:var(--mcf)!important;resize:vertical}
+#mgtChat .mcBtns{display:flex;gap:8px;justify-content:flex-end}
+#mgtChat .mcChip{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;padding:2px 4px 2px 10px;border-radius:14px;background:var(--mcs);border:1px solid var(--mcl)}
+#mgtChat .mcChip button{min-height:26px;padding:0 8px}
+#mgtChat .mcPick{border-top:1px solid var(--mcl);padding:8px 12px;max-height:45%;overflow:auto;display:flex;flex-direction:column;gap:4px}
+#mgtChat .mcGest{padding:10px 12px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+#mgtChat .mcG{border:1px solid var(--mcl);border-radius:12px;padding:6px 10px 10px}
+#mgtChat .mcG.arch{opacity:.65}
+#mgtChat .mcG legend{font-weight:800;padding:0 4px}
+#mgtChat .mcChk{display:flex;align-items:center;gap:8px;min-height:36px}
+#mgtChat .mcChk input{width:20px;height:20px}
+#mgtChat .mcNew{display:flex;gap:8px}
+@media(max-width:759px){#mgtChat{width:100vw}}
+
+/* ---------- CHAT2 : pièces jointes ---------- */
+#mgtChat .mcPieces{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#mgtChat .mcImg{padding:0!important;min-height:0!important;width:120px;height:90px;overflow:hidden;border-radius:10px!important;background:var(--mcb)!important}
+#mgtChat .mcImg img{width:100%;height:100%;object-fit:cover;display:block;opacity:.35}
+#mgtChat .mcImg img.pret{opacity:1}
+#mgtChat .mcFic{min-height:36px;font-size:13px;max-width:100%;justify-content:flex-start!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mgtChat .mcFics{display:flex;flex-wrap:wrap;gap:6px}
+#mgtChat .mcProg{font-size:13px;font-weight:700;color:var(--mcm)}
+#mgtChat .mcJauge{border:1px solid var(--mcl);border-radius:12px;padding:8px 10px}
+#mgtChat .mcJaugeT{font-size:13px;font-weight:800}
+#mgtChat .mcJaugeB{height:10px;border-radius:5px;background:var(--mcs);margin-top:6px;overflow:hidden}
+#mgtChat .mcJaugeB span{display:block;height:100%;background:#15803d}
+#mgtChat .mcJauge.alerte .mcJaugeT{color:#b91c1c}
+#mgtChat .mcJauge.alerte .mcJaugeB span{background:#b91c1c}
+html[data-mgt-theme="dark"] #mgtChat .mcJauge.alerte .mcJaugeT{color:#fca5a5}
+#mcLb{position:fixed;inset:0;z-index:99100;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;box-sizing:border-box}
+#mcLb img{max-width:100%;max-height:calc(100% - 70px);object-fit:contain;border-radius:8px}
+#mcLb .mcLbBar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;color:#fff;font:600 14px system-ui,sans-serif}
+#mcLb .mcLbBar a,#mcLb .mcLbBar button{all:unset;cursor:pointer;min-height:40px;padding:0 14px;display:inline-flex;align-items:center;border-radius:10px;background:#fff;color:#1b2433;font-weight:800}
+#mcLb .mcLbBar a:focus-visible,#mcLb .mcLbBar button:focus-visible{outline:3px solid #c93200}
+</style>
+<script id="mgt-chat1-js">
+/* =====================================================================
+   MGT CRM V4.6.9_CHAT2 — CHAT INTERNE DE L'ÉQUIPE (CHAT1 + PIÈCES JOINTES)
+   - CHAT2 : 📎 photos (réduites à 1 600 px), PDF, Word, Excel ; GTM : 3 Mo par fichier et 5 fichiers par message ; plafond de 200 Mo vérifié PAR LA BASE ;
+     espace de stockage privé « mgt-chat-pieces » ; un fichier n'est lisible que par ceux qui voient le salon ; rien n'est effacé ;
+     hors ligne : envoi de fichiers refusé (le texte, lui, attend) ; jauge visible du Superviseur / de l'Admin, avis à 90 %.
+   - Salons (Général pour tous ; Commercial, SAV… selon les membres choisis par le Superviseur / l'Admin) et messages privés.
+   - Messages en direct (Supabase Realtime sur mgt_chat_messages) ; si le direct tombe : vérification toutes les 30 s.
+   - 30 derniers messages par salon, « Messages plus anciens » à la demande ; non-lus par salon et sur la bulle.
+   - Lien vers une fiche client : seul l'IDENTIFIANT est enregistré ; le nom n'est affiché qu'à ceux qui voient ce client dans leur CRM.
+   - Son message : modifiable 15 minutes, « retiré » à tout moment (masqué, jamais effacé : aucun droit DELETE dans la base).
+   - Hors ligne : bandeau ; un message envoyé hors ligne attend (⏳) et part au retour du réseau, sans doublon (identifiant fixé d'avance).
+   - Tables mgt_chat_* uniquement (exception validée le 23/11/2026) ; DataManager, SyncManager, authentification et permissions inchangés.
+   ===================================================================== */
+(function(){
+'use strict';
+var VERSION='V4.6.9_CHAT2',MAXF=5,MAXO=3145728,BUCKET='mgt-chat-pieces',LIM=30,POLL=30000,EDIT_MIN=15,KA='mgt_chat_attente_v1',KB='mgt_chat_brouillons_v1';
+var S={fichiers:[],pieces:{},piecesVues:{},urls:{},espace:null,envoiFichiers:null,avis90:false,pret:false,cl:null,me:'',annu:{},salons:[],cur:null,msgs:{},plus:{},nonlus:{},rt:false,chan:null,ouvert:false,vue:'liste',gestion:false,membres:[],clientSel:null,edit:null,busy:false,timer:null,dernierPoll:{}};
+function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function client(){return window.GTM_CHAT_SB||null;}   /* GTM : messagerie rangée dans GTM Groupe (Firebase), voir gtm-chat-adaptateur */
+function clients(){try{return Array.isArray(CLIENTS)?CLIENTS:[];}catch(e){return [];}}
+function say(t){try{if(typeof toast==='function')toast(t);}catch(e){globalThis.__mgtC&&globalThis.__mgtC(353,e)}}
+function uuid(){try{return crypto.randomUUID();}catch(e){return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g,function(){return (__mgtAlea()*16|0).toString(16);});}}
+function lsGet(k,d){try{var v=JSON.parse(localStorage.getItem(k)||'null');return v==null?d:v;}catch(e){return d;}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){globalThis.__mgtC&&globalThis.__mgtC(354,e)}}
+function enLigne(){return navigator.onLine!==false;}
+async function q(p){var r=await p;if(r&&r.error)throw r.error;return r?r.data:null;}
+function $(id){return document.getElementById(id);}
+function hm(ts){var d=new Date(ts);return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);}
+function jour(ts){var d=new Date(ts),a=new Date(),hier=new Date(Date.now()-864e5),k=function(x){return x.toDateString();};
+  return k(d)===k(a)?'Aujourd’hui':k(d)===k(hier)?'Hier':d.toLocaleDateString('fr-FR',{weekday:'long',day:'2-digit',month:'2-digit'});}
+function nomSalon(s){if(!s)return '';if(s.type!=='prive')return s.nom;var o=String(s.cle_prive||'').split('|').filter(function(x){return x&&x!==S.me;})[0];return S.annu[o]||'Membre';}
+function gere(){var u=window.CRM_USER;return !!(u&&(u.is_super||u.is_admin));}
+function salon(id){return S.salons.find(function(s){return s.id===id;})||null;}
+function totalNonLus(){return S.salons.reduce(function(a,s){return a+(S.nonlus[s.id]||0);},0);}
+function nomClient(id){var c=clients().find(function(x){return String(x[fields.id])===String(id);});return c?String(c[fields.name]||''):null;}
+
+/* ---------- chargement ---------- */
+async function charger(){
+  var cl=S.cl;var A=await q(cl.rpc('mgt_chat_annuaire'));S.annu={};(A||[]).forEach(function(x){S.annu[x.user_id]=x.nom;});
+  if(!S.annu[S.me]){S.pret=false;peindre();return false;}
+  var L=await q(cl.from('mgt_chat_salons').select('id,nom,type,tous,cle_prive,archive,ordre').order('ordre',{ascending:true}));
+  /* la base ne renvoie que les salons accessibles (RLS) ; Superviseur / Admin reçoivent aussi les salons archivés (gestion) */
+  S.salonsTous=L||[];S.salons=S.salonsTous.filter(function(s){return !s.archive;});if(gere())await chargerMembres();
+  await nonLus();return true;}
+async function chargerMembres(){S.membres=(await q(S.cl.from('mgt_chat_membres').select('salon_id,user_id,actif')))||[];}
+async function nonLus(){var N=await q(S.cl.rpc('mgt_chat_non_lus'));S.nonlus={};(N||[]).forEach(function(x){S.nonlus[x.salon_id]=+x.n;});
+  if(S.ouvert&&S.cur&&document.visibilityState!=='hidden')S.nonlus[S.cur]=0;}
+var SEL='id,salon_id,auteur,auteur_nom,texte,client_id,created_at,modifie_le,retire';
+async function chargerMessages(sid,avant){
+  var r=S.cl.from('mgt_chat_messages').select(SEL).eq('salon_id',sid);if(avant)r=r.lt('created_at',avant);
+  var L=(await q(r.order('created_at',{ascending:false}).limit(LIM)))||[];S.plus[sid]=L.length===LIM;
+  fusion(sid,L);await chargerPieces(L.map(function(m){return m.id;}));return L.length;}
+/* ---------- pièces jointes ---------- */
+var TYPES={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',pdf:'application/pdf',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+function mimeDe(f){var e=String(f.name||'').split('.').pop().toLowerCase(),t=String(f.type||'').toLowerCase();if(t==='image/jpg')t='image/jpeg';
+  var ok=Object.keys(TYPES).map(function(k){return TYPES[k];});return ok.indexOf(t)>=0?t:(TYPES[e]||null);}
+function taille(n){return n>=1048576?(n/1048576).toFixed(1).replace('.',',')+' Mo':Math.max(1,Math.round(n/1024))+' Ko';}
+function nomSur(n){return String(n||'fichier').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9._-]+/g,'_').replace(/^_+|_+$/g,'').slice(-80)||'fichier';}
+function estImage(t){return t==='image/jpeg'||t==='image/png';}
+/* photo : réduite à 1 600 px de large au plus, JPEG qualité 0,82 ; gardée telle quelle si la réduction n'apporte rien */
+function reduire(f,mime){return new Promise(function(ok){if(!estImage(mime)){ok({blob:f,mime:mime,nom:f.name});return;}var u=URL.createObjectURL(f),im=new Image();
+  im.onload=function(){try{var k=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)),w=Math.round(im.naturalWidth*k),hh=Math.round(im.naturalHeight*k),cv=document.createElement('canvas');cv.width=w;cv.height=hh;
+      var x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,hh);x.drawImage(im,0,0,w,hh);URL.revokeObjectURL(u);
+      cv.toBlob(function(b){if(b&&b.size<f.size)ok({blob:b,mime:'image/jpeg',nom:String(f.name||'photo').replace(/\.[^.]+$/,'')+'.jpg'});else ok({blob:f,mime:mime,nom:f.name});},'image/jpeg',0.82);}
+    catch(e){URL.revokeObjectURL(u);ok({blob:f,mime:mime,nom:f.name});}};
+  im.onerror=function(){URL.revokeObjectURL(u);ok({blob:f,mime:mime,nom:f.name});};im.src=u;});}
+async function ajouterFichiers(liste){var err=[];for(var i=0;i<liste.length;i++){var f=liste[i];
+    if(S.fichiers.length>=MAXF){err.push(MAXF+' fichiers par message au plus.');break;}
+    var mime=mimeDe(f);if(!mime){err.push('« '+f.name+' » : type non autorisé (photos JPG / PNG, PDF, Word, Excel).');continue;}
+    var r=await reduire(f,mime);if(r.blob.size>MAXO){err.push('« '+f.name+' » : fichier trop lourd ('+taille(r.blob.size)+', maximum 3 Mo).');continue;}
+    S.fichiers.push({id:uuid(),blob:r.blob,mime:r.mime,nom:r.nom,taille:r.blob.size,apercu:estImage(r.mime)?URL.createObjectURL(r.blob):null});}
+  if(err.length)erreur(err.join(' '));peindre();}
+async function chargerPieces(ids){ids=(ids||[]).filter(function(id){return !S.piecesVues[id];});if(!ids.length||!S.cl)return;
+  try{for(var i=0;i<ids.length;i+=40){var part=ids.slice(i,i+40),L=(await q(S.cl.from('mgt_chat_pieces').select('id,message_id,nom,type_mime,taille,chemin,statut').in('message_id',part).eq('statut','ok')))||[];
+      part.forEach(function(id){S.piecesVues[id]=1;S.pieces[id]=[];});L.forEach(function(p){S.pieces[p.message_id].push(p);});}}catch(e){globalThis.__mgtC&&globalThis.__mgtC(355,e)}}
+function piecesDuSalon(sid){return (S.msgs[sid]||[]).filter(function(m){return !m.retire&&!m._attente;}).map(function(m){return m.id;});}
+async function urlDe(p){if(S.urls[p.id])return S.urls[p.id];var r=await S.cl.storage.from(BUCKET).download(p.chemin);if(r.error)throw r.error;S.urls[p.id]=URL.createObjectURL(r.data);return S.urls[p.id];}
+function apercus(){document.querySelectorAll('#mgtChat img[data-mc-src]').forEach(function(im){var id=im.dataset.mcSrc,p=trouverPiece(id);if(!p)return;im.removeAttribute('data-mc-src');
+  urlDe(p).then(function(u){im.src=u;im.classList.add('pret');}).catch(function(){im.alt='aperçu indisponible';});});}
+function trouverPiece(id){for(var k in S.pieces){var p=(S.pieces[k]||[]).find(function(x){return x.id===id;});if(p)return p;}return null;}
+async function ouvrirPiece(id){var p=trouverPiece(id);if(!p)return;try{var u=await urlDe(p);
+    if(estImage(p.type_mime)){var lb=document.createElement('div');lb.id='mcLb';lb.setAttribute('role','dialog');lb.setAttribute('aria-label',p.nom);
+      lb.innerHTML='<img alt="'+h(p.nom)+'" src="'+u+'"><div class="mcLbBar"><span>'+h(p.nom)+' · '+taille(p.taille)+'</span><a href="'+u+'" download="'+h(p.nom)+'">Télécharger</a><button type="button">Fermer</button></div>';
+      lb.onclick=function(e){if(e.target.tagName!=='A')lb.remove();};document.body.appendChild(lb);return;}
+    var a=document.createElement('a');a.href=u;a.download=p.nom;if(p.type_mime==='application/pdf'){a.target='_blank';a.rel='noopener';a.removeAttribute('download');}
+    document.body.appendChild(a);a.click();a.remove();}catch(e){erreur('Fichier indisponible : '+(e&&e.message||e));}}
+async function chargerEspace(){try{var r=await q(S.cl.rpc('mgt_chat_espace'));S.espace=r&&r[0]?{u:+r[0].utilise,p:+r[0].plafond}:null;}catch(e){S.espace=null;}return S.espace;}
+function fusion(sid,L){var m=S.msgs[sid]||[],by={};m.forEach(function(x){by[x.id]=x;});L.forEach(function(x){by[x.id]=x;});
+  S.msgs[sid]=Object.keys(by).map(function(k){return by[k];}).sort(function(a,b){return a.created_at<b.created_at?-1:a.created_at>b.created_at?1:0;});}
+async function marquerLu(sid){var m=(S.msgs[sid]||[]).filter(function(x){return !x._attente;}),d=m.length?m[m.length-1].created_at:null;S.nonlus[sid]=0;if(!d)return;
+  try{var u=await q(S.cl.from('mgt_chat_lus').update({dernier_lu:d}).eq('salon_id',sid).eq('user_id',S.me).lt('dernier_lu',d).select('salon_id'));
+    if(!u||!u.length){var ex=await q(S.cl.from('mgt_chat_lus').select('salon_id').eq('salon_id',sid).eq('user_id',S.me));if(!ex||!ex.length)await q(S.cl.from('mgt_chat_lus').insert({salon_id:sid,user_id:S.me,dernier_lu:d}).select('salon_id'));}}catch(e){globalThis.__mgtC&&globalThis.__mgtC(356,e)}}
+
+/* ---------- direct (Realtime) et secours (vérification périodique) ---------- */
+function abonner(){try{if(S.chan)return;S.chan=S.cl.channel('mgt_chat_v1').on('postgres_changes',{event:'*',schema:'public',table:'mgt_chat_messages'},function(p){recu(p);})
+  .subscribe(function(st){S.rt=st==='SUBSCRIBED';peindreEtat();});}catch(e){S.rt=false;}}
+function recu(p){var m=p&&p.new;if(!m||!m.id||!m.salon_id)return;var s=salon(m.salon_id);
+  if(!s){charger().then(function(){peindre();}).catch(function(){});return;}
+  var deja=(S.msgs[m.salon_id]||[]).some(function(x){return x.id===m.id&&!x._attente;});fusion(m.salon_id,[m]);
+  var vu=S.ouvert&&S.cur===m.salon_id&&S.vue==='salon'&&document.visibilityState!=='hidden';
+  if(!deja&&p.eventType!=='UPDATE'&&m.auteur!==S.me&&!m.retire){if(vu)marquerLu(m.salon_id);else{S.nonlus[m.salon_id]=(S.nonlus[m.salon_id]||0)+1;if(!S.ouvert)say('💬 '+(m.auteur_nom||'Message')+' · '+nomSalon(s));}}
+  if(!m.retire&&!S.piecesVues[m.id]){chargerPieces([m.id]).then(function(){peindre();});return;}
+  peindre();}
+async function verifier(){if(!S.pret||S.busy||!enLigne())return;S.busy=true;
+  try{await envoyerAttente();await nonLus();if(S.ouvert&&S.cur){var m=(S.msgs[S.cur]||[]).filter(function(x){return !x._attente;}),d=m.length?m[m.length-1].created_at:null;
+      var r=S.cl.from('mgt_chat_messages').select(SEL).eq('salon_id',S.cur);if(d)r=r.gte('created_at',new Date(new Date(d).getTime()-2*60000).toISOString());
+      fusion(S.cur,(await q(r.order('created_at',{ascending:false}).limit(LIM)))||[]);await chargerPieces(piecesDuSalon(S.cur));if(S.vue==='salon'&&document.visibilityState!=='hidden')await marquerLu(S.cur);}
+    S.erreur=null;}catch(e){S.erreur=String(e&&e.message||e);}finally{S.busy=false;peindre();}}
+function planifier(){clearInterval(S.timer);S.timer=setInterval(function(){if(!S.rt||S.ouvert)verifier();},POLL);}
+
+/* ---------- envoi, attente hors ligne, modification, retrait ---------- */
+async function envoyer(){var t=$('mcTexte'),txt=(t.value||'').trim();if(S.fichiers.length&&S.cur)return envoyerFichiers(txt);if(!txt||!S.cur)return;if(txt.length>4000){erreur('Message trop long (4 000 caractères au plus).');return;}
+  var m={id:uuid(),salon_id:S.cur,texte:txt,client_id:S.clientSel||null};t.value='';S.clientSel=null;brouillon(S.cur,'');
+  var A=lsGet(KA,[]);A.push(m);lsSet(KA,A);fusion(S.cur,[Object.assign({auteur:S.me,auteur_nom:S.annu[S.me],created_at:new Date().toISOString(),_attente:true},m)]);peindre();
+  await envoyerAttente();}
+/* fichiers : 1) pièces déclarées (plafond vérifié par la base) 2) fichiers déposés 3) pièces « ok » 4) message publié (attend si le réseau coupe) */
+async function envoyerFichiers(txt){if(S.envoiFichiers)return;if(!enLigne()){erreur('Hors ligne : les fichiers ne peuvent pas être envoyés. Le texte seul peut partir plus tard.');return;}
+  if(txt.length>4000){erreur('Message trop long (4 000 caractères au plus).');return;}
+  var F=S.fichiers.slice(),tot=F.reduce(function(a,f){return a+f.taille;},0),sid=S.cur,mid=uuid(),cli=S.clientSel||null;
+  var E=await chargerEspace();if(E&&E.u+tot>E.p){erreur('Plafond de 200 Mo atteint : envoi de fichiers bloqué (le texte reste possible). Prévenez le Superviseur.');return;}
+  S.envoiFichiers={n:0,t:F.length};peindre();var faits=[];
+  try{for(var i=0;i<F.length;i++){var f=F[i],chemin=sid+'/'+mid+'/'+f.id+'-'+nomSur(f.nom);S.envoiFichiers.n=i;peindreProgression();
+      await q(S.cl.from('mgt_chat_pieces').insert({id:f.id,message_id:mid,salon_id:sid,nom:f.nom,type_mime:f.mime,taille:f.taille,chemin:chemin}).select('id'));
+      var up=await S.cl.storage.from(BUCKET).upload(chemin,f.blob,{contentType:f.mime,upsert:false});if(up.error)throw up.error;
+      var ok=await q(S.cl.from('mgt_chat_pieces').update({statut:'ok'}).eq('id',f.id).select('id,message_id,nom,type_mime,taille,chemin,statut'));faits=faits.concat(ok||[]);}}
+  catch(e){S.envoiFichiers=null;var m=String(e&&e.message||e);erreur(/plafond/i.test(m)?'Plafond de 200 Mo atteint : envoi de fichiers bloqué (le texte reste possible). Prévenez le Superviseur.':'Envoi des fichiers impossible : '+m+' — rien n’a été publié.');peindre();return;}
+  S.pieces[mid]=faits;S.piecesVues[mid]=1;faits.forEach(function(p){var f=F.find(function(x){return x.id===p.id;});if(f&&f.apercu)S.urls[p.id]=f.apercu;});
+  S.fichiers=[];S.envoiFichiers=null;var t=$('mcTexte');if(t)t.value='';S.clientSel=null;brouillon(sid,'');
+  var m={id:mid,salon_id:sid,texte:txt||('📎 '+F.map(function(f){return f.nom;}).join(', ')).slice(0,4000),client_id:cli};
+  var A=lsGet(KA,[]);A.push(m);lsSet(KA,A);fusion(sid,[Object.assign({auteur:S.me,auteur_nom:S.annu[S.me],created_at:new Date().toISOString(),_attente:true},m)]);peindre();
+  await envoyerAttente();E=await chargerEspace();if(E&&E.u>=0.9*E.p)say('Pièces jointes : '+taille(E.u)+' utilisés sur 200 Mo (plus de 90 %).');}
+function peindreProgression(){var b=$('mcProg');if(b&&S.envoiFichiers)b.textContent='Envoi des fichiers… '+(S.envoiFichiers.n+1)+' / '+S.envoiFichiers.t;}
+async function envoyerAttente(){if(!enLigne()||!S.cl)return;var A=lsGet(KA,[]);if(!A.length)return;var reste=[];
+  for(var i=0;i<A.length;i++){var m=A[i];try{var r=await q(S.cl.from('mgt_chat_messages').insert(m).select(SEL));(S.msgs[m.salon_id]||[]).forEach(function(x){if(x.id===m.id)delete x._attente;});fusion(m.salon_id,r||[]);}
+    catch(e){if(e&&(e.code==='23505'||/duplicate/i.test(e.message||''))){(S.msgs[m.salon_id]||[]).forEach(function(x){if(x.id===m.id)delete x._attente;});continue;}
+      if(e&&(e.code==='42501'||/row-level|violates/i.test(e.message||''))){S.msgs[m.salon_id]=(S.msgs[m.salon_id]||[]).filter(function(x){return x.id!==m.id;});erreur('Message refusé : vous n’avez pas accès à ce salon.');continue;}
+      reste.push(m);}}
+  lsSet(KA,reste);if(S.cur&&!reste.length)marquerLu(S.cur);peindre();}
+async function modifier(id,txt){txt=(txt||'').trim();if(!txt)return;try{var r=await q(S.cl.from('mgt_chat_messages').update({texte:txt}).eq('id',id).select(SEL));fusion(S.cur,r||[]);S.edit=null;peindre();}
+  catch(e){erreur(/15 minutes/.test(e&&e.message||'')?'Modification possible pendant 15 minutes seulement.':'Modification impossible : '+(e&&e.message||e));}}
+async function retirer(id){if(!await MGT_DLG.confirmer('Retirer ce message ? Il sera masqué pour tous (il reste conservé dans la base).'))return;
+  try{var r=await q(S.cl.from('mgt_chat_messages').update({retire:true}).eq('id',id).select(SEL));fusion(S.cur,r||[]);peindre();}catch(e){erreur('Retrait impossible : '+(e&&e.message||e));}}
+function brouillon(sid,v){var B=lsGet(KB,{});if(v)B[sid]=v;else delete B[sid];lsSet(KB,B);}
+function erreur(t){S.msgErr=t;peindre();setTimeout(function(){if(S.msgErr===t){S.msgErr=null;peindre();}},6000);}
+
+/* ---------- ouverture d'un salon, privé, fiche client ---------- */
+async function ouvrirSalon(sid){if(S.cur!==sid){S.fichiers.forEach(function(f){if(f.apercu&&!Object.keys(S.urls).some(function(k){return S.urls[k]===f.apercu;}))URL.revokeObjectURL(f.apercu);});S.fichiers=[];}S.cur=sid;S.vue='salon';S.edit=null;S.clientSel=null;peindre();
+  try{if(!S.msgs[sid])await chargerMessages(sid);await marquerLu(sid);}catch(e){erreur('Lecture impossible : '+(e&&e.message||e));}peindre();
+  var t=$('mcTexte');if(t){t.value=lsGet(KB,{})[sid]||'';if(matchMedia('(pointer:fine)').matches)t.focus();}}
+async function nouveauPrive(uid){try{var sid=await q(S.cl.rpc('mgt_chat_prive',{p_autre:uid}));await charger();await ouvrirSalon(sid);}catch(e){erreur('Conversation impossible : '+(e&&e.message||e));}}
+function ouvrirFiche(cid){if(!nomClient(cid)){say('Fiche client non accessible avec votre compte.');return;}fermer();try{if(typeof openModule==='function')openModule('clients');}catch(e){globalThis.__mgtC&&globalThis.__mgtC(357,e)}
+  setTimeout(function(){try{openClientById(cid);}catch(e){say('Fiche client introuvable.');}},60);}
+
+/* ---------- gestion des salons (Superviseur / Admin) ---------- */
+async function creerSalon(nom){nom=(nom||'').trim();if(!nom)return;try{await q(S.cl.from('mgt_chat_salons').insert({nom:nom,type:'salon',ordre:50}).select('id'));await charger();peindre();}catch(e){erreur('Création impossible : '+(e&&e.message||e));}}
+async function basculerMembre(sid,uid,on){var ex=S.membres.find(function(m){return m.salon_id===sid&&m.user_id===uid;});
+  try{if(ex)await q(S.cl.from('mgt_chat_membres').update({actif:on,modifie_le:new Date().toISOString()}).eq('salon_id',sid).eq('user_id',uid).select('salon_id'));
+    else await q(S.cl.from('mgt_chat_membres').insert({salon_id:sid,user_id:uid,actif:on}).select('salon_id'));await chargerMembres();}catch(e){erreur('Modification impossible : '+(e&&e.message||e));}peindre();}
+async function archiver(sid,on){if(on&&!await MGT_DLG.confirmer('Archiver ce salon ? Il disparaît pour tous ; ses messages sont conservés.'))return;
+  try{await q(S.cl.from('mgt_chat_salons').update({archive:on}).eq('id',sid).select('id'));await charger();if(S.cur===sid&&on)S.cur=null;}catch(e){erreur('Modification impossible : '+(e&&e.message||e));}peindre();}
+
+/* ---------- affichage ---------- */
+function bulle(){var b=$('mgtChatBulle');if(!b){b=document.createElement('button');b.type='button';b.id='mgtChatBulle';b.setAttribute('aria-label','Chat de l’équipe');b.onclick=function(){S.ouvert?fermer():ouvrir();};document.body.appendChild(b);}
+  b.hidden=!S.pret;var n=totalNonLus();b.innerHTML='<span aria-hidden="true">💬</span>'+(n?'<span class="mcNb">'+(n>99?'99+':n)+'</span>':'');b.title=n?n+' message(s) non lu(s)':'Chat de l’équipe';}
+function ouvrir(){S.ouvert=true;if(!S.cur||!salon(S.cur)){S.vue='liste';}peindre();if(S.cur&&S.vue==='salon')ouvrirSalon(S.cur);verifier();}
+function fermer(){var t=$('mcTexte');if(t&&S.cur)brouillon(S.cur,t.value);S.ouvert=false;S.gestion=false;var p=$('mgtChat');if(p)p.remove();bulle();}
+function peindreEtat(){var e=$('mcEtat');if(!e)return;var on=enLigne();e.className='mcEtat '+(on?(S.rt?'ok':'secours'):'off');var court=!matchMedia('(min-width:760px)').matches;e.textContent=on?(S.rt?'● en direct':(court?'● en ligne':'● en ligne (vérification toutes les 30 s)')):'● hors ligne';e.title=on&&!S.rt?'Direct indisponible : vérification des messages toutes les 30 secondes':'';}
+function listeHtml(){var sal=S.salons.filter(function(s){return s.type!=='prive';}),pri=S.salons.filter(function(s){return s.type==='prive';}).sort(function(a,b){return nomSalon(a).localeCompare(nomSalon(b),'fr');});
+  var li=function(s){var n=S.nonlus[s.id]||0;return '<button type="button" class="mcSal'+(s.id===S.cur?' on':'')+'" data-mc-salon="'+s.id+'"><span>'+(s.type==='prive'?'@ ':'# ')+h(nomSalon(s))+'</span>'+(n?'<b class="mcNb">'+n+'</b>':'')+'</button>';};
+  return '<div class="mcTitre">Salons</div>'+sal.map(li).join('')+'<div class="mcTitre">Privés</div>'+pri.map(li).join('')+'<button type="button" class="mcSal mcNouveau" data-mc="prive">+ Nouveau message privé</button>'
+    +(gere()?'<button type="button" class="mcSal mcNouveau" data-mc="gestion">⚙ Gérer les salons</button>':'');}
+function messagesHtml(){var s=salon(S.cur);if(!s)return '<p class="mcVide">Choisissez un salon.</p>';var L=S.msgs[S.cur]||[],out='',j='';
+  if(S.plus[S.cur])out+='<button type="button" class="mcPlus" data-mc="plus">↑ Messages plus anciens</button>';
+  if(!L.length)out+='<p class="mcVide">Aucun message pour l’instant.</p>';
+  L.forEach(function(m){var dj=jour(m.created_at);if(dj!==j){j=dj;out+='<div class="mcJour">'+h(dj)+'</div>';}var moi=m.auteur===S.me,age=(Date.now()-new Date(m.created_at).getTime())/60000;
+    out+='<div class="mcMsg'+(moi?' moi':'')+(m.retire?' retire':'')+'" data-mc-id="'+m.id+'"><div class="mcAut">'+h(moi?'Vous':(m.auteur_nom||S.annu[m.auteur]||'Membre'))+' · '+hm(m.created_at)+(m.modifie_le&&!m.retire?' · modifié':'')+(m._attente?' · ⏳ en attente d’envoi':'')+'</div>';
+    if(m.retire)out+='<div class="mcTxt"><i>message retiré</i></div>';
+    else if(S.edit===m.id)out+='<textarea class="mcEditT" id="mcEditT" maxlength="4000">'+h(m.texte)+'</textarea><div class="mcAct"><button type="button" data-mc="editok">Enregistrer</button><button type="button" data-mc="editno">Annuler</button></div>';
+    else{out+='<div class="mcTxt">'+h(m.texte).replace(/\n/g,'<br>')+'</div>';
+      var P=S.pieces[m.id]||[];if(P.length){out+='<div class="mcPieces">'+P.map(function(p){return estImage(p.type_mime)
+          ?'<button type="button" class="mcImg" data-mc-piece="'+p.id+'" aria-label="Agrandir '+h(p.nom)+'"><img alt="'+h(p.nom)+'"'+(S.urls[p.id]?' class="pret" src="'+S.urls[p.id]+'"':' data-mc-src="'+p.id+'"')+'></button>'
+          :'<button type="button" class="mcFic" data-mc-piece="'+p.id+'">'+(p.type_mime==='application/pdf'?'📄':/sheet|excel/.test(p.type_mime)?'📊':'📝')+' '+h(p.nom)+' · '+taille(p.taille)+'</button>';}).join('')+'</div>';}
+      if(m.client_id){var nc=nomClient(m.client_id);out+=nc?'<button type="button" class="mcFiche" data-mc-fiche="'+h(m.client_id)+'">↪ Fiche : '+h(nc)+'</button>':'<span class="mcFiche mcRestreint">↪ fiche client (accès restreint)</span>';}
+      if(moi&&!m._attente)out+='<div class="mcAct">'+(age<EDIT_MIN?'<button type="button" data-mc-edit="'+m.id+'">Modifier</button>':'')+'<button type="button" data-mc-ret="'+m.id+'">Retirer</button></div>';}
+    out+='</div>';});
+  return out;}
+function gestionHtml(){var T=(S.salonsTous||[]).filter(function(s){return s.type==='salon';}),U=Object.keys(S.annu).sort(function(a,b){return S.annu[a].localeCompare(S.annu[b],'fr');});
+  var E=S.espace,pc=E?Math.min(100,Math.round(E.u/E.p*100)):null,jauge=E?'<div class="mcJauge'+(pc>=90?' alerte':'')+'"><div class="mcJaugeT">Pièces jointes : '+taille(E.u).replace(' Ko',' Ko')+' / 200 Mo ('+pc+' %)'+(pc>=100?' — envoi de fichiers bloqué':pc>=90?' — bientôt plein':'')+'</div><div class="mcJaugeB"><span style="width:'+pc+'%"></span></div></div>':'';
+  return '<div class="mcGest">'+jauge+'<p class="mcAide">Général est ouvert à tous. Pour les autres salons, cochez les membres. Superviseur et Admin voient tous les salons (jamais les messages privés).</p>'
+    +T.map(function(s){return '<fieldset class="mcG'+(s.archive?' arch':'')+'"><legend># '+h(s.nom)+(s.archive?' (archivé)':'')+'</legend>'
+      +(s.tous?'<p class="mcAide">Tous les comptes actifs.</p>':U.map(function(u){var m=S.membres.find(function(x){return x.salon_id===s.id&&x.user_id===u;});return '<label class="mcChk"><input type="checkbox" data-mc-mb="'+s.id+'|'+u+'"'+(m&&m.actif?' checked':'')+'> '+h(S.annu[u])+'</label>';}).join(''))
+      +(s.tous?'':'<button type="button" data-mc-arch="'+s.id+'|'+(s.archive?'0':'1')+'">'+(s.archive?'Rétablir':'Archiver')+'</button>')+'</fieldset>';}).join('')
+    +'<div class="mcNew"><input id="mcNomSalon" maxlength="60" placeholder="Nom du nouveau salon"><button type="button" data-mc="creer">Créer</button></div></div>';}
+function priveHtml(){return '<div class="mcGest"><p class="mcAide">Écrire en privé à :</p>'+Object.keys(S.annu).filter(function(u){return u!==S.me;}).sort(function(a,b){return S.annu[a].localeCompare(S.annu[b],'fr');})
+  .map(function(u){return '<button type="button" class="mcSal" data-mc-prive="'+u+'">@ '+h(S.annu[u])+'</button>';}).join('')+'</div>';}
+function clientPickHtml(){return '<div class="mcPick" id="mcPick"><input id="mcPickQ" placeholder="Rechercher un client…" autocomplete="off"><div id="mcPickL"></div><button type="button" data-mc="pickno">Fermer</button></div>';}
+function pickListe(){var v=String(($('mcPickQ')||{}).value||'').toLowerCase().trim(),L=clients().filter(function(c){return !v||String(c[fields.name]||'').toLowerCase().indexOf(v)>=0;}).slice(0,30);
+  var e=$('mcPickL');if(e)e.innerHTML=L.map(function(c){return '<button type="button" class="mcSal" data-mc-pick="'+h(c[fields.id])+'">'+h(c[fields.name])+'</button>';}).join('')||'<p class="mcVide">Aucun client.</p>';}
+function peindre(){bulle();if(!S.ouvert)return;var p=$('mgtChat');
+  if(!p){p=document.createElement('aside');p.id='mgtChat';p.setAttribute('role','dialog');p.setAttribute('aria-label','Chat de l’équipe');document.body.appendChild(p);brancher(p);}
+  var t=$('mcTexte'),garde=t?t.value:null,s=salon(S.cur),corps,titre;
+  if(S.gestion){titre='Gérer les salons';corps=gestionHtml();}else if(S.vue==='prive'){titre='Nouveau message privé';corps=priveHtml();}
+  else if(S.vue==='salon'&&s){titre=(s.type==='prive'?'@ ':'# ')+nomSalon(s);corps='<div class="mcFil" id="mcFil">'+messagesHtml()+'</div>'
+    +'<div class="mcSaisie">'+(S.clientSel?'<span class="mcChip">↪ '+h(nomClient(S.clientSel)||'client')+' <button type="button" data-mc="clino" aria-label="Retirer le lien client">×</button></span>':'')
+    +(S.fichiers.length?'<div class="mcFics">'+S.fichiers.map(function(f){return '<span class="mcChip">'+(f.apercu?'🖼':'📎')+' '+h(f.nom)+' ('+taille(f.taille)+')'+(S.envoiFichiers?'':' <button type="button" data-mc-fx="'+f.id+'" aria-label="Retirer ce fichier">×</button>')+'</span>';}).join('')+'</div>':'')
+    +(S.envoiFichiers?'<div class="mcProg" id="mcProg" role="status">Envoi des fichiers… '+(S.envoiFichiers.n+1)+' / '+S.envoiFichiers.t+'</div>':'')
+    +'<textarea id="mcTexte" rows="2" maxlength="4000" placeholder="Écrire un message…"></textarea><input type="file" id="mcFichier" multiple hidden accept="image/jpeg,image/png,image/*,.jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx"><div class="mcBtns"><button type="button" data-mc="fichier" title="Joindre un fichier (photo, PDF, Word, Excel ; 3 Mo au plus)">📎 Fichier</button><button type="button" data-mc="client" title="Lier une fiche client">👤 Client</button><button type="button" class="ok" data-mc="envoyer">Envoyer</button></div></div>';}
+  else{titre='Chat MGT';corps='<p class="mcVide">Choisissez un salon.</p>';}
+  var large=matchMedia('(min-width:760px)').matches;
+  p.innerHTML='<div class="mcHead">'+((!large&&(S.vue!=='liste'||S.gestion))?'<button type="button" data-mc="retour" aria-label="Retour">‹</button>':'')+'<strong>'+h(titre)+'</strong><span id="mcEtat"></span><button type="button" data-mc="fermer" aria-label="Fermer">✕</button></div>'
+    +(enLigne()?'':'<div class="mcBandeau">Hors ligne : chat indisponible. Vos messages partiront au retour du réseau.</div>')+(S.msgErr?'<div class="mcErr" role="alert">'+h(S.msgErr)+'</div>':'')
+    +'<div class="mcCorps'+(large?' large':'')+(S.vue==='liste'&&!S.gestion?' liste':'')+'"><nav class="mcListe">'+listeHtml()+'</nav><section class="mcConv">'+corps+'</section></div>';
+  peindreEtat();var nt=$('mcTexte');if(nt){nt.value=garde!=null?garde:(lsGet(KB,{})[S.cur]||'');}var f=$('mcFil');if(f&&!S.garderDefil)f.scrollTop=f.scrollHeight;S.garderDefil=false;apercus();}
+function brancher(p){
+  p.addEventListener('click',async function(e){var b=e.target.closest('button');if(!b)return;var d=b.dataset;
+    if(d.mcSalon){S.gestion=false;ouvrirSalon(d.mcSalon);return;}if(d.mcPrive){S.gestion=false;nouveauPrive(d.mcPrive);return;}if(d.mcFiche){ouvrirFiche(d.mcFiche);return;}
+    if(d.mcEdit){S.edit=d.mcEdit;peindre();var x=$('mcEditT');if(x)x.focus();return;}if(d.mcRet){retirer(d.mcRet);return;}
+if(d.mcArch){var z=d.mcArch.split('|');archiver(z[0],z[1]==='1');return;}
+    if(d.mcPiece){ouvrirPiece(d.mcPiece);return;}if(d.mcFx){var fx=S.fichiers.find(function(x){return x.id===d.mcFx;});S.fichiers=S.fichiers.filter(function(x){return x.id!==d.mcFx;});if(fx&&fx.apercu)URL.revokeObjectURL(fx.apercu);peindre();return;}
+    if(d.mcPick){S.clientSel=d.mcPick;var pk=$('mcPick');if(pk)pk.remove();peindre();return;}
+    switch(d.mc){case 'fermer':fermer();break;case 'retour':S.gestion=false;S.vue='liste';peindre();break;case 'envoyer':envoyer();break;
+      case 'plus':S.garderDefil=true;try{await chargerMessages(S.cur,(S.msgs[S.cur]||[])[0].created_at);}catch(x){globalThis.__mgtC&&globalThis.__mgtC(358,x)}peindre();break;
+      case 'prive':S.gestion=false;S.vue='prive';peindre();break;case 'gestion':S.gestion=true;S.vue='gestion';await chargerMembres().catch(function(){});await chargerEspace();peindre();break;
+      case 'fichier':if(!S.envoiFichiers){var fi=$('mcFichier');if(fi){fi.value='';fi.click();}}break;
+      case 'creer':creerSalon(($('mcNomSalon')||{}).value);break;case 'editok':modifier(S.edit,($('mcEditT')||{}).value);break;case 'editno':S.edit=null;peindre();break;
+      case 'client':if(!$('mcPick')){var c=p.querySelector('.mcSaisie');c.insertAdjacentHTML('beforebegin',clientPickHtml());pickListe();$('mcPickQ').focus();}break;
+      case 'pickno':var pk2=$('mcPick');if(pk2)pk2.remove();break;case 'clino':S.clientSel=null;peindre();break;}});
+  p.addEventListener('change',function(e){var c=e.target;if(c.id==='mcFichier'&&c.files&&c.files.length){var t=$('mcTexte');if(t&&S.cur)brouillon(S.cur,t.value);ajouterFichiers([].slice.call(c.files));return;}if(c.dataset&&c.dataset.mcMb){var a=c.dataset.mcMb.split('|');basculerMembre(a[0],a[1],c.checked);}});
+  p.addEventListener('input',function(e){if(e.target.id==='mcPickQ')pickListe();if(e.target.id==='mcTexte'&&S.cur)brouillon(S.cur,e.target.value);});
+  p.addEventListener('keydown',function(e){if(e.target.id==='mcTexte'&&e.key==='Enter'&&!e.shiftKey&&matchMedia('(pointer:fine)').matches){e.preventDefault();envoyer();}if(e.key==='Escape'){var lb=$('mcLb');if(lb){lb.remove();return;}var pk=$('mcPick');if(pk)pk.remove();else fermer();}});}
+
+/* ---------- démarrage ---------- */
+async function demarrer(){var u=window.CRM_USER,cl=client();if(!u||!u.user_id||!cl)return false;S.cl=cl;S.me=String(u.user_id);
+  try{if(!(await charger()))return false;S.pret=true;if(gere()){chargerEspace().then(function(E){if(E&&E.u>=0.9*E.p&&!S.avis90){S.avis90=true;say('Chat : pièces jointes '+taille(E.u)+' sur 200 Mo (plus de 90 %).');}});}abonner();planifier();bulle();await envoyerAttente();return true;}catch(e){S.pret=false;S.erreur=String(e&&e.message||e);bulle();return false;}}
+document.addEventListener('mgt-crm-user-ready',function(){setTimeout(demarrer,3000);});
+window.addEventListener('online',function(){peindre();setTimeout(verifier,1500);});window.addEventListener('offline',function(){peindre();});
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&S.pret)verifier();});
+window.MGT_CHAT={version:VERSION,demarrer:demarrer,verifier:verifier,ouvrir:ouvrir,fermer:fermer,etat:function(){return S;},_recu:recu,_ajouterFichiers:ajouterFichiers,espace:chargerEspace};
+})();
+</script>
+<script id="gtm-chat-adaptateur">
+/* =====================================================================
+   GTM (11/12/2026) — MESSAGERIE INTERNE de l'associé (V4.6.9_CHAT2) branchée sur GTM Groupe (Firebase)
+   au lieu de Supabase. Le code du chat (mgt-chat1-js) est repris tel quel ; ici :
+   - client compatible GTM_CHAT_SB : tables mgt_chat_* rangées dans le dossier mgt de GTM Groupe,
+     UNE FICHE PAR MESSAGE (hors-ligne-module.js) : deux personnes qui écrivent en même temps
+     ne s'effacent jamais ; rien n'est supprimé (un message « retiré » est seulement masqué) ;
+   - « en direct » : les messages arrivent par l'écoute Firebase déjà ouverte par GTM Groupe ;
+     le chat regarde la mémoire locale toutes les 2 s (aucune lecture de plus sur Firebase) ;
+   - salons : Général (tous), Commercial, SAV créés une seule fois (identifiants fixes) ; autres salons
+     et membres gérés par l'administrateur (profils sysadmin / technico_mgt) ; privés entre deux comptes ;
+   - pièces jointes : fichiers/<id> de GTM Groupe (comme les PDF des offres), 3 Mo par fichier,
+     200 Mo au total pour la messagerie (forfait gratuit Firebase : 1 Go) ;
+   - annuaire : chaque compte s'inscrit à sa première ouverture ; l'administrateur ajoute aussi
+     tous les comptes qui ont accès à MGT.
+   Ce que voit chacun est filtré ici (salons dont il est membre, ses privés) ; les règles Firebase
+   donnent à tous les comptes MGT l'accès au dossier de la messagerie.
+   Aucune donnée dans ce fichier.
+   ===================================================================== */
+(function(){
+'use strict';
+var SB=window.GTM_CF_SB;if(!SB)return;
+var PLAFOND=200*1048576;
+function moi(){var u=window.CRM_USER;return u&&u.user_id?String(u.user_id):'';}
+function gere(){var u=window.CRM_USER;return !!(u&&(u.is_super||u.is_admin));}
+function err(m,code){var e=new Error(m);if(code)e.code=code;return e;}
+function lire(t){try{return SB._lire(t)||[];}catch(e){return [];}}
+function membreDe(sid,uid){return lire('mgt_chat_membres').some(function(m){return m.salon_id===sid&&m.user_id===uid&&m.actif;});}
+function salonVisible(s){if(!s)return false;var me=moi();
+  if(s.type==='prive')return String(s.cle_prive||'').split('|').indexOf(me)>=0;
+  if(s.archive&&!gere())return false;
+  return !!s.tous||gere()||membreDe(s.id,me);}
+var cacheVis={sig:'',ids:{}};
+function salonsVisibles(){var S=lire('mgt_chat_salons'),M=lire('mgt_chat_membres'),sig=moi()+'|'+S.length+'|'+M.length+'|'+JSON.stringify(S.map(function(s){return [s.id,s.archive];}))+JSON.stringify(M.map(function(m){return [m.salon_id,m.user_id,m.actif];}));
+  if(sig===cacheVis.sig)return cacheVis.ids;var ids={};S.forEach(function(s){if(salonVisible(s))ids[s.id]=1;});cacheVis={sig:sig,ids:ids};return ids;}
+SB._crochets.lecture=function(t,r){
+  if(t==='mgt_chat_salons')return salonVisible(r);
+  if(t==='mgt_chat_messages'||t==='mgt_chat_pieces')return !!salonsVisibles()[r.salon_id];
+  if(t==='mgt_chat_lus')return r.user_id===moi();
+  return true;};
+SB._crochets.insertion=function(t,r){var me=moi();if(!me)throw err('permission denied','42501');
+  if(t==='mgt_chat_messages'){if(!salonsVisibles()[r.salon_id])throw err('permission denied (row-level security)','42501');
+    r.auteur=me;r.auteur_nom=(window.CRM_USER&&window.CRM_USER.nom)||me;r.created_at=new Date().toISOString();r.modifie_le=null;r.retire=false;
+    r.texte=String(r.texte||'').slice(0,4000);}
+  else if(t==='mgt_chat_pieces'){if(!salonsVisibles()[r.salon_id])throw err('permission denied (row-level security)','42501');
+    var u=lire('mgt_chat_pieces').reduce(function(a,p){return a+(+p.taille||0);},0);if(u+(+r.taille||0)>PLAFOND)throw err('plafond de la messagerie atteint');r.statut=r.statut||'attente';r.auteur=me;}
+  else if(t==='mgt_chat_salons'){if(!gere())throw err('permission denied','42501');r.type='salon';r.tous=false;r.archive=false;}
+  else if(t==='mgt_chat_membres'){if(!gere())throw err('permission denied','42501');}
+  else if(t==='mgt_chat_lus'){r.user_id=me;}};
+SB._crochets.modification=function(t,a,n){var me=moi();
+  if(t==='mgt_chat_messages'){if(a.auteur!==me)throw err('permission denied','42501');
+    ['id','salon_id','auteur','auteur_nom','created_at','client_id'].forEach(function(k){n[k]=a[k];});
+    if(n.texte!==a.texte){if((Date.now()-new Date(a.created_at).getTime())/60000>15)throw err('Modification possible pendant 15 minutes seulement');n.modifie_le=new Date().toISOString();n.texte=String(n.texte||'').slice(0,4000);}
+    if(a.retire)n.retire=true;}
+  else if(t==='mgt_chat_salons'||t==='mgt_chat_membres'){if(!gere())throw err('permission denied','42501');if(t==='mgt_chat_salons'){n.type=a.type;n.tous=a.tous;}}
+  else if(t==='mgt_chat_pieces'){['id','message_id','salon_id','nom','type_mime','taille','chemin','auteur'].forEach(function(k){n[k]=a[k];});if(a.auteur!==me)throw err('permission denied','42501');}
+  else if(t==='mgt_chat_lus'){if(a.user_id!==me)throw err('permission denied','42501');}};
+/* fonctions de la base de l'associé */
+function annuaire(){var A={};lire('mgt_chat_annuaire').forEach(function(x){if(x&&x.user_id&&!x.inactif)A[x.user_id]=x.nom||x.user_id;});return A;}
+var RPC={
+  mgt_chat_annuaire:function(){var A=annuaire();return Object.keys(A).map(function(k){return {user_id:k,nom:A[k]};});},
+  mgt_chat_non_lus:function(){var me=moi(),vis=salonsVisibles(),L={};lire('mgt_chat_lus').forEach(function(x){if(x.user_id===me)L[x.salon_id]=x.dernier_lu||'';});var N={};
+    lire('mgt_chat_messages').forEach(function(m){if(!vis[m.salon_id]||m.auteur===me||m.retire)return;if(String(m.created_at||'')>(L[m.salon_id]||''))N[m.salon_id]=(N[m.salon_id]||0)+1;});
+    return Object.keys(N).map(function(k){return {salon_id:k,n:N[k]};});},
+  mgt_chat_espace:function(){return [{utilise:lire('mgt_chat_pieces').reduce(function(a,p){return a+(+p.taille||0);},0),plafond:PLAFOND}];},
+  mgt_chat_prive:async function(a){var me=moi(),o=String(a&&a.p_autre||'');if(!me||!o||o===me)throw err('compte inconnu');
+    var cle=[me,o].sort().join('|'),id='prive-'+cle.replace(/[^A-Za-z0-9_-]/g,'_'),ex=lire('mgt_chat_salons').find(function(s){return s.type==='prive'&&s.cle_prive===cle;});
+    if(ex)return ex.id;var L=lire('mgt_chat_salons');L.push({id:id,nom:'',type:'prive',tous:false,cle_prive:cle,archive:false,ordre:90,created_at:new Date().toISOString()});ecrire('mgt_chat_salons',L);return id;}};
+function ecrire(t,arr){var h=window.parent;if(h&&h!==window&&typeof h.setJSON==='function'){if(h.setJSON(t,arr)===false)throw err('Données pas encore chargées sur cet appareil : patientez quelques secondes.');}}
+function rpc(nom,args){return Promise.resolve().then(function(){var f=RPC[nom];if(!f)return SB.rpc(nom,args);return Promise.resolve(f(args)).then(function(d){return {data:d,error:null};});})['catch'](function(e){return {data:null,error:e};});}
+/* « direct » : comparaison de la mémoire locale (remplie par l'écoute Firebase) toutes les 2 secondes */
+function canal(){var cb=null,vus=null,timer=null;
+  function photo(){var m={};lire('mgt_chat_messages').forEach(function(x){if(x&&x.id)m[x.id]=JSON.stringify([x.texte,x.retire,x.modifie_le]);});return m;}
+  var visAvant=null;
+  function tour(){if(!cb)return;var n=photo(),vis=salonsVisibles(),sv=Object.keys(vis).sort().join('|');
+    /* salon ajouté, retiré ou archivé (membre coché par l'administrateur, nouveau privé) : liste rechargée */
+    if(visAvant!==null&&sv!==visAvant){try{if(window.MGT_CHAT)MGT_CHAT.demarrer();}catch(e){}}visAvant=sv;
+    if(!vus){vus=n;return;}
+    var L=lire('mgt_chat_messages');L.forEach(function(x){if(!x||!x.id||!vis[x.salon_id])return;if(vus[x.id]===n[x.id])return;var type=vus[x.id]===undefined?'INSERT':'UPDATE';try{cb({eventType:type,new:JSON.parse(JSON.stringify(x))});}catch(e){}});vus=n;}
+  var c={on:function(a,b,f){cb=f;return c;},subscribe:function(etat){vus=photo();timer=setInterval(tour,2000);try{etat&&etat('SUBSCRIBED');}catch(e){}return c;},unsubscribe:function(){clearInterval(timer);}};return c;}
+window.GTM_CHAT_SB={from:SB.from,rpc:rpc,storage:SB.storage,channel:canal};
+/* inscription dans l'annuaire, salons de départ */
+function pretes(){var h=window.parent;try{return !h||h===window||typeof h.gtmDonneesPretes!=='function'||['mgt_chat_annuaire','mgt_chat_salons','mgt_chat_messages'].every(function(k){return h.gtmDonneesPretes(k);});}catch(e){return false;}}
+function installer(){var me=moi();if(!me)return false;var nom=(window.CRM_USER&&window.CRM_USER.nom)||me,A=lire('mgt_chat_annuaire'),chg=false;
+  function ajoute(uid,n){var x=A.find(function(y){return y.user_id===uid;});if(!x){A.push({id:uid,user_id:uid,nom:n});chg=true;}else if(n&&x.nom!==n&&uid===me){x.nom=n;chg=true;}}
+  ajoute(me,nom);
+  if(gere()){try{var U=window.parent.getJSON('users_v2',{})||{};Object.keys(U).forEach(function(k){var u=U[k]||{};if(!u.username||u.desactive)return;if(u.groupe||(u.societes&&u.societes.mgt))ajoute(String(u.username),u.nom||u.username);});}catch(e){}}
+  if(chg)ecrire('mgt_chat_annuaire',A);
+  var S=lire('mgt_chat_salons'),D=[['general','Général',true,1],['commercial','Commercial',false,2],['sav','SAV',false,3]],ajout=false;
+  D.forEach(function(d){if(!S.some(function(s){return s.id===d[0];})){S.push({id:d[0],nom:d[1],type:'salon',tous:d[2],cle_prive:null,archive:false,ordre:d[3],created_at:new Date().toISOString()});ajout=true;}});
+  if(ajout)ecrire('mgt_chat_salons',S);return true;}
+var essais=0;function demarrer(){if(!window.CRM_USER||!window.MGT_CHAT||!pretes()){if(++essais<120)setTimeout(demarrer,1500);return;}
+  try{if(!installer())return;}catch(e){if(++essais<120)setTimeout(demarrer,3000);return;}
+  MGT_CHAT.demarrer().then(function(ok){if(!ok&&++essais<120)setTimeout(demarrer,3000);});}
+window.GTM_CHAT_DEMARRER=demarrer;
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(demarrer,2500);});else setTimeout(demarrer,2500);
 })();
 </script>
 <style id="mgt-ti1-css">
