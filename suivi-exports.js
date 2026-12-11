@@ -1209,7 +1209,8 @@ function suiviCommande(e, lot){
   var prevus = sortedUnique(EX().filter(function(x){ return x.st !== "fini" && x.cartons.some(function(c){ return c.it.some(function(y){ return infoItem(y).lot === lot; }); }); }).map(function(x){ return x.d; })).sort();
   var titreEmb = "Emballés,\nprêts à expédier" + (!e && prevus.length ? "\nle " + prevus.map(function(d){ return dmyL(d).slice(0, 5); }).join(" / ") : "");
   return {exs:exs, R:R, avant:Object.keys(R).some(function(k){ return R[k].av; }), cols:cols, titreEmb:titreEmb, prevus:prevus,
-    titreCol:function(c){ return c.av ? "Expédié " + (c.d ? dmyL(c.d).slice(0, 5) : "(sans date)") : titre(c.x); },
+    /* 11/12/2026 : la destination de l'export (NEOLYS / ALLOGA) sous le titre de chaque colonne */
+    titreCol:function(c){ return c.av ? "Expédié " + (c.d ? dmyL(c.d).slice(0, 5) : "(sans date)") : titre(c.x) + (c.x.cl ? "\n" + c.x.cl : ""); },
     titre:titre,
     /* pièces d'une référence : exportées (ou expédiées avant), emballées en attente d'export, reste */
     chiffres:function(lib, z, tot){ var r = R[lib + "|" + z] || {ex:{}, av:0, emb:0, exp:0}, sx = r.av; exs.forEach(function(x){ sx += r.ex[x.id] || 0; });
