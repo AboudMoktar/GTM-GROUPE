@@ -655,6 +655,17 @@ function hlSurveillerConnexion(){
     });
   } catch(e) { console.warn('Suivi de connexion indisponible', e); }
   setInterval(() => { if(hlConnecte) hlLSset(HL_ENLIGNE, Date.now()); }, 30000);
+  // Reconnexion forcée (11/12/2026) : sur téléphone, après des heures en arrière-plan, la connexion
+  // Firebase peut rester « hors ligne » alors qu'Internet marche (attente de plus en plus longue entre
+  // deux essais). Au retour sur l'application, au retour du réseau, puis toutes les 20 s tant que
+  // l'appareil a Internet mais que Firebase ne répond pas : nouvelle connexion immédiate.
+  function hlRelancer(){
+    if(hlConnecte !== false || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    try { const db = firebase.database(); db.goOffline(); db.goOnline(); } catch(e) {}
+  }
+  window.addEventListener('online', () => setTimeout(hlRelancer, 500));
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') setTimeout(hlRelancer, 800); });
+  setInterval(hlRelancer, 20000);
   setTimeout(() => {
     if(hlConnecte === null){ hlConnecte = false; hlHorsLigneDepuis = hlLS(HL_ENLIGNE, null) || Date.now(); hlMajBadge(); }
   }, 4000);
