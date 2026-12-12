@@ -577,6 +577,7 @@ table.sheet td.mdl{font-size:12px}
 <script src="./suivi-fusion.js"></script>
 <script src="./suivi-documents.js"></script>
 <script src="./suivi-import-commandes.js"></script>
+<script src="./suivi-complements.js"></script>
 <script src="./tek-hero.js"></script>
 <script src="./stock-tek.js"></script>
 <script src="./stock-docs.js"></script>
@@ -2208,6 +2209,7 @@ function vCmdSaisie(v, clients, cli, libs){
         mods.forEach(function(m){ var d = m.n - m.a; jm.appendChild(el("div", {class:"dl"}, el("div", {class:"mut", text:dmy(m.d) + " · " + m.c + " · " + m.l + " " + m.t}), el("b", {style:"white-space:nowrap;color:" + (d > 0 ? "var(--ok)" : "var(--bad)"), text:fmt(m.a) + " → " + fmt(m.n) + " (" + (d > 0 ? "+" : "") + fmt(d) + ")"}))); });
         vc.appendChild(jm);
       }
+      if (window.pkComplements) vc.appendChild(pkComplements.carte(ui.lot));   /* compléments de commande (12/12/2026) */
       vc.appendChild(el("div", {class:"actions"}, el("button", {class:"btn", text:"Voir les fiches de consommation", onclick:function(){ ui.tab = "fiche"; ui.fiche = "c"; render(); }}),
         confirmBtn("Annuler la validation", "sec", function(){ commit(function(){ if (S.moves.some(function(m){ var l = lineById(m.lineId); return l && l.lot === ui.lot; })) throw new Error("Des étapes sont déjà enregistrées : impossible de rouvrir."); ensureLot(ui.lot); S.lots[ui.lot].ready = ""; delete S.lots[ui.lot].coef; }, "Commande rouverte"); })));
     } else {
