@@ -22087,7 +22087,8 @@ window.addEventListener('click',function(e){
 /* CHAT1 + CHAT2 (pièces jointes) — bulle et panneau du chat interne (styles propres à #mgtChat / #mgtChatBulle ; thèmes clair et sombre) */
 #mgtChatBulle,#mgtChat{--mcb:#fff;--mcf:#1b2433;--mcm:#566377;--mcl:#d3dae4;--mcs:#eef2f7;--mca:#c93200;--mcmoi:#fff1ea}
 html[data-mgt-theme="dark"] #mgtChatBulle,html[data-mgt-theme="dark"] #mgtChat{--mcb:#171c24;--mcf:#eef2f8;--mcm:#a6b1c2;--mcl:#303947;--mcs:#232b37;--mcmoi:#3a2219}
-#mgtChatBulle{all:unset;box-sizing:border-box;position:fixed;right:18px;bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:99050;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;cursor:pointer;background:var(--mca)!important;color:#fff!important;box-shadow:0 6px 18px rgba(0,0,0,.28)}
+/* GTM 12/12/2026 : la bulle passe sous les fenêtres et volets (z-index 9000 et plus), elle ne cache plus leurs boutons */
+#mgtChatBulle{all:unset;box-sizing:border-box;position:fixed;right:18px;bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:8990;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;cursor:pointer;background:var(--mca)!important;color:#fff!important;box-shadow:0 6px 18px rgba(0,0,0,.28)}
 #mgtChatBulle[hidden]{display:none}
 #mgtChatBulle:focus-visible{outline:3px solid var(--mcf);outline-offset:3px}
 #mgtChatBulle .mcNb{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:11px;background:#1b2433;color:#fff;font:800 12px/22px system-ui,sans-serif;text-align:center;border:2px solid #fff}
