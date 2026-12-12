@@ -234,7 +234,18 @@ function incoherent(r, k){
   if (k === "ctl" || k === "emb") return false;
   return r[k] > r[ETAPES[i - 1][0]];
 }
-function filtres(){ var P = ui.pil = ui.pil || {}; P.f = P.f || {}; P.sel = P.sel || {}; if (P.grp === undefined) P.grp = true; return P; }
+function filtres(){ var P = ui.pil = ui.pil || {}; P.f = P.f || {}; P.sel = P.sel || {}; if (P.grp === undefined) P.grp = true; if (P.reste === undefined) P.reste = true; return P; }
+/* Vue simplifiée « Reste à passer » (12/12/2026, TEK-TREND) : chaque étape montre seulement les pièces qui ne l'ont
+   pas encore passée (coupe = à couper − coupé ; assemblage = coupé − passé à l'assemblage ; …). Les lignes terminées
+   sont masquées. Taper un nombre = le nouveau reste ; le cumul enregistré = étape précédente − reste. */
+var RESTE_T = {cp:"Reste à couper", gadh:"Reste à passer à l'assemblage", ret:"Reste à revenir (confection)", ctl:"Reste à contrôler", emb:"Reste à emballer", exp:"Reste à expédier"};
+function vueReste(){ return !G && !!filtres().reste; }
+function etPrec(k){ if (k === "cp") return "acp"; var i = ETAPES.map(function(e){ return e[0]; }).indexOf(k); return i > 0 ? ETAPES[i - 1][0] : null; }
+/* après la coupe, on ne compte que les pièces utiles à la commande : les pièces coupées en plus (marge) ne restent pas « à passer » */
+function basePrec(r, k, cum){ var p = etPrec(k); if (!p) return 0; var v = cum ? cum(p) : r[p] || 0; if (k !== "cp") v = Math.min(v, cum ? cum("fr") : r.fr || 0); return v; }
+function resteEtape(r, k, cum){ if (!etPrec(k)) return 0; return Math.max(0, basePrec(r, k, cum) - (cum ? cum(k) : r[k] || 0)); }
+function aPasser(r){ if (r.fr > 0 && r.exp >= r.fr) return false;   /* tout expédié : terminée (même s'il reste de la marge de coupe) */
+  return ETAPES.some(function(e){ return resteEtape(r, e[0]) > 0; }); }
 function appliquerFiltres(rows){
   var P = filtres(), f = P.f, q = String(P.q || "").trim().toLowerCase();
   return rows.filter(function(r){
@@ -557,7 +568,8 @@ window.vPilotage = function(v){
 
   function dessiner(){
     zone.innerHTML = "";
-    var visL = appliquerFiltres(toutes), vis = trier(vue(visL)), T = sommer(visL), filtre = visL.length !== toutes.length;
+    var visL = appliquerFiltres(toutes), filtre = visL.length !== toutes.length; if (vueReste()) visL = visL.filter(aPasser);
+    var vis = trier(vue(visL)), T = sommer(visL);
     /* chiffres clés (sur les lignes affichées) */
     var kp = el("div", {class:"ph-kpis"});
     function carte(titre, val, p, coul, sous){ return el("div", {class:"ph-kpi", style:"--c:" + coul}, el("small", {text:titre}), el("b", {text:val}), p === null ? (sous ? el("div", {class:"p", text:sous}) : null) : el("div", {class:"p", text:fmtPct(p)}), p === null ? null : el("div", {class:"ph-bar"}, el("i", {style:"width:" + Math.min(100, p) + "%"}))); }
@@ -577,6 +589,9 @@ window.vPilotage = function(v){
     /* outils : recherche, filtres ; sur téléphone, filtres et exports repliés sous la recherche (refonte 23/11/2026) */
     var etroitO = window.matchMedia && window.matchMedia("(max-width:700px)").matches;
     var o = el("div", {class:"ph-outils"});
+    if (!G) zone.appendChild(el("div", {class:"seg ph-vue", style:"margin:6px 0"},
+      el("button", {class:P.reste ? "on" : "", "data-vue":"reste", text:"⏳ Reste à passer", title:"Seulement les pièces qui n'ont pas encore passé chaque étape", onclick:function(){ P.reste = true; dessiner(); }}),
+      el("button", {class:P.reste ? "" : "on", "data-vue":"cumul", text:"Σ Cumuls", title:"Quantités passées à chaque étape (cumuls)", onclick:function(){ P.reste = false; dessiner(); }})));
     var rq = el("input", {type:"search", placeholder:"🔍 Rechercher une référence, un modèle, une taille…", value:P.q || ""});
     rq.addEventListener("input", function(){ P.q = rq.value; var pos = rq.selectionStart; dessiner(); var n = zone.querySelector(".ph-outils input[type=search]"); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) {} } });
     o.appendChild(rq);
@@ -642,6 +657,7 @@ window.vPilotage = function(v){
     }
     majBarre();
     var aide = Object.keys(saisissables()).length ? "Cases jaunes : tapez la quantité totale passée à l'étape, puis Entrée (case du dessous) ou Tab (case à droite). Vous pouvez coller un bloc copié depuis Excel. « Tout » passe d'un coup toutes les pièces disponibles du modèle à l'étape. Les cases modifiées passent en orange : rien n'est enregistré avant « ✔ Valider » et la confirmation. " : "";
+    if (vueReste()) aide = "Vue « Reste à passer » : chaque colonne montre les pièces qui n'ont pas encore passé l'étape (une case vide = rien en attente) ; les tailles terminées sont masquées. Tapez le nouveau reste (ex. 0 quand tout est passé), puis Valider. « Σ Cumuls » affiche les quantités passées.";
     zone.appendChild(el("p", {class:"mut", style:"font-size:12.5px;margin:6px 0 0", text:aide + (G ? "Encore à la GADH = reçue − retournée. " : "Quantités = cumul des pièces passées à chaque étape. Reste à produire = commandée − pièces déjà contrôlées, emballées ou expédiées. Avancement = pièces contrôlées conformes ÷ commandée (les pièces emballées ou expédiées ont été contrôlées). ") + "Case rouge : quantité plus grande que l'étape précédente. Touchez un titre de colonne pour trier ; faites glisser son bord pour la largeur."}));
     /* après un enregistrement : retour à la case suivante et à la même position dans le tableau */
     var tw = zone.querySelector(".ph-tw");
@@ -720,7 +736,7 @@ window.vPilotage = function(v){
     /* colonne Client seulement si la commande a plusieurs clients ; téléphone (refonte 23/11/2026) : pas de colonne
        Couleur (la couleur borde la référence), référence sans le nom du modèle (déjà en titre du groupe), chiffres plus serrés */
     /* comme la commande Excel (24/11/2026) : Model | LIBELLE (dans sa couleur) | Taille… — plus de colonne Couleur à l'écran */
-    var cols = COLS.filter(function(c){ return !(c.cm && etroit) && !(c.k === "client" && clients.length < 2) && c.k !== "coul"; });
+    var cols = COLS.filter(function(c){ return !(c.cm && etroit) && !(c.k === "client" && clients.length < 2) && c.k !== "coul" && !(vueReste() && c.k === "acp"); });
     var PV = pivot(), SA = saisissables();
     if (PV){   /* une colonne par client puis le Total (comme la commande) */
       var cc = clients.map(function(cl){ return {k:"q:" + cl, t:cl, w:72, cli:cl, titre:typeof estSpecial === "function" && estSpecial(cl) ? "Pièces " + cl + " : livrées presque toujours chez " + (typeof DEST_SPECIAUX === "string" ? DEST_SPECIAUX : "NEOLYS") : "PERCKO chez " + cl}; });
@@ -743,7 +759,7 @@ window.vPilotage = function(v){
         cb.addEventListener("click", function(ev){ ev.stopPropagation(); vis.forEach(function(r){ P.sel[r.id] = cb.checked; }); dessiner(); });
         th.appendChild(cb); th.style.cursor = "default";
       } else {
-        th.appendChild(document.createTextNode(c.t));
+        th.appendChild(document.createTextNode(vueReste() && RESTE_T[c.k] ? RESTE_T[c.k] : c.t));
         if (P.tri === c.k) th.appendChild(el("span", {class:"tri", text:P.sens === "desc" ? "▼" : "▲"}));
         th.addEventListener("click", function(){ if (P.tri !== c.k){ P.tri = c.k; P.sens = "asc"; } else if (P.sens === "asc") P.sens = "desc"; else { P.tri = ""; P.sens = ""; } dessiner(); });
       }
@@ -789,15 +805,20 @@ window.vPilotage = function(v){
     }
     function cellSaisie(r, k, ri, kc){ kc = kc || k;
       var kk = k === "rest" ? "fr" : k, fait = r.fr - r.rest;   /* reste à produire : enregistré comme quantité commandée */
-      var att = P.br[r.id + "|" + kk], v0 = r[k], vu = att ? (k === "rest" ? Math.max(0, att.v - fait) : att.v) : v0;
-      var td = el("td", {class:"e" + (incoherent(r, k) ? " bad" : "") + (att ? " chg" : "")});
-      var inp = el("input", {type:"text", inputmode:"numeric", class:"ph-in", value:String(vu), "data-r":String(ri), "data-c":String(ecols.indexOf(kc)), title:r.lib + " · " + r.size + " — " + (COLS.filter(function(c){ return c.k === k; })[0] || {}).t});
+      var RS = vueReste() && !!RESTE_T[k], cum = function(x){ var a = P.br[r.id + "|" + x]; return a ? a.v : (r[x] || 0); };
+      var att = P.br[r.id + "|" + kk], v0 = r[k], vu = RS ? resteEtape(r, k, cum) : att ? (k === "rest" ? Math.max(0, att.v - fait) : att.v) : v0;
+      var td = el("td", {class:"e" + (!RS && incoherent(r, k) ? " bad" : "") + (att ? " chg" : "")});
+      var inp = el("input", {type:"text", inputmode:"numeric", class:"ph-in", value:RS && !vu ? "" : String(vu), "data-r":String(ri), "data-c":String(ecols.indexOf(kc)), title:r.lib + " · " + r.size + " — " + (COLS.filter(function(c){ return c.k === k; })[0] || {}).t});
       /* la saisie est notée « en attente » (case orange) : enregistrée seulement après Valider et confirmation */
       function valider(cible){
         var n = lireNombre(inp.value);
         if (n === null) n = 0;
-        if (isNaN(n)){ toast("Tapez un nombre entier."); inp.value = String(vu); return; }
-        if (n !== vu){
+        if (isNaN(n)){ toast("Tapez un nombre entier."); inp.value = RS && !vu ? "" : String(vu); return; }
+        if (RS && n !== vu){   /* vue « Reste à passer » : le reste tapé → cumul = étape précédente − reste */
+          var pv = basePrec(r, k, cum);
+          if (n > pv){ toast("Le reste ne peut pas dépasser l'étape précédente (" + fmt(pv) + ")."); inp.value = vu ? String(vu) : ""; return; }
+          photo(); noter(r.id, k, pv - n); vu = n; td.classList.toggle("chg", !!P.br[r.id + "|" + k]); majBarre();
+        } else if (n !== vu){
           if (k === "rest" && fait + n <= 0){ toast("Rien n'est encore passé sur cette taille : retirez plutôt la ligne de la commande."); inp.value = String(vu); return; }
           photo(); noter(r.id, kk, k === "rest" ? fait + n : n); vu = n; td.classList.toggle("chg", !!P.br[r.id + "|" + kk]); majBarre();
           if (k === "rest") toast("Quantité commandée " + r.size + " : " + fmt(r.fr) + " → " + fmt(fait + n) + " (en attente, Valider pour enregistrer).");
@@ -854,7 +875,7 @@ window.vPilotage = function(v){
       td.appendChild(inp);
       return td;
     }
-    function cellNum(r, k){ var v0 = r[k], td = el("td", {text:v0 ? fmt(v0) : "0"}); if (incoherent(r, k)) { td.className = "bad"; td.title = "Plus que l'étape précédente"; } if (k === "rest"){ td.textContent = fmt(v0); if (!v0) td.className = "ok"; if (r.surplus) td.title = "+ " + r.surplus + " en surplus"; } if (!v0 && k !== "rest") td.style.color = "var(--mut)"; return td; }
+    function cellNum(r, k){ if (vueReste() && RESTE_T[k]){ var rv = resteEtape(r, k); return el("td", {text:rv ? fmt(rv) : ""}); } var v0 = r[k], td = el("td", {text:v0 ? fmt(v0) : "0"}); if (incoherent(r, k)) { td.className = "bad"; td.title = "Plus que l'étape précédente"; } if (k === "rest"){ td.textContent = fmt(v0); if (!v0) td.className = "ok"; if (r.surplus) td.title = "+ " + r.surplus + " en surplus"; } if (!v0 && k !== "rest") td.style.color = "var(--mut)"; return td; }
     function avance(p){ var c = p >= 100 ? "#1f9254" : p >= 50 ? "#2563eb" : "#e8830c"; return el("div", {class:"ph-av"}, el("div", {class:"ph-bar"}, el("i", {style:"width:" + Math.min(100, p) + "%;background:" + c})), el("b", {text:fmtPct(p)})); }
     function ligne(r, rowspan, avecMod){
       var ri = nl++, tr = el("tr", {class:P.sel[r.id] ? "cochee" : ""});
@@ -881,7 +902,7 @@ window.vPilotage = function(v){
       cols.forEach(function(c){ if (c.k === "sel" || c.txt) return; var td;
         if (c.k === "av"){ td = el("td"); td.appendChild(avance(S2.av)); }
         else if (c.cli){ var sc = 0; (rowsT || []).forEach(function(x){ sc += x.qc ? (x.qc[c.cli] || 0) : (x.client === c.cli ? x.fr : 0); }); td = el("td", null, el("span", {class:"v", text:fmt(sc)})); }
-        else { td = el("td", null, el("span", {class:"v", text:fmt(S2[c.k])}));
+        else { td = el("td", null, el("span", {class:"v", text:vueReste() && RESTE_T[c.k] ? fmt(resteEtape(S2, c.k)) : fmt(S2[c.k])}));
           /* « Tout » : passer d'un coup toutes les pièces disponibles du modèle (ou de la commande) */
           if (SA[c.k] && c.k !== "fr" && rowsT && !(c.k === "gadh" && !G && aplatir(rowsT).every(function(x){ return typeof coupeAutoAssemblage === "function" && coupeAutoAssemblage(lineById(x.id)); }))){ var D = dispoTout(c.k, rowsT); if (D.n) td.appendChild(el("button", {class:"ph-tout", text:"Tout +" + fmt(D.n), title:"Passer les " + fmt(D.n) + " pièce(s) disponibles de " + nomT + " à cette étape", onclick:function(){ toutPasser(c.k, rowsT, nomT); }})); } }
         tr.appendChild(td); });
@@ -911,5 +932,5 @@ function docPilotage(lot, mode, ori){
   imprimerDoc(X.GRL_CSS + X.grilleHtml(gS) + '<div class="grl-saut">' + X.grilleHtml(gR) + '</div>', "A4 " + ori, "8mm", "Pilotage_" + lot);
 }
 /* pour les tests */
-window.pkPilotage = {lignesPilotage:lignesPilotage, sommer:sommer, couleurDe:couleurDe, appliquerFiltres:appliquerFiltres, trier:trier, grilleExcel:grilleExcel, recapExcel:recapExcel, lireImport:lireImport, exporterExcel:exporterExcel, exporterPdf:exporterPdf, docPilotage:docPilotage};
+window.pkPilotage = {resteEtape:resteEtape, lignesPilotage:lignesPilotage, sommer:sommer, couleurDe:couleurDe, appliquerFiltres:appliquerFiltres, trier:trier, grilleExcel:grilleExcel, recapExcel:recapExcel, lireImport:lireImport, exporterExcel:exporterExcel, exporterPdf:exporterPdf, docPilotage:docPilotage};
 })();

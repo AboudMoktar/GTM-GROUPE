@@ -21,7 +21,7 @@ const CAPTURES = process.env.CAPTURES || '';
     let n = 0; Object.keys(q).forEach(m => Object.keys(q[m]).forEach(z => S.lines.push({id:'B' + (n++), lot, year:2026, client:'PERCKO', model:'BRASSIÈRE', lib:'BRASSIÈRE ' + m, size:z, qty:q[m][z], cc:0})));
     S.lines.push({id:'P1', lot:'PK202608', year:2026, client:'PERCKO', model:'PHARMA-HOMME', lib:'PHARMA_HOMME COL V NOIR', size:'M', qty:10, cc:0});
     S.lots[lot] = {ready:'2026-07-01'}; S.lots.PK202608 = {ready:'2026-07-01'};
-    ui.lot = lot; ui.client = '*'; ui.tab = 'suivi'; ui.smode = 'p'; render();
+    ui.lot = lot; ui.client = '*'; ui.tab = 'suivi'; ui.smode = 'p'; ui.pil = {reste: false}; render();
   }, lot);
 
   // 1. parcours : comme l'exosquelette, sans la GADH

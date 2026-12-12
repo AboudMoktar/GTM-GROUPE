@@ -21,7 +21,7 @@ const CAPTURES = process.env.CAPTURES || '';
     S.lots[lot] = {ready:'2026-11-20'}; S.lots[mixte] = {ready:'2026-11-20'};
     const mv = (id, st, q, d) => S.moves.push({id:'M' + S.moves.length, date:d || '2026-11-21', lineId:id, stage:st, qty:q, nc:0, note:''});
     mv('E1', 'cp', 105); mv('E2', 'cp', 30); mv('P1', 'cp', 50); mv('P1', 'gadh', 50, '2026-11-21');
-    ui.lot = lot; ui.client = '*'; ui.tab = 'suivi'; ui.smode = 'p'; render();
+    ui.lot = lot; ui.client = '*'; ui.tab = 'suivi'; ui.smode = 'p'; ui.pil = {reste: false}; render();
   }, [lot, mixte]);
 
   // 1. libellés : lot tout exosquelette
