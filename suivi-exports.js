@@ -1469,7 +1469,10 @@ function mailCarte(e){
   prenomI.addEventListener("change", function(){ try { localStorage.setItem("pk_mail_prenom", prenomI.value.trim()); } catch(x){} ta.value = mailExpedition(e, prenomI.value.trim()).texte; });
   function copier(){
     (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(function(){ toast("Texte du mail copié"); }, function(){ ta.select(); try { document.execCommand("copy"); toast("Texte du mail copié"); } catch(x){ toast("Sélectionnez le texte et copiez-le"); } }); }
-  function ouvrir(){ var a = document.createElement("a"); a.href = "mailto:?subject=" + encodeURIComponent(obj.value) + "&body=" + encodeURIComponent(ta.value); a.target = "_top"; document.body.appendChild(a); a.click(); a.remove(); }
+  /* Gmail (12/12/2026) : nouveau message Gmail déjà rempli (objet + texte), dans un nouvel onglet */
+  function ouvrir(){ var u = "https://mail.google.com/mail/?view=cm&fs=1&su=" + encodeURIComponent(obj.value) + "&body=" + encodeURIComponent(ta.value);
+    var w = null; try { w = window.open(u, "_blank", "noopener"); } catch(x){}
+    if (!w){ var a = document.createElement("a"); a.href = u; a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); } }
   function pj(){ M.exs.forEach(function(x, i){ setTimeout(function(){ pdfDoc(x, "total", ori("tot")); }, i * 700); });
     M.exs.forEach(function(x, i){ if (x.cl === "ALLOGA") setTimeout(function(){ pdfDoc(x, "bl"); }, (M.exs.length + i) * 700); }); }
   return el("div", {class:"xp-mail", style:"margin-top:10px;display:flex;flex-direction:column;gap:8px"},
@@ -1477,9 +1480,9 @@ function mailCarte(e){
     el("label", {class:"mut"}, "Objet"), obj, ta,
     el("div", {style:"display:flex;gap:8px;flex-wrap:wrap"},
       el("button", {class:"btn small", text:"📋 Copier le texte", onclick:copier}),
-      el("button", {class:"btn small sec", text:"✉️ Ouvrir dans la messagerie", onclick:ouvrir}),
+      el("button", {class:"btn small sec", text:"✉️ Ouvrir dans Gmail", "data-gmail":"1", onclick:ouvrir}),
       el("button", {class:"btn small sec", text:"📎 Pièces jointes (PDF)", title:"Télécharge la liste total de chaque export" + (M.exs.some(function(x){ return x.cl === "ALLOGA"; }) ? " et le bon de livraison ALLOGA" : ""), onclick:pj})),
-    el("div", {class:"mut", style:"font-size:12px"}, "La messagerie ne peut pas joindre les fichiers toute seule : téléchargez les pièces jointes puis ajoutez-les au mail."));
+    el("div", {class:"mut", style:"font-size:12px"}, "Gmail ne peut pas joindre les fichiers tout seul : téléchargez les pièces jointes puis ajoutez-les au mail (trombone 📎)."));
 }
 function docsCard(e){
   var sansLot = !!ui.xpSansLot;

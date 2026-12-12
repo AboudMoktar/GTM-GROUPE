@@ -32,6 +32,11 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['plages de numéros', await p.evaluate(() => pkExports.plages([1, 2, 3, 5, 7, 8]) === '1 à 3, 5 et 7, 8')]);
   await p.locator('[data-mail-btn]').click(); await p.waitForTimeout(300);
   r.push(['écran : texte modifiable avec les boutons', await p.locator('textarea[data-mail]').count() === 1 && await p.locator('button', {hasText:'Copier le texte'}).count() === 1 && await p.locator('button', {hasText:'Pièces jointes'}).count() === 1]);
+  await ctx.route('https://mail.google.com/**', rt => rt.fulfill({contentType: 'text/html', body: 'gmail'}));
+  const [pop] = await Promise.all([ctx.waitForEvent('page', {timeout: 5000}).catch(() => null), p.locator('[data-gmail]').click()]);
+  if (pop) await pop.waitForLoadState().catch(() => {});
+  r.push(['Ouvrir dans Gmail : nouveau message rempli', !!pop && /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&su=Export%20du%2012%2F12%2F2026.*&body=Bonjour%20Corine/.test(pop.url())]);
+  if (pop) await pop.close().catch(() => {});
   await p.locator('[data-doc="mail"]').screenshot({path:'/tmp/nav/mail.png'});
   r.push(['aucune erreur', err.length === 0 || err.join(' | ')]);
   r.forEach(([t, ok]) => console.log((ok === true ? 'ok   ' : 'ÉCHEC ') + t + (ok === true ? '' : ' : ' + ok)));
