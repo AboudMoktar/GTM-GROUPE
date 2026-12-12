@@ -474,14 +474,15 @@ function percTableauDonnees(annee){
   return {rows, tot};
 }
 function percEntier(x){ return Math.round(Number(x) || 0).toLocaleString('fr-FR'); }
-function percEtatTxt(r){ return r.st === 'payee' ? 'payé' : r.st === 'brouillon' ? 'brouillon' : r.st === 'retard' ? 'en retard' : r.st === 'partielle' ? 'partiel' : 'non payé'; }
+// Facture sans valeur (12/12/2026) : rien à payer, donc ni « payé » ni « non payé » : « — »
+function percEtatTxt(r){ if(r.st !== 'brouillon' && r.t && r.t.ttc < 0.005) return '—'; return r.st === 'payee' ? 'payé' : r.st === 'brouillon' ? 'brouillon' : r.st === 'retard' ? 'en retard' : r.st === 'partielle' ? 'partiel' : 'non payé'; }
 function percTableauHTML(annee){
   const D = percTableauDonnees(annee), n = (x) => x ? percEntier(x) : '';
   let moisPrec = -1;
   const lignes = D.rows.map(r => {
     const m = r.mois !== moisPrec ? PERC_MOIS[r.mois] || '' : ''; moisPrec = r.mois;
     const sansValeur = r.t.ttc < 0.005;
-    return `<tr class="pt-${r.st}" onclick="factOuvrir('${r.id}')">
+    return `<tr class="pt-${sansValeur && r.st !== 'brouillon' ? 'sansvaleur' : r.st}" onclick="factOuvrir('${r.id}')">
       <td class="pt-num">${r.f.numero ? esc(r.f.numero) : '<i>brouillon</i>'}</td><td class="pt-mois">${m}</td><td>${mgtDate(r.f.date)}</td>
       <td class="pt-n">${sansValeur ? 'Sans valeur' : fmtDT(r.t.ttc)}</td><td class="pt-etat">${percEtatTxt(r)}</td>
       <td class="pt-n">${r.t.reste > 0.005 && r.st !== 'brouillon' ? fmtDT(r.t.reste) : ''}</td>
@@ -540,7 +541,7 @@ percCssT.textContent = `
 .pt-t tbody tr{cursor:pointer;} .pt-t tbody tr:hover td{background:var(--accent-bg) !important;}
 .pt-t .pt-n{text-align:right;} .pt-t .pt-num{font-weight:800;position:sticky;left:0;background:var(--surface);z-index:1;} .pt-t th:first-child{left:0;z-index:3;}
 .pt-t .pt-mois{font-weight:700;color:var(--ink-soft);} .pt-t .pt-etat{text-align:center;font-weight:700;}
-.pt-t tr.pt-payee .pt-etat{color:#15803D;} .pt-t tr.pt-impayee .pt-etat,.pt-t tr.pt-partielle .pt-etat{color:#B45309;} .pt-t tr.pt-retard .pt-etat{color:#B91C1C;}
+.pt-t tr.pt-payee .pt-etat{color:#15803D;} .pt-t tr.pt-sansvaleur .pt-etat{color:var(--ink-soft);font-weight:400;} .pt-t tr.pt-impayee .pt-etat,.pt-t tr.pt-partielle .pt-etat{color:#B45309;} .pt-t tr.pt-retard .pt-etat{color:#B91C1C;}
 .pt-t tr.pt-impayee td,.pt-t tr.pt-partielle td,.pt-t tr.pt-retard td{background:#F0FAF0;} .pt-t tr.pt-retard td{background:#FEF2F2;} .pt-t tr.pt-brouillon td{color:var(--ink-faint);font-style:italic;}
 html[data-theme="dark"] .pt-t tr.pt-impayee td,html[data-theme="dark"] .pt-t tr.pt-partielle td,html[data-theme="dark"] .pt-t tr.pt-retard td{background:transparent;}
 .pt-t tfoot td{position:sticky;bottom:0;background:#FFF4E5;font-weight:800;border-top:2px solid #F59E0B;}
