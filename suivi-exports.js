@@ -268,9 +268,27 @@ function validerExport(e){
   e.cartons.forEach(function(c){
     c.it.forEach(function(x){ if (!x[1] || !x[0] || !lineById(x[0])) return;
     nm.push({id:nid("M"), date:e.d, lineId:x[0], stage:"exp", qty:x[1], nc:0, note:"Expédié · export N°" + e.n + " · carton N°" + c.n, ct:e.id}); }); });
+  nm = completerEmballage(e, nm).concat(nm);
   checkMoves(nm, anciensDe(e.id));
   S.moves = S.moves.filter(function(m){ return m.ct !== e.id; }).concat(nm);
   e.st = "fini"; e.dv = today();
+}
+/* Validation sans blocage (12/12/2026, demande de l'utilisateur) : des pièces bien présentes dans les cartons mais
+   que le suivi ne compte plus « emballées » (ex. reliquat d'un lot précédent déjà soldé, export du 21/11 au-delà
+   de la commande) ne bloquent plus la validation. Ce qui manque est ajouté : « Emballage (auto) », et au besoin
+   « Contrôle (auto) » et les étapes d'avant, rattachés à l'export (retirés si on le rouvre). */
+function completerEmballage(e, nm){
+  var anc = anciensDe(e.id), t = {}, n = {}, ids = {}, out = [];
+  function add(m){ var a = t[m.lineId] = t[m.lineId] || {}, b = n[m.lineId] = n[m.lineId] || {}; a[m.stage] = (a[m.stage] || 0) + (m.qty || 0); b[m.stage] = (b[m.stage] || 0) + (m.nc || 0); }
+  S.moves.forEach(function(m){ if (!anc[m.id]) add(m); }); nm.forEach(function(m){ add(m); ids[m.lineId] = 1; });
+  Object.keys(ids).forEach(function(id){
+    var a = t[id] || {}, b = n[id] || {}, manqueEmb = (a.exp || 0) + (b.exp || 0) - (a.emb || 0);
+    if (manqueEmb > 0){ out.push({id:nid("M"), date:e.d, lineId:id, stage:"emb", qty:manqueEmb, nc:0, note:"Emballage (auto) · validation de l'export N°" + e.n, ct:e.id}); a.emb = (a.emb || 0) + manqueEmb; }
+    var manqueCtl = (a.emb || 0) + (b.emb || 0) - (a.ctl || 0);
+    if (manqueEmb > 0 && manqueCtl > 0) out.push({id:nid("M"), date:e.d, lineId:id, stage:"ctl", qty:manqueCtl, nc:0, note:"Contrôle (auto) · validation de l'export N°" + e.n, ct:e.id});
+  });
+  if (!out.length) return out;
+  return remplirAmont(e, {n:"(validation)"}, out, anc).concat(out);
 }
 function rouvrirExport(e){ var anc = anciensDe(e.id); checkMoves([], anc); S.moves = S.moves.filter(function(m){ return !anc[m.id]; }); e.st = "cours"; e.dv = ""; }
 /* supprimer un export, même validé : ses mouvements (contrôle, emballage, prêt, expédié) sont retirés du suivi */
