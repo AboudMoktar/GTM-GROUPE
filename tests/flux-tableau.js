@@ -16,7 +16,7 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
     ['XS', 'S', 'M'].forEach((z, k) => { const l = {id:'L' + (++n), lot, year:2099, client:'NEOLYS', model:'LYNE PRO-HOMME', lib:'LYNE PRO homme noir', size:z, qty:100, cc:0}; S.lines.push(l);
       ['cp', 'gadh', 'asm', 'ret', 'ctl'].forEach(st => S.moves.push({id:'M' + (++i), date:'2099-11-10', lineId:l.id, stage:st, qty:80, nc:0, note:''})); });
     S.lots[lot] = {received:'2099-11-01', ready:'2099-11-02'};
-    ui.lot = lot; ui.tab = 'flux'; ui.fmode = null; render();
+    ui.lot = lot; ui.tab = 'flux'; ui.fmode = null; ui.pil = {reste: false}; render();
   });
   await p.waitForTimeout(250);
   const t = await p.evaluate(() => { const th = [...document.querySelectorAll('.ph-t thead th')].map(x => x.textContent.trim()); const lib = document.querySelector('.ph-t td.lib');
