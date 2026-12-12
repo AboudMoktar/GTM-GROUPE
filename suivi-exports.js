@@ -1470,10 +1470,18 @@ function mailCarte(e){
   prenomI.addEventListener("change", function(){ try { localStorage.setItem("pk_mail_prenom", prenomI.value.trim()); } catch(x){} ta.value = mailExpedition(e, prenomI.value.trim()).texte; });
   function copier(){
     (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(function(){ toast("Texte du mail copié"); }, function(){ ta.select(); try { document.execCommand("copy"); toast("Texte du mail copié"); } catch(x){ toast("Sélectionnez le texte et copiez-le"); } }); }
-  /* Gmail (12/12/2026) : nouveau message Gmail déjà rempli (objet + texte), dans un nouvel onglet */
-  function ouvrir(){ var u = "https://mail.google.com/mail/?view=cm&fs=1&su=" + encodeURIComponent(obj.value) + "&body=" + encodeURIComponent(ta.value);
-    var w = null; try { w = window.open(u, "_blank", "noopener"); } catch(x){}
-    if (!w){ var a = document.createElement("a"); a.href = u; a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); } }
+  /* Gmail (12/12/2026) : nouveau message Gmail déjà rempli (objet + texte).
+     Téléphone Android : l'application Gmail directement (lien « intent », repli sur le site si elle manque) ;
+     iPhone : l'application Gmail (googlegmail://), puis le site si rien ne s'ouvre ; ordinateur : le site, nouvel onglet. */
+  function ouvrir(){ var su = encodeURIComponent(obj.value), bo = encodeURIComponent(ta.value), ua = navigator.userAgent || "";
+    var web = "https://mail.google.com/mail/?view=cm&fs=1&su=" + su + "&body=" + bo;
+    function aller(u, cible){ var a = document.createElement("a"); a.href = u; a.target = cible; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
+    if (/Android/i.test(ua)){ aller("intent:?subject=" + su + "&body=" + bo + "#Intent;scheme=mailto;package=com.google.android.gm;S.browser_fallback_url=" + encodeURIComponent(web) + ";end", "_top"); return; }
+    if (/iPhone|iPad|iPod/i.test(ua)){ var parti = false, f = function(){ parti = true; }; window.addEventListener("pagehide", f); document.addEventListener("visibilitychange", f);
+      aller("googlegmail:///co?subject=" + su + "&body=" + bo, "_top");
+      setTimeout(function(){ window.removeEventListener("pagehide", f); document.removeEventListener("visibilitychange", f); if (!parti && document.visibilityState === "visible") aller(web, "_blank"); }, 1600); return; }
+    var w = null; try { w = window.open(web, "_blank", "noopener"); } catch(x){}
+    if (!w) aller(web, "_blank"); }
   function pj(){ M.exs.forEach(function(x, i){ setTimeout(function(){ pdfDoc(x, "total", ori("tot")); }, i * 700); });
     M.exs.forEach(function(x, i){ if (x.cl === "ALLOGA") setTimeout(function(){ pdfDoc(x, "bl"); }, (M.exs.length + i) * 700); }); }
   return el("div", {class:"xp-mail", style:"margin-top:10px;display:flex;flex-direction:column;gap:8px"},
