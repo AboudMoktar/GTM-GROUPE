@@ -1964,12 +1964,15 @@ function vCmdSaisie(v, clients, cli, libs){
   var yr = E && E.year !== undefined ? E.year : (E && E.nouveau ? (lotMonth(E.lot) ? lotMonth(E.lot).y : new Date().getFullYear()) : yr0);
   var liv = E && E.liv !== undefined ? E.liv : (E && E.nouveau ? "" : (S.lots[ui.lot] || {}).livraison || "");
   function cle(c, lib, z){ return c + "|" + lib + "|" + z; }
-  function qEnr(c, lib, z){ if (E && E.nouveau) return 0; var ln = findLine(ui.lot, c, lib, z); return ln ? ln.qty : 0; }
+  function qEnr(c, lib, z){ if (E && (E.nouveau || E.cpl)) return 0; var ln = findLine(ui.lot, c, lib, z); return ln ? ln.qty : 0; }
   function qVue(c, lib, z){ var k = cle(c, lib, z); return E && k in E.q ? E.q[k] : qEnr(c, lib, z); }
 
   /* ---- en-tête : commande affichée, boutons Modifier / Supprimer / Nouvelle ---- */
   var head = el("div", {class:"card"});
-  if (E){
+  if (E && E.cpl){   /* complément de commande (12/12/2026) : même feuille que la commande, on saisit les pièces EN PLUS */
+    head.appendChild(el("h2", {style:"margin:0 0 6px", text:"➕ Complément de la commande " + ui.lot}));
+    head.appendChild(el("p", {class:"mut", style:"margin:0", text:"Saisissez seulement les pièces EN PLUS, comme sur la commande (NEOLYS, ALLOGA…). Après « Valider », vous choisissez la commande en cours à compléter : ses quantités s'ajoutent toutes seules, et le complément garde ses fiches de consommation (PROGES, GADH, TEK-TREND)."}));
+  } else if (E){
     head.appendChild(el("h2", {style:"margin:0 0 8px", text:E.nouveau ? "➕ Nouvelle commande" : "✏️ Modification de la commande " + ui.lot}));
     var iLot = el("input", {id:"mLot", value:lotV, placeholder:"PK202610-1"});
     if (!E.nouveau) iLot.disabled = true;
@@ -2028,13 +2031,13 @@ function vCmdSaisie(v, clients, cli, libs){
   /* ---- la commande sur une seule feuille, comme la commande papier :
      Model | LIBELLE | Taille | NEOLYS | ALLOGA | FLÉCHÉS | VESTIAIRES | Total | Total du libellé
      | SUIVI (automatique) : Statut | exporté (une colonne par export) | Emballés | Reste ---- */
-  var lotT = E && E.nouveau ? "" : ui.lot, CL = clientsCommande(lotT), libsT = libsCommande(lotT);
+  var lotT = E && (E.nouveau || E.cpl) ? "" : ui.lot, CL = clientsCommande(lotT), libsT = libsCommande(lotT);
   /* consultation : seulement les clients qui ont des quantités (ex. pas de FLÉCHÉS ni VESTIAIRES vides) ; saisie : tous (26/11/2026) */
   if (!E){ var CLq = CL.filter(function(c){ return libsT.some(function(li){ return li.sizes.some(function(z){ return qVue(c, li.lib, z) > 0; }); }); }); if (CLq.length) CL = CLq; }
   var SV = lotT && window.pkExports && pkExports.suiviCommande ? pkExports.suiviCommande(null, lotT) : null;
   var statuts = (S.lots[lotT] || {}).statuts || {};
   function stVue(lib){ return E && E.st && lib in E.st ? E.st[lib] : (statuts[lib] || ""); }
-  function permis(c, lib, z){ return c !== "ALLOGA" || (ALLOGA_ONLY[lib] && ALLOGA_ONLY[lib].indexOf(z) >= 0) || qEnr(c, lib, z) > 0; }
+  function permis(c, lib, z){ return c !== "ALLOGA" || (ALLOGA_ONLY[lib] && ALLOGA_ONLY[lib].indexOf(z) >= 0) || qEnr(c, lib, z) > 0 || !!(E && E.cpl && findLine(ui.lot, c, lib, z)); }
   function totRef(lib, z){ var t = 0; CL.forEach(function(c){ t += qVue(c, lib, z); }); return t; }
   /* consultation : seulement les tailles commandées (ou déjà suivies) ; saisie : toutes */
   var blocs = libsT.map(function(li){ return {li:li, sizes:li.sizes.filter(function(z){ if (E) return true; if (totRef(li.lib, z) > 0) return true; var rs = SV && SV.R[li.lib + "|" + z]; return !!(rs && (rs.av || Object.keys(rs.ex).length)); })}; }).filter(function(b){ return b.sizes.length; });
@@ -2047,7 +2050,7 @@ function vCmdSaisie(v, clients, cli, libs){
   var cols = (TEL ? [] : [W.m]).concat([W.l, W.z]).concat(CL.map(function(){ return W.c; })).concat([W.t, W.tl]).concat(SV ? [W.st].concat(COLS.map(function(){ return W.e; })).concat([W.emb, W.r]) : []);
   var cg = el("colgroup"); cols.forEach(function(w){ cg.appendChild(el("col", {style:"width:" + w + "px"})); }); t.appendChild(cg);
   t.style.width = cols.reduce(function(a, b){ return a + b; }, 0) + "px";
-  var h1 = el("tr", {class:"h1"}, el("th", {colspan:String(nG + CL.length + 2), class:"cmdTitre", text:(libelleCommande(lotT || (E && E.lot) || "") ? "COMMANDE : " + libelleCommande(lotT || (E && E.lot) || "") : "COMMANDE") + "   ·   LOT " + (lotT || (E && E.lot) || "—")}));
+  var h1 = el("tr", {class:"h1"}, el("th", {colspan:String(nG + CL.length + 2), class:"cmdTitre", text:(E && E.cpl ? "COMPLÉMENT · " : "") + (libelleCommande(lotT || (E && E.lot) || "") ? "COMMANDE : " + libelleCommande(lotT || (E && E.lot) || "") : "COMMANDE") + "   ·   LOT " + (lotT || (E && E.lot) || "—")}));
   if (SV) h1.appendChild(el("th", {colspan:String(1 + nEx + 2), class:"cmdSuivi", text:"SUIVI (automatique)"}));
   var h2 = el("tr", {class:"h2"}, (TEL ? [] : ["Model"]).concat(["LIBELLE", "Taille"]).concat(CL).concat(["Total", "Total"]).map(function(h){ return el("th", {text:h}); }));
   if (SV){ h2.appendChild(el("th", {class:"sv", text:"Statut"})); COLS.forEach(function(c){ h2.appendChild(el("th", {class:"sv" + (c.av ? " av" : ""), style:"white-space:pre-line;line-height:1.15", text:SV.titreCol(c)})); }); h2.appendChild(el("th", {class:"sv", style:"white-space:pre-line;line-height:1.15", text:SV.titreEmb || "Emballés, prêts à expédier"})); h2.appendChild(el("th", {class:"sv", text:"Reste"})); }
@@ -2147,6 +2150,11 @@ function vCmdSaisie(v, clients, cli, libs){
   }
   /* message de confirmation : toutes les modifications (ou la création), puis enregistrement */
   function confirmerSaisie(){
+    if (E.cpl){   /* complément : aperçu, choix de la commande en cours, puis ajout (suivi-complements.js) */
+      var qc = changements().filter(function(c){ return !c.info && c.n > 0; }).map(function(c){ return {client:c.c, lib:c.lib, size:c.z, q:c.n, model:modelOf(c.lib)}; });
+      if (!qc.length){ toast("Aucune quantité saisie."); return; }
+      pkComplements.apercu(ui.lot, qc, today()); return;
+    }
     var ch = changements(), lot = E.nouveau ? cleanTxt(E.lot).toUpperCase() : ui.lot, q = ch.filter(function(c){ return !c.info; });
     if (E.nouveau){
       if (!lot){ toast("Saisissez le N° de la commande (LOT / REF)."); var f = document.getElementById("mLot"); if (f) f.focus(); return; }
