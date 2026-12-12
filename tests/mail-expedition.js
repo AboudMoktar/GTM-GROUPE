@@ -37,6 +37,11 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   if (pop) await pop.waitForLoadState().catch(() => {});
   r.push(['Ouvrir dans Gmail : nouveau message rempli', !!pop && /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&su=Export%20du%2012%2F12%2F2026.*&body=Bonjour%20Corine/.test(pop.url())]);
   if (pop) await pop.close().catch(() => {});
+  // téléphone Android : l'application Gmail (lien intent vers com.google.android.gm, repli sur le site)
+  const liens = await p.evaluate(() => { const vus = []; const o = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function(){ vus.push(this.href); };
+    Object.defineProperty(navigator, 'userAgent', {value: 'Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', configurable: true});
+    document.querySelector('[data-gmail]').click(); HTMLAnchorElement.prototype.click = o; return vus; });
+  r.push(['Android : ouvre l\'application Gmail', liens.length === 1 && /^intent:\?subject=Export%20du.*&body=Bonjour%20Corine.*#Intent;scheme=mailto;package=com\.google\.android\.gm;S\.browser_fallback_url=https%3A%2F%2Fmail\.google\.com.*;end$/.test(liens[0]) || liens.join(' | ').slice(0, 300)]);
   await p.locator('[data-doc="mail"]').screenshot({path:'/tmp/nav/mail.png'});
   r.push(['aucune erreur', err.length === 0 || err.join(' | ')]);
   r.forEach(([t, ok]) => console.log((ok === true ? 'ok   ' : 'ÉCHEC ') + t + (ok === true ? '' : ' : ' + ok)));
