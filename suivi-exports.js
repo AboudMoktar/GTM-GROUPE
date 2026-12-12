@@ -1425,6 +1425,62 @@ function niceLabelX(e){
     saveFile(titreFichier(e, "NiceLabel_cartons") + ".xlsx", xlsxBuild([{name:"Feuil1", grid:g, first:1}]));
   });
 }
+/* ---- Mail d'expédition (12/12/2026) : le mail explicatif envoyé avec chaque expédition, au modèle de l'utilisateur ----
+   Tous les exports de la même date d'enlèvement (NEOLYS d'abord), cartons par export (ALLOGA : pastilles bleues),
+   pièces (sans les packs), et les exceptions : packagings et cartons qui les contiennent. Pas de poids.
+   Pièces jointes : la liste total de chaque export + le BL si un export ALLOGA. Le texte reste modifiable avant l'envoi. */
+function plages(ns){ ns = ns.slice().sort(function(a, b){ return a - b; }); var o = [], i = 0;
+  while (i < ns.length){ var j = i; while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++; o.push(j === i ? String(ns[i]) : j === i + 1 ? ns[i] + ", " + ns[j] : ns[i] + " à " + ns[j]); i = j + 1; }
+  return o.length > 1 ? o.slice(0, -1).join(", ") + " et " + o[o.length - 1] : (o[0] || ""); }
+function entierFr(n){ return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
+function mailPrenom(){ try { return localStorage.getItem("pk_mail_prenom") || "Corine"; } catch(x){ return "Corine"; } }
+function mailExpedition(e, prenom){
+  var exs = exportsDuJour(e), L = [], packsTxt = [];
+  L.push("Bonjour " + (prenom || "") + ",");
+  L.push("veuillez trouver ci-joint l'état des exportations réalisées pour " + exs.map(function(x){ return x.cl; }).filter(function(c, i, a){ return a.indexOf(c) === i; }).join(" et ") + " :");
+  exs.forEach(function(x){
+    var colis = colisExport(x), nums = colis.map(function(c){ return c.n; }), pcs = colis.reduce(function(s, c){ return s + (+c.q || 0); }, 0), pk = {}, ctPk = [];
+    x.cartons.forEach(function(c){ var p = packsDe(c); if (p.length){ ctPk.push(c.n); p.forEach(function(y){ var nm = nomPack(y[0]); pk[nm] = (pk[nm] || 0) + y[1]; }); } });
+    L.push("");
+    L.push("Informations pour " + x.cl + (exs.filter(function(y){ return y.cl === x.cl; }).length > 1 ? " (export N°" + x.n + ")" : "") + " :");
+    L.push("- " + nums.length + " carton" + (nums.length > 1 ? "s" : "") + (nums.length ? ", numérotés " + (nums.length > 1 ? "de " + plages(nums).replace(/^(\d+) à (\d+)$/, "$1 à $2") : "N°" + nums[0]) : "") + (x.cl === "ALLOGA" ? ", identifiés avec des pastilles bleues" : ""));
+    L.push("- " + entierFr(pcs) + " pièce" + (pcs > 1 ? "s" : "") + (lotsExport(x).length ? " (lot" + (lotsExport(x).length > 1 ? "s " : " ") + lotsExport(x).join(", ") + ")" : ""));
+    if (x.cl === "ALLOGA" && blNumero(x)) L.push("- Bon de livraison N°" + blNumero(x));
+    var tot = Object.keys(pk).reduce(function(a, k){ return a + pk[k]; }, 0);
+    if (tot){
+      packsTxt.push("");
+      packsTxt.push("Tous les packs (" + entierFr(tot) + " pack" + (tot > 1 ? "s" : "") + ") sont répartis dans " + ctPk.length + " carton" + (ctPk.length > 1 ? "s" : "") + " de l'export " + x.cl + ", " + (ctPk.length > 1 ? "numérotés de " + plages(ctPk) : "le carton N°" + ctPk[0]) + ", avec la référence ESAT apposée sur les packs :");
+      Object.keys(pk).sort(function(a, b){ return pk[b] - pk[a]; }).forEach(function(k){ packsTxt.push(entierFr(pk[k]) + " pack" + (pk[k] > 1 ? "s" : "") + " " + k.replace(/^PACKS?\s+/i, "")); });
+    }
+  });
+  L = L.concat(packsTxt);
+  var pj = exs.map(function(x){ return "Liste total " + x.cl + (exs.filter(function(y){ return y.cl === x.cl; }).length > 1 ? " N°" + x.n : ""); });
+  exs.forEach(function(x){ if (x.cl === "ALLOGA") pj.push("Bon de livraison ALLOGA"); });
+  L.push(""); L.push("Pièces jointes : " + pj.join(", ") + ".");
+  L.push(""); L.push("Cordialement,");
+  return {objet:"Export du " + dmyL(e.d) + " – " + exs.map(function(x){ return x.cl; }).join(" / "), texte:L.join("\n"), exs:exs};
+}
+function mailCarte(e){
+  var prenomI = el("input", {type:"text", class:"xp-kg", value:mailPrenom(), style:"width:120px", title:"Prénom du destinataire (gardé pour la prochaine fois)"});
+  var M = mailExpedition(e, prenomI.value);
+  var obj = el("input", {type:"text", value:M.objet, style:"width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--bd,#ccd);border-radius:8px", "data-mail-objet":"1"});
+  var ta = el("textarea", {"data-mail":"1", style:"width:100%;box-sizing:border-box;min-height:300px;font:13px/1.45 inherit;padding:8px;border:1px solid var(--bd,#ccd);border-radius:8px;white-space:pre-wrap"});
+  ta.value = M.texte;
+  prenomI.addEventListener("change", function(){ try { localStorage.setItem("pk_mail_prenom", prenomI.value.trim()); } catch(x){} ta.value = mailExpedition(e, prenomI.value.trim()).texte; });
+  function copier(){
+    (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(function(){ toast("Texte du mail copié"); }, function(){ ta.select(); try { document.execCommand("copy"); toast("Texte du mail copié"); } catch(x){ toast("Sélectionnez le texte et copiez-le"); } }); }
+  function ouvrir(){ var a = document.createElement("a"); a.href = "mailto:?subject=" + encodeURIComponent(obj.value) + "&body=" + encodeURIComponent(ta.value); a.target = "_top"; document.body.appendChild(a); a.click(); a.remove(); }
+  function pj(){ M.exs.forEach(function(x, i){ setTimeout(function(){ pdfDoc(x, "total", ori("tot")); }, i * 700); });
+    M.exs.forEach(function(x, i){ if (x.cl === "ALLOGA") setTimeout(function(){ pdfDoc(x, "bl"); }, (M.exs.length + i) * 700); }); }
+  return el("div", {class:"xp-mail", style:"margin-top:10px;display:flex;flex-direction:column;gap:8px"},
+    el("label", {class:"mut", style:"display:flex;gap:6px;align-items:center"}, "Bonjour", prenomI),
+    el("label", {class:"mut"}, "Objet"), obj, ta,
+    el("div", {style:"display:flex;gap:8px;flex-wrap:wrap"},
+      el("button", {class:"btn small", text:"📋 Copier le texte", onclick:copier}),
+      el("button", {class:"btn small sec", text:"✉️ Ouvrir dans la messagerie", onclick:ouvrir}),
+      el("button", {class:"btn small sec", text:"📎 Pièces jointes (PDF)", title:"Télécharge la liste total de chaque export" + (M.exs.some(function(x){ return x.cl === "ALLOGA"; }) ? " et le bon de livraison ALLOGA" : ""), onclick:pj})),
+    el("div", {class:"mut", style:"font-size:12px"}, "La messagerie ne peut pas joindre les fichiers toute seule : téléchargez les pièces jointes puis ajoutez-les au mail."));
+}
 function docsCard(e){
   var sansLot = !!ui.xpSansLot;
   var c = el("div", {class:"card cartons"}, el("h2", {text:"Documents de l'export"}));
@@ -1455,6 +1511,11 @@ function docsCard(e){
         el("button", {class:"btn small sec", text:"📕 PDF", title:"Fichier PDF : s'imprime avec n'importe quel lecteur PDF", onclick:function(){ pdfDoc(e, d[0], d[4] ? ori(d[4]) : undefined); }}),
         el("button", {class:"btn small sec", text:"📗 Excel", onclick:function(){ excelDoc(e, d[0], d[4] ? ori(d[4]) : undefined); }}))));
   });
+  var mailOuvert = ui.xpMail === e.id;
+  L.appendChild(el("div", {class:"xp-doc", "data-doc":"mail", style:"flex-wrap:wrap"},
+    el("div", {class:"xp-doc-i"}, el("div", {class:"xp-doc-n", text:"✉️ Mail d'expédition"}), el("div", {class:"mut xp-doc-s", text:"Explications pour le client : tous les exports du " + dmyL(e.d) + ", cartons, packagings, pièces jointes"})),
+    el("div", {class:"xp-doc-b"}, el("button", {class:"btn small" + (mailOuvert ? " sec" : ""), "data-mail-btn":"1", text:mailOuvert ? "Fermer" : "Préparer le mail", onclick:function(){ ui.xpMail = mailOuvert ? null : e.id; render(true); }})),
+    mailOuvert ? el("div", {style:"flex-basis:100%"}, mailCarte(e)) : null));
   L.appendChild(el("div", {class:"xp-doc", "data-doc":"nicelabel"},
     el("div", {class:"xp-doc-i"}, el("div", {class:"xp-doc-n", text:"🏷 Base NiceLabel"}), el("div", {class:"mut xp-doc-s", text:"Pour imprimer les étiquettes des cartons"})),
     el("div", {class:"xp-doc-b"}, el("button", {class:"btn small sec", text:"📗 Excel", onclick:function(){ niceLabelX(e); }}))));
@@ -1462,5 +1523,5 @@ function docsCard(e){
   return c;
 }
 /* pour les tests */
-window.pkExports = {blGrid:blGrid, blNumero:blNumero, decalerCartons:decalerCartons, grilleHtml:grilleHtml, recapTotalGrid:recapTotalGrid, colisageGridX:colisageGridX, piecesFacture:piecesFacture, totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
+window.pkExports = {mailExpedition:mailExpedition, plages:plages, blGrid:blGrid, blNumero:blNumero, decalerCartons:decalerCartons, grilleHtml:grilleHtml, recapTotalGrid:recapTotalGrid, colisageGridX:colisageGridX, piecesFacture:piecesFacture, totalExportGrid:totalExportGrid, totalHtml:totalHtml, rattacherTout:rattacherTout, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, colisExport:colisExport, poidsAuto:poidsAuto, colisageGridX:colisageGridX, grilleHtml:grilleHtml, grlCss:function(){ return GRL_CSS; }, piecesFacture:piecesFacture, demandeFacture:demandeFacture, factureGrid:factureGrid, facturerExport:facturerExport, titreFichier:titreFichier, numerosManquants:numerosManquants, numeroLibre:numeroLibre, renumeroterCartons:renumeroterCartons, supprimerCartonExport:supprimerCartonExport, mvtsOrphelins:mvtsOrphelins, suiviCommande:suiviCommande, clientsColonnes:clientsColonnes, rattacher:rattacher, aRattacher:aRattacher, ligneDe:ligneDe, dispoLigne:dispoLigne, enregistrerCartonExport:enregistrerCartonExport, supprimerCartonExport:supprimerCartonExport, validerExport:validerExport, rouvrirExport:rouvrirExport, supprimerExport:supprimerExport, colisExport:colisExport, totalDonneesExport:totalDonneesExport, colisageHtml:colisageHtml, totalHtml:totalHtml, colisageGridX:colisageGridX, totalGridX:totalGridX, totalCommandeGrid:totalCommandeGrid, recapTotalGrid:recapTotalGrid, etatCommandeGrid:etatCommandeGrid, imprimerX:imprimerX, GRL_CSS:GRL_CSS, nomDocX:nomDocX, grilleExports:grilleExports, grilleHtml:grilleHtml, pdfDoc:pdfDoc, excelDoc:excelDoc, feuillesDoc:feuillesDoc, poidsAuto:poidsAuto, poidsDe:poidsDe};
 })();

@@ -131,7 +131,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['état : une page par commande',ec.noms === 'Etat PK202610|Etat PK202612']);
   r.push(['état des commandes (commandé, cet export, reste)', etA && etA.T.cde === 30 && etA.T.ce === 22 && etA.T.reste === 8]);
   const doc = (d, b) => p.locator('.xp-doc[data-doc="' + d + '"]').locator('button', {hasText: b});
-  r.push(['chaque document à part : imprimer, PDF, Excel', await p.locator('.xp-doc').count() === 6 && await doc('recap', 'PDF').count() === 1 && await doc('total', 'PDF').count() === 1 && await doc('colis', 'Excel').count() === 1 && await p.locator('text=Tout en PDF').count() === 0]);
+  r.push(['chaque document à part : imprimer, PDF, Excel', await p.locator('.xp-doc').count() === 7 && await doc('recap', 'PDF').count() === 1 && await doc('total', 'PDF').count() === 1 && await doc('colis', 'Excel').count() === 1 && await p.locator('text=Tout en PDF').count() === 0]);
   await doc('total', 'Excel').click(); await p.waitForTimeout(300);
   r.push(['liste total en Excel', /Fichier prêt : Liste_total_Export1_NEOLYS_20261107\.xlsx/.test(await p.locator('#toast').textContent())]);
   const sl = await p.evaluate(() => { const e = S.exports[0], c = pkExports.colisExport(e); return {col: pkExports.colisageHtml(e, c, true), tot: pkExports.totalHtml(e, c, true), g: pkExports.totalGridX(e, c, true)}; });
@@ -156,7 +156,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   const exp = (id) => mv.filter(m => m.ct === E[0].id && m.stage === 'exp' && m.lineId === id).reduce((a, m) => a + m.qty, 0);
   r.push(['export validé : FINI', E[0].st === 'fini']);
   r.push(['pièces expédiées sur leurs commandes', exp('A_S') === 12 && exp('A_M') === 10 && mv.filter(m => m.stage === 'exp').length === 3]);
-  r.push(['export validé : ouvert dans l\'Archive avec ses détails', await p.evaluate(() => ui.tab === 'arch' && ui.amodeX === 'exp') && /Export validé \(archivé\)/.test(await p.locator('#view').textContent()) && await p.locator('.xp-carton').count() === 2 && await p.locator('.xp-doc').count() === 6]);
+  r.push(['export validé : ouvert dans l\'Archive avec ses détails', await p.evaluate(() => ui.tab === 'arch' && ui.amodeX === 'exp') && /Export validé \(archivé\)/.test(await p.locator('#view').textContent()) && await p.locator('.xp-carton').count() === 2 && await p.locator('.xp-doc').count() === 7]);
   await p.evaluate(() => { ui.tab = 'exp'; ui.xp = {}; render(); }); await p.waitForTimeout(150);
   r.push(['Exports : seulement les exports en cours', await p.locator('.xp-li').count() === 0 && /1 export\(s\) validé/.test(await p.locator('#view').textContent())]);
   await p.click('text=Voir les exports expédiés'); await p.waitForTimeout(150);
