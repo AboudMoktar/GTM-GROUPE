@@ -23,7 +23,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     out.push(['titre de la fiche du complément', /Consommation du complément N°1 \(50 pièces/.test(g.rows[0].cells[2].v)]);
     out.push(['commande inchangée après la fiche du complément', lineById('P1').qty === 120 && S.lines.filter(l => l.lot === 'PK202612-1').length === 3]);
     const docs = pkComplements.docs('PK202612-1').map(d => d.t);
-    out.push(['documents : consommation + fiche de coupe du complément', docs[0] === 'Consommation du complément N°1' && docs.some(t => /^Fiche de coupe du complément N°1/.test(t))]);
+    out.push(['documents : consommation + fiche de coupe du complément', docs.indexOf('Consommation du complément N°1') >= 0 && docs.some(t => /^Fiche de coupe du complément N°1/.test(t)) && docs.some(t => /^Fiche d'assemblage du complément N°1 \(GADH\)/.test(t))]);
     pkComplements.retirer('PK202612-1', 1);
     out.push(['retirer le complément : commande revenue à 100', lineById('P1').qty === 100 && !(findLine('PK202612-1', 'ALLOGA', 'PHARMA_HOMME COL V NOIR', 'L') || {}).qty && !pkComplements.liste('PK202612-1').length]);
     S.lots['PK202612-1'].closed = '2026-12-12'; let e2 = '';
@@ -35,12 +35,17 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   await p.evaluate(() => { ui.tab = 'cmd'; ui.lot = 'PK202612-1'; render(); });
   await p.waitForTimeout(300);
   r.push(['carte « Compléments de commande » dans la commande', await p.locator('.cpl-carte').count() === 1]);
-  await p.locator('[data-cpl-saisie]').click(); await p.waitForTimeout(200);
-  await p.locator('[data-cpl-in="P1"]').fill('15'); await p.locator('.sx-go').click(); await p.waitForTimeout(200);
+  await p.locator('[data-cpl-saisie]').click(); await p.waitForTimeout(300);
+  r.push(['saisie identique à la commande : même feuille (NEOLYS, ALLOGA…), vide', /Complément de la commande PK202612-1/.test(await p.locator('#view h2').first().textContent()) && (await p.locator('table.cmdT tr.h2 th').allTextContents()).join('|').includes('NEOLYS|ALLOGA') && await p.locator('table.cmdT input[data-c="NEOLYS"][data-lib="PHARMA_HOMME COL V NOIR"][data-sz="M"]').inputValue() === '']);
+  const cel = p.locator('table.cmdT input[data-c="NEOLYS"][data-lib="PHARMA_HOMME COL V NOIR"][data-sz="M"]'); await cel.fill('15'); await cel.press('Enter'); await p.waitForTimeout(150);
+  await p.screenshot({path:'/tmp/cpl-saisie.png'});
+  await p.locator('.cm-barre button:has-text("Valider")').click(); await p.waitForTimeout(250);
   await p.screenshot({path:'/tmp/cpl-apercu.png'});
   r.push(['aperçu : choix de la commande en cours', await p.locator('select.cpl-lot option').count() >= 1]);
   await p.locator('[data-cpl-ok]').click(); await p.waitForTimeout(400);
   r.push(['saisie directe : +15 sur M', await p.evaluate(() => lineById('P1').qty === 115 && pkComplements.liste('PK202612-1').length === 1)]);
+  await p.evaluate(() => { ui.tab = 'cmd'; ui.lot = 'PK202612-1'; render(); }); await p.waitForTimeout(250);
+  r.push(['fiches du complément par centre (coupe, assemblage GADH, consommation)', (await p.locator('[data-cpl-fiche]').allTextContents()).join('|').includes('Assemblage GADH') && (await p.locator('[data-cpl-fiche]').allTextContents()).some(x => /^Coupe /.test(x))]);
   await p.locator('.cpl-carte').screenshot({path:'/tmp/cpl-carte.png'});
   // import Excel : fichier au format de la commande (modèle), LOT du fichier ignoré → lot choisi
   await p.evaluate(async () => {

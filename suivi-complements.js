@@ -58,15 +58,29 @@ function ficheConsoGrid(lot, n){
   return g;
 }
 function ficheCoupeGrid(lot, n, centre){ return sousComplement(lot, n, function(){ return ficheGrid(lot, "*", "c", true, centre); }); }
-function docs(lot){
-  return cpls(lot).map(function(c){
-    var centres = sousComplement(lot, c.n, function(){ return typeof ordreParCentre === "function" ? ordreParCentre(lot) : [["PROGES", 1]]; });
-    return [{t:"Consommation du complément N°" + c.n, s:titre(lot, c) + " — tissus, colles et accessoires (théorique)", o:"landscape", nom:nomFichier("Consommation_COMPLEMENT" + c.n + "_" + lot + "_" + jour()),
-      grilles:function(){ return [{name:"COMPLEMENT " + c.n, grid:ficheConsoGrid(lot, c.n)}]; }}]
-      .concat(centres.map(function(x){ return {t:"Fiche de coupe du complément N°" + c.n + " (" + x[0] + ")", s:"Quantités à couper et tissu du complément seul", o:"landscape", nom:nomFichier("Coupe_COMPLEMENT" + c.n + "_" + x[0] + "_" + lot + "_" + jour()),
-        grilles:function(){ return [{name:x[0], grid:ficheCoupeGrid(lot, c.n, x[0])}]; }}; }));
-  }).reduce(function(a, b){ return a.concat(b); }, []);
+function ficheGadhGrid(lot, n){ return sousComplement(lot, n, function(){ return ficheGrid(lot, "*", "a", true); }); }
+/* fiches du complément, par centre : coupe (PROGES, MMGT, TEK-TREND), assemblage GADH, exosquelette / brassière (TEK-TREND), consommation totale */
+function fichesDe(lot, c){
+  var info = sousComplement(lot, c.n, function(){ var L = S.lines.filter(function(l){ return l.lot === lot; });
+    return {centres:typeof ordreParCentre === "function" ? ordreParCentre(lot) : [["PROGES", 1]],
+      gadh:L.some(function(l){ return !(typeof horsGadh === "function" && horsGadh(l)); }),
+      exo:L.some(function(l){ return typeof horsGadh === "function" && horsGadh(l) && !(typeof estBra === "function" && estBra(l)); }),
+      bra:L.some(function(l){ return typeof estBra === "function" && estBra(l); })}; });
+  var k = "COMPLEMENT" + c.n + "_", out = [];
+  info.centres.forEach(function(x){ out.push({court:"Coupe " + x[0], t:"Fiche de coupe du complément N°" + c.n + " (" + x[0] + ")", s:"Quantités à couper et tissu du complément seul", o:"landscape", nom:nomFichier("Coupe_" + k + x[0] + "_" + lot + "_" + jour()),
+    grilles:function(){ return [{name:x[0], grid:ficheCoupeGrid(lot, c.n, x[0])}]; }}); });
+  if (info.gadh) out.push({court:"Assemblage GADH", t:"Fiche d'assemblage du complément N°" + c.n + " (GADH)", s:"Quantités et tissus pour l'assemblage du complément", o:"landscape", nom:nomFichier("Assemblage_" + k + "GADH_" + lot + "_" + jour()),
+    grilles:function(){ return [{name:"GADH", grid:ficheGadhGrid(lot, c.n)}]; }});
+  if (info.exo && typeof ficheExoGrid === "function") out.push({court:"Exosquelette (TEK-TREND)", t:"Consommation exosquelette du complément N°" + c.n + " (TEK-TREND)", s:"Matières par pièce et besoin du complément", o:"landscape", nom:nomFichier("Consommation_" + k + "EXOSQUELETTE_" + lot + "_" + jour()),
+    grilles:function(){ return [{name:"EXOSQUELETTE", grid:sousComplement(lot, c.n, function(){ return ficheExoGrid(lot); })}]; }});
+  if (info.bra && typeof ficheBraGrid === "function") out.push({court:"Brassière (TEK-TREND)", t:"Consommation brassière du complément N°" + c.n + " (TEK-TREND)", s:"Consommation unitaire et besoin du complément", o:"landscape", nom:nomFichier("Consommation_" + k + "BRASSIERE_" + lot + "_" + jour()),
+    grilles:function(){ return [{name:"BRASSIERE", grid:sousComplement(lot, c.n, function(){ return ficheBraGrid(lot); })}]; }});
+  out.push({court:"Consommation totale", t:"Consommation du complément N°" + c.n, s:titre(lot, c) + " — tissus, colles et accessoires par centre (PROGES, MMGT, GADH, confection et emballage TEK-TREND), théorique", o:"landscape", nom:nomFichier("Consommation_" + k + lot + "_" + jour()),
+    grilles:function(){ return [{name:"COMPLEMENT " + c.n, grid:ficheConsoGrid(lot, c.n)}]; }});
+  return out;
 }
+function docs(lot){ return cpls(lot).map(function(c){ return fichesDe(lot, c); }).reduce(function(a, b){ return a.concat(b); }, []); }
+function imprimerFiche(d){ var g = d.grilles()[0].grid; imprimerDoc(pkExports.grlCss() + pkExports.grilleHtml(g), "A4 " + (d.o || "landscape"), "8mm", d.nom); }
 
 /* ---------- écran ---------- */
 function choixLot(defaut){
@@ -83,7 +97,7 @@ function apercu(lot, q, d, apres){
   var lst = el("div", {class:"cpl-l"}); q.forEach(function(x){ lst.appendChild(el("div", {class:"dl"}, el("span", {text:x.lib + " " + x.size + " · " + x.client}), el("b", {text:"+" + fmt(x.q)}))); });
   box.appendChild(lst);
   box.appendChild(el("button", {class:"sx-go", style:"width:100%", "data-cpl-ok":"1", text:"✔ Ajouter le complément", onclick:function(){
-    var n = 0, lt = sel.value; sxClose();
+    var n = 0, lt = sel.value; sxClose(); if (ui.cmdEd && ui.cmdEd.cpl) ui.cmdEd = null;
     if (commit(function(){ n = ajouter(lt, q, dt.value); ui.lot = lt; }, "Complément N°" + n + " ajouté")) { toast("Complément ajouté à la commande " + lt + " (+" + fmt(tot) + " pièces)" + (typeof rattacherExports === "function" ? rattacherExports() : "")); if (apres) apres(); }
   }}));
   box.appendChild(el("button", {class:"sx-annul", text:"Annuler", onclick:sxClose}));
@@ -97,22 +111,6 @@ function importer(file, lot){
     apercu(lot, q, today());
   }).catch(function(e){ toast(e.message); });
 }
-function saisie(lot){
-  ui.pend = {modal:true}; var box = sxModal(), ins = [];
-  box.appendChild(el("div", {class:"sx-cnum", style:"text-align:center", text:"➕ Saisir un complément · " + lot}));
-  box.appendChild(el("p", {class:"mut", text:"Pièces EN PLUS de la commande actuelle, par client et par taille."}));
-  var lst = el("div", {class:"cpl-l"});
-  S.lines.filter(function(l){ return l.lot === lot; }).sort(function(a, b){ return a.client < b.client ? -1 : a.client > b.client ? 1 : a.lib < b.lib ? -1 : a.lib > b.lib ? 1 : sizeIdx(a.size) - sizeIdx(b.size); }).forEach(function(l){
-    var i = el("input", {type:"number", min:"0", step:"1", inputmode:"numeric", style:"width:80px", "data-cpl-in":l.id}); ins.push([l, i]);
-    lst.appendChild(el("div", {class:"dl"}, el("span", {text:l.client + " · " + l.lib + " " + l.size + " (" + fmt(l.qty) + ")"}), i)); });
-  box.appendChild(lst);
-  box.appendChild(el("button", {class:"sx-go", style:"width:100%", text:"Suivant", onclick:function(){
-    var q = ins.map(function(y){ return {client:y[0].client, lib:y[0].lib, size:y[0].size, q:Math.max(0, parseInt(y[1].value, 10) || 0), model:y[0].model}; }).filter(function(x){ return x.q > 0; });
-    if (!q.length){ toast("Saisissez au moins une quantité."); return; }
-    sxClose(); apercu(lot, q, today());
-  }}));
-  box.appendChild(el("button", {class:"sx-annul", text:"Annuler", onclick:sxClose}));
-}
 function carte(lot){
   var L = S.lots[lot] || {}, C = cpls(lot);
   var fi = el("input", {type:"file", accept:".xlsx", style:"display:none"});
@@ -121,15 +119,15 @@ function carte(lot){
     el("div", {style:"font-weight:700;margin-bottom:4px", text:"➕ Compléments de commande" + (C.length ? " (" + C.length + ")" : "")}),
     el("p", {class:"mut", style:"margin:0 0 6px", text:"Pièces en plus sur une commande en cours : elles s'ajoutent à la commande (la consommation de toute la commande se recalcule) et chaque complément a sa fiche de consommation dans Documents."}));
   C.forEach(function(c){
-    b.appendChild(el("div", {class:"dl", "data-cpl":c.n}, el("span", {text:titre(lot, c)}),
-      el("span", {style:"display:flex;gap:6px"},
-        el("button", {class:"btn small sec", text:"📄 Consommation", onclick:function(){ imprimerDoc(pkExports.grlCss() + pkExports.grilleHtml(ficheConsoGrid(lot, c.n)), "A4 landscape", "8mm", nomFichier("Consommation_COMPLEMENT" + c.n + "_" + lot)); }}),
-        L.closed ? null : confirmBtn("Retirer", "sec", function(){ commit(function(){ retirer(lot, c.n); }, "Complément N°" + c.n + " retiré"); }))));
+    b.appendChild(el("div", {class:"dl", "data-cpl":c.n}, el("b", {text:titre(lot, c)}),
+      L.closed ? null : confirmBtn("Retirer", "sec", function(){ commit(function(){ retirer(lot, c.n); }, "Complément N°" + c.n + " retiré"); })));
+    b.appendChild(el("div", {class:"actions", style:"margin:2px 0 10px"}, el("span", {class:"mut", style:"align-self:center", text:"📄 Fiches du complément :"}),
+      fichesDe(lot, c).map(function(d){ return el("button", {class:"btn small sec", "data-cpl-fiche":d.court, text:d.court, title:d.t, onclick:function(){ imprimerFiche(d); }}); })));
   });
   if (!L.closed) b.appendChild(el("div", {class:"actions"},
     el("button", {class:"btn", "data-cpl-import":"1", text:"📤 Importer un complément (Excel)", onclick:function(){ fi.click(); }}),
-    el("button", {class:"btn sec", "data-cpl-saisie":"1", text:"✍️ Saisir un complément", onclick:function(){ saisie(lot); }}), fi));
+    el("button", {class:"btn sec", "data-cpl-saisie":"1", text:"✍️ Saisir un complément", onclick:function(){ ui.tab = "cmd"; ui.lot = lot; ui.cmdEd = {cpl:true, lot:lot, q:{}}; render(); try { window.scrollTo(0, 0); } catch (e){} }}), fi));
   return b;
 }
-window.pkComplements = {importer:importer, ajouter:ajouter, retirer:retirer, carte:carte, docs:docs, ficheConsoGrid:ficheConsoGrid, ficheCoupeGrid:ficheCoupeGrid, apercu:apercu, liste:cpls};
+window.pkComplements = {fichesDe:fichesDe, importer:importer, ajouter:ajouter, retirer:retirer, carte:carte, docs:docs, ficheConsoGrid:ficheConsoGrid, ficheCoupeGrid:ficheCoupeGrid, apercu:apercu, liste:cpls};
 })();
