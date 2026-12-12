@@ -1358,28 +1358,29 @@ function blGrid(e){
   colis.forEach(function(c){ c.items.forEach(function(x){ var k = (x.lot || "") + "|" + x.lib + "|" + x.size; if (!(k in q)){ q[k] = 0; cles.push({k:k, lot:x.lot || "", lib:x.lib, size:x.size}); } q[k] += x.q; }); });
   cles.sort(function(a, b){ var A = libBase(a.lib), B = libBase(b.lib); return (a.lot < b.lot ? -1 : a.lot > b.lot ? 1 : 0) || ((A in lo ? lo[A] : 999) - (B in lo ? lo[B] : 999)) || (a.lib < b.lib ? -1 : a.lib > b.lib ? 1 : 0) || sizeIdx(a.size) - sizeIdx(b.size); });
   var lots = lotsExport(e), dest = e.dest || destDefaut(e.cl), D = [dest.nom].concat(dest.lignes || []).concat(dest.tel ? ["Tél. : " + dest.tel] : []);
-  var g = {cols:[15, 34, 8, 12, 15, 12], rows:[], merges:[], plein:true, onePage:false, landscape:false};
-  var T = {b:1, sz:11, bg:"D9E1F2", al:"l", bd:"m"}, V = {sz:10.5, al:"l", bd:"t"}, Lb = {b:1, sz:10.5, al:"l", bd:"t", bg:"EEF2F8"}, Vc = {sz:10.5, al:"c", bd:"t"};
-  gset(g, 0, 0, "BON DE LIVRAISON EXPORT ALLOGA DU " + dmyL(e.d), {b:1, sz:16, al:"c"}); gmerge(g, 0, 0, 0, 5); g.rows[0].h = 30;
-  var info = [["N° BL", blNumero(e) || "—"], ["Date", dmyL(e.d)], ["N° de lot", lots.join(" / ") || "—"], ["Date d'expiration", lots.map(peremption).filter(Boolean).join(" / ")], ["Code labo", BL_CODE_LABO]];
+  /* 12/12/2026 : en paysage, colonnes du milieu élargies, un lot (et sa date d'expiration) par ligne */
+  var g = {cols:[16, 40, 18, 20, 22, 17], rows:[], merges:[], plein:true, onePage:false, landscape:true};
+  var T = {b:1, sz:12.5, bg:"D9E1F2", al:"l", bd:"m"}, V = {sz:12, al:"l", bd:"t"}, Lb = {b:1, sz:12, al:"l", bd:"t", bg:"EEF2F8", wrap:1}, Vc = {sz:12, al:"c", bd:"t"}, Vi = {sz:12.5, al:"c", bd:"t", wrap:1};
+  gset(g, 0, 0, "BON DE LIVRAISON EXPORT ALLOGA DU " + dmyL(e.d), {b:1, sz:18, al:"c"}); gmerge(g, 0, 0, 0, 5); g.rows[0].h = 30;
+  var info = [["N° BL", blNumero(e) || "—"], ["Date", dmyL(e.d)], ["N° de lot", lots.join("\n") || "—"], ["Date d'expiration", lots.map(peremption).filter(Boolean).join("\n")], ["Code labo", BL_CODE_LABO]];
   gset(g, 2, 0, "EXPÉDITEUR", T); gset(g, 2, 1, "", T); gmerge(g, 2, 0, 2, 1);
   gset(g, 2, 4, "DESTINATAIRE", T); gset(g, 2, 5, "", T); gmerge(g, 2, 4, 2, 5);
   /* adresses (11/12/2026) : un seul cadre, ligne après ligne, sans traits entre les lignes ; colonnes du milieu inchangées */
-  var AD = {sz:10.5, al:"l", bd:"t", wrap:1};
+  var AD = {sz:12, al:"l", bd:"t", wrap:1};
   for (var i = 0; i < 5; i++){ var r = 2 + i;
     if (i){ gset(g, r, 0, i === 1 ? BL_EXPEDITEUR.join("\n") : "", AD); gset(g, r, 1, "", AD); gset(g, r, 4, i === 1 ? D.join("\n") : "", AD); gset(g, r, 5, "", AD); }
-    gset(g, r, 2, info[i][0], Lb); gset(g, r, 3, info[i][1], Vc); g.rows[r].h = Math.max(17, Math.ceil(Math.max(BL_EXPEDITEUR.length, D.length) * 14.5 / 4)); }
+    gset(g, r, 2, info[i][0], Lb); gset(g, r, 3, info[i][1], Vi); g.rows[r].h = Math.max(20, Math.ceil(Math.max(BL_EXPEDITEUR.length, D.length) * 14.5 / 4), String(info[i][1]).split("\n").length * 15 + 4); }
   gmerge(g, 3, 0, 6, 1); gmerge(g, 3, 4, 6, 5);
   gset(g, 9, 0, "CLIENT", T); for (var j = 1; j < 6; j++) gset(g, 9, j, "", T); gmerge(g, 9, 0, 9, 5);
-  gset(g, 10, 0, BL_CLIENT, {sz:11, al:"l", bd:"t"}); for (j = 1; j < 6; j++) gset(g, 10, j, "", {bd:"t"}); gmerge(g, 10, 0, 10, 5);
-  var H = {b:1, sz:10.5, al:"c", bd:"m", bg:"D9E1F2"};
+  gset(g, 10, 0, BL_CLIENT, {sz:12.5, al:"l", bd:"t"}); for (j = 1; j < 6; j++) gset(g, 10, j, "", {bd:"t"}); gmerge(g, 10, 0, 10, 5);
+  var H = {b:1, sz:12, al:"c", bd:"m", bg:"D9E1F2"};
   ["N° de lot", "Référence / Désignation", "Taille", "Quantité", "Date d'expiration", "Code labo"].forEach(function(h, k){ gset(g, 12, k, h, H); });
   var r = 13, deb = 14, tot = 0;
   cles.forEach(function(x){ var n = q[x.k]; tot += n;
     gset(g, r, 0, x.lot, Vc); gset(g, r, 1, String(x.lib).replace(/_/g, "-"), V); gset(g, r, 2, x.size === "TU" ? "Unique" : x.size, Vc); gset(g, r, 3, n, Vc);
-    gset(g, r, 4, peremption(x.lot), Vc); gset(g, r, 5, BL_CODE_LABO, Vc); g.rows[r].h = 15; r++; });
-  gset(g, r, 0, "TOTAL", {b:1, sz:11, al:"c", bd:"m"}); gset(g, r, 1, "", {bd:"m"}); gset(g, r, 2, "", {bd:"m"}); gmerge(g, r, 0, r, 2);
-  gset(g, r, 3, tot, {b:1, sz:11, al:"c", bd:"m"}); if (r > deb - 1) g.rows[r].cells[3].f = "SUM(D" + deb + ":D" + r + ")"; g.rows[r].h = 18;
+    gset(g, r, 4, peremption(x.lot), Vc); gset(g, r, 5, BL_CODE_LABO, Vc); g.rows[r].h = 18; r++; });
+  gset(g, r, 0, "TOTAL", {b:1, sz:12.5, al:"c", bd:"m"}); gset(g, r, 1, "", {bd:"m"}); gset(g, r, 2, "", {bd:"m"}); gmerge(g, r, 0, r, 2);
+  gset(g, r, 3, tot, {b:1, sz:12.5, al:"c", bd:"m"}); if (r > deb - 1) g.rows[r].cells[3].f = "SUM(D" + deb + ":D" + r + ")"; g.rows[r].h = 18;
   g.sticky = 13;
   return g;
 }
@@ -1389,7 +1390,7 @@ function imprimerX(e, quoi, o){
     if (quoi === "fiches") return imprimerDoc(docCartonsHtml(e.cl, colis, pp, lot), etqFormat(), "8mm", titreFichier(e, "Fiches_cartons"));
     if (quoi === "colis"){ var gc = colisageGridX(e, colis, sl); if (o){ gc.landscape = o === "landscape"; gc.fixeOri = true; } var oc = oriUnePage(gc); return imprimerDoc(GRL_CSS + grilleHtml(gc), "A4 " + oc, "10mm", titreFichier(e, "Colisage") + suf); }
     if (quoi === "total"){ if (o) setOri("tot", o); return imprimerDoc(totalHtml(e, colis, sl), "A4 " + ori("tot"), "10mm", titreFichier(e, "Liste_total") + suf); }
-    if (quoi === "bl"){ return imprimerDoc(GRL_CSS + grilleHtml(blGrid(e)), "A4 portrait", "10mm", nomDocX(e, "bl")); }
+    if (quoi === "bl"){ return imprimerDoc(GRL_CSS + grilleHtml(blGrid(e)), "A4 landscape", "10mm", nomDocX(e, "bl")); }
     if (quoi === "recap"){ if (o) setOri("rec", o); var gr = totalExportGrid(e, colis, sl, true); gr.landscape = ori("rec") === "landscape"; return imprimerDoc(GRL_CSS + grilleHtml(gr), "A4 " + ori("rec"), "10mm", titreRecap(e) + suf); }
     if (quoi === "etat"){ var oe = o || "portrait", ets = etatsCommandes(e); ets.forEach(function(x){ x.grid.landscape = oe === "landscape"; x.grid.fixeOri = true; }); return imprimerDoc(GRL_CSS + ets.map(function(x, i){ return '<div' + (i ? ' class="grl-saut"' : '') + '>' + grilleHtml(x.grid) + '</div>'; }).join(""), "A4 " + oe, "10mm", titreFichier(e, "Etat_commandes")); }
   });

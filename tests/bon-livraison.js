@@ -23,7 +23,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     return {prop:sans + ' / ' + avec + ' / ' + g2.rows[2].cells[3].v, bl:v(2, 3), lot:v(4, 3), exp:v(5, 3), labo:v(6, 3), dest:v(3, 4), rows:rows.join(' / '), titre:v(0, 0)};
   });
   r.push(['N° BL = N° de la facture sans « FA » (FA26/032 → 26/032) ; sans facture : vide (—)', x.prop === ' / 26/032 / 26/032' && x.bl === '—' || x.prop + ' ; ' + x.bl]);
-  r.push(['lots et péremptions (3 ans après le mois du lot)', x.lot === 'PK202610-1 / PK202612' && x.exp === '01/11/2029 / 01/01/2030' || x.lot + ' ; ' + x.exp]);
+  r.push(['lots et péremptions (3 ans après le mois du lot)', x.lot === 'PK202610-1\nPK202612' && x.exp === '01/11/2029\n01/01/2030' || x.lot + ' ; ' + x.exp]);
   r.push(['code labo 444, destinataire ALLOGA', x.labo === '444' && /ALLOGA/.test(x.dest)]);
   r.push(['lignes par lot, modèle et taille, total 150, sans les packs', x.rows === 'PK202610-1|PHARMA-HOMME COL V NOIR|S|60|01/11/2029|444 / PK202610-1|PHARMA-HOMME COL V NOIR|M|40|01/11/2029|444 / PK202610-1|PHARMA-FEMME COL V NOIR|M|20|01/11/2029|444 / PK202612|PHARMA-HOMME COL V NOIR|XXXL|30|01/01/2030|444 / TOTAL|||150' || x.rows]);
   r.push(['document « Bon de livraison » dans l\'export ALLOGA, N° modifiable', await p.locator('.xp-doc[data-doc="bl"]').count() === 1 && await p.locator('[data-bl]').inputValue() === '']);
