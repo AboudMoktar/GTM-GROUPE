@@ -994,47 +994,76 @@ function load(){
 function upperHead(s){ return cleanTxt(s).toUpperCase().replace(/[ÉÈÊ]/g,"E"); }
 function parseQty(v){ if (v === "" || v == null) return null; var n = parseFloat(String(v).replace(",",".")); return isNaN(n) ? null : Math.round(n); }
 /* sheets : [{name, rows:[[...]]}] ; renvoie un compte rendu */
+/* Import d'une commande, quelle que soit l'organisation du fichier (13/12/2026) : toutes les feuilles sont lues.
+   - Entête : la ligne qui contient « Taille » ; LIBELLE (ou Désignation) et Model facultatifs.
+   - Quantités : colonnes « FR / Quantité / Qté », colonnes au nom d'un client (NEOLYS, ALLOGA, FLÉCHÉS, VESTIAIRES),
+     ou, sans titre, la première colonne de nombres à droite de la taille (le « Total » n'est jamais lu).
+   - Client (affectation) : colonne au nom du client, sinon nom de la feuille (« COMMANDE NEOLYS », « COMMANDE ALLOGA »),
+     sinon NEOLYS. Feuille « SOUTIEN GORGE » / brassières (Model A-B, C-D…) → libellés « BRASSIÈRE A-B »…
+   - Lot : case sous « LOT » (ou un PK…… en en-tête) ; année : case « ANNEE », sinon l'année du titre ou du lot. */
+var IMP_CLIENTS = [["NEOLYS", /NEOLYS/], ["ALLOGA", /ALLOGA/], ["FLÉCHÉS", /FLECH/], ["VESTIAIRES", /VESTIAIRE/]];
+function impClient(t){ var u = upperHead(t); for (var k = 0; k < IMP_CLIENTS.length; k++) if (IMP_CLIENTS[k][1].test(u)) return IMP_CLIENTS[k][0]; return ""; }
 function importOrder(sheets, lotForce){
-  var lot = "", year = 0, res = [], unknown = {}, nb = 0, nom = nomIndex();
+  var lot = "", year = 0, res = [], unknown = {}, nb = 0, nom = nomIndex(), cat = {};
+  (S.nomen || []).forEach(function(n){ cat[upperHead(n.lib)] = n.lib; });
+  Object.keys(typeof BRA_COQUES === "object" ? BRA_COQUES : {}).forEach(function(l){ cat[upperHead(l)] = cat[upperHead(l)] || l; });
+  function libCat(t){ var u = upperHead(t); return cat[u] || cleanTxt(t); }
+  var parts = [];
   sheets.forEach(function(sh){
-    if (sh.name.toUpperCase().indexOf("COMMANDE") !== 0) return;
-    var rows = sh.rows, hdr = -1, i, c;
-    for (i = 0; i < rows.length && i < 25; i++) if (upperHead(rows[i][1]) === "LIBELLE"){ hdr = i; break; }
-    if (hdr < 0){ res.push({name:sh.name, skipped:"entête LIBELLE introuvable"}); return; }
-    var cT = -1, cF = -1;
-    for (c = 0; c < 14; c++){ var h = upperHead(rows[hdr][c]); if (h === "TAILLE") cT = c; if (h === "FR" || h === "QUANTITE" || h === "QTE") cF = c; }
-    if (cT < 0 || cF < 0){ res.push({name:sh.name, skipped:"colonnes TAILLE / Quantité introuvables"}); return; }
-    var fl = "", fy = 0;
-    for (i = 0; i < hdr; i++) for (c = 0; c < 14; c++){
-      var u = upperHead(rows[i][c]);
-      if ((u === "LOT" || u === "LOT/REF") && rows[i+1]) fl = cleanTxt(rows[i+1][c]);
-      if (u === "ANNEE" && rows[i+1]) fy = parseInt(cleanTxt(rows[i+1][c]),10) || 0;
+    var rows = sh.rows || [], hdr = -1, cT = -1, i, c;
+    for (i = 0; i < rows.length && i < 30 && hdr < 0; i++) for (c = 0; c < (rows[i] || []).length; c++) if (upperHead(rows[i][c]) === "TAILLE"){ hdr = i; cT = c; break; }
+    if (hdr < 0) return;   /* pas une feuille de commande */
+    var H = rows[hdr], cLib = -1, cMod = -1, cols = [];
+    for (c = 0; c < H.length; c++){ var h = upperHead(H[c]);
+      if (/^(LIBELLE|DESIGNATION|REFERENCE)$/.test(h)) cLib = c;
+      else if (/^MODEL(E)?$/.test(h)) cMod = c;
+      else if (c !== cT && !/TOTAL/.test(h)){ if (/^(FR|QUANTITES?|QTES?|QTY)$/.test(h)) cols.push({c:c, cl:""}); else if (impClient(h)) cols.push({c:c, cl:impClient(h)}); } }
+    if (!cols.length) for (c = cT + 1; c < H.length + 3 && !cols.length; c++){
+      if (c === cLib || c === cMod || /TOTAL/.test(upperHead(H[c]))) continue;
+      for (i = hdr + 1; i < rows.length; i++) if (parseQty((rows[i] || [])[c]) !== null && cleanTxt((rows[i] || [])[cT])){ cols.push({c:c, cl:""}); break; } }
+    if (!cols.length){ res.push({name:sh.name, skipped:"colonne des quantités introuvable"}); return; }
+    var fl = "", fy = 0, titre = "";
+    for (i = 0; i < hdr; i++) for (c = 0; c < (rows[i] || []).length; c++){
+      var v = cleanTxt(rows[i][c]), u = upperHead(v);
+      if ((u === "LOT" || u === "LOT/REF") && rows[i + 1] && cleanTxt(rows[i + 1][c])) fl = fl || cleanTxt(rows[i + 1][c]);
+      if (u === "ANNEE" && rows[i + 1]) fy = fy || parseInt(cleanTxt(rows[i + 1][c]), 10) || 0;
+      if (!fl && /^PK\d{6}/i.test(v)) fl = v.toUpperCase();
+      if (/COMMANDE/.test(u)) titre = v;
     }
     if (!fl) fl = cleanTxt(lotForce);
     if (!fl){ res.push({name:sh.name, skipped:"numéro de lot introuvable"}); return; }
+    if (!fy){ var my = /(20\d\d)/.exec(titre) || /^PK(20\d\d)/i.exec(fl); fy = my ? parseInt(my[1], 10) : 0; }
     if (!lot){ lot = fl; year = fy; } else if (fl !== lot){ res.push({name:sh.name, skipped:"autre lot (" + fl + ")"}); return; }
-    var client = cleanTxt(sh.name.toUpperCase().replace(/^COMMANDE/,"")).toUpperCase() || "PERCKO";
-    var agg = {}, order = [], model = "";
+    if (!year && fy) year = fy;
+    var clF = impClient(sh.name), bra = /SOUTIEN|BRASSI/.test(upperHead(sh.name + " " + titre)), model = "", agg = {}, ordre = [];
     for (i = hdr + 1; i < rows.length; i++){
-      var row = rows[i];
-      if (cleanTxt(row[0])) model = cleanTxt(row[0]);
-      var lib = cleanTxt(row[1]), sz = normSize(row[cT]), q = parseQty(row[cF]);
-      if (!lib || !sz || q === null || q <= 0) continue;
-      var k = lib + "|" + sz;
-      if (agg[k]) agg[k].q += q; else { agg[k] = {lib:lib, sz:sz, q:q, model:model}; order.push(k); }
+      var row = rows[i] || [];
+      if (cMod >= 0 && cleanTxt(row[cMod])) model = cleanTxt(row[cMod]);
+      else if (cMod < 0 && cLib !== 0 && cT !== 0 && cleanTxt(row[0])) model = cleanTxt(row[0]);
+      var lib = cLib >= 0 ? cleanTxt(row[cLib]) : "";
+      if (!lib && model) lib = bra && !/BRASSI/i.test(model) ? "BRASSIÈRE " + model : model;
+      lib = libCat(lib);
+      var sz = normSize(row[cT]);
+      if (!lib || !sz) continue;
+      cols.forEach(function(x){ var q = parseQty(row[x.c]); if (q === null || q <= 0) return;
+        var cl = x.cl || clF || "NEOLYS", k = cl + "|" + lib + "|" + sz;
+        if (agg[k]) agg[k].q += q; else { agg[k] = {cl:cl, lib:lib, sz:sz, q:q, model:model}; ordre.push(k); } });
     }
-    var s = {name:sh.name, client:client, created:0, updated:0};
-    order.forEach(function(k){
-      var e = agg[k];
-      if (findLine(lot, client, e.lib, e.sz)) s.updated++; else s.created++;
-      if (!nom[refP(e.lib, e.sz)]) unknown[e.lib + " " + e.sz] = 1;
-      setLine(lot, year, client, e.lib, e.sz, e.q);
-      var l = findLine(lot, client, e.lib, e.sz); if (l && !l.model) l.model = e.model;
-      nb++;
-    });
+    var s = {name:sh.name, client:"", created:0, updated:0, pcs:{}};
+    ordre.forEach(function(k){ var e = agg[k]; parts.push(e); s.pcs[e.cl] = (s.pcs[e.cl] || 0) + e.q; });
+    s.client = Object.keys(s.pcs).join(", ");
+    if (!ordre.length) s.skipped = "aucune quantité";
     res.push(s);
   });
-  if (!nb) throw new Error("Aucune quantité trouvée (feuilles COMMANDE vides ou format différent).");
+  parts.forEach(function(e){
+    var s = res.filter(function(x){ return x.pcs && x.pcs[e.cl] !== undefined; })[0] || {};
+    if (findLine(lot, e.cl, e.lib, e.sz)) s.updated = (s.updated || 0) + 1; else s.created = (s.created || 0) + 1;
+    if (!nom[refP(e.lib, e.sz)]) unknown[e.lib + " " + e.sz] = 1;
+    setLine(lot, year, e.cl, e.lib, e.sz, e.q);
+    var l = findLine(lot, e.cl, e.lib, e.sz); if (l && !l.model) l.model = modelOf(e.lib) || e.model;
+    nb++;
+  });
+  if (!nb) throw new Error("Aucune quantité trouvée dans le fichier (une colonne « Taille » et des quantités sont attendues).");
   return {lot:lot, year:year, sheets:res, unknown:Object.keys(unknown).sort()};
 }
 function readWorkbook(file){
@@ -1937,7 +1966,7 @@ function boutonImportExcel(texte, complement){
       if (L.length){ ui.cmdEd = null; render(); pkImportCommandes.importer(f); return; }
       var r; try { r = importOrder(sheets, ""); } catch (e){ toast(e.message); return; }
       ui.cmdEd = null; persist(); var rx = rattacherExports(); ui.lot = r.lot; ui.client = "*"; render();
-      toast("Commande " + r.lot + " importée" + (r.unknown.length ? " · absents de la nomenclature : " + r.unknown.slice(0, 4).join(", ") : "") + rx);
+      toast("Commande " + r.lot + " importée : " + r.sheets.filter(function(x){ return x.pcs; }).map(function(x){ return x.name + " → " + Object.keys(x.pcs).map(function(k){ return k + " " + fmt(x.pcs[k]); }).join(", "); }).join(" · ") + (r.unknown.length ? " · absents de la nomenclature : " + r.unknown.slice(0, 4).join(", ") : "") + rx);
     }).catch(function(e){ toast(e.message); });
   });
   return el("span", null, el("button", {class:"btn", "data-import-excel":complement ? "cpl" : "cmd", text:texte, onclick:function(){ fi.click(); }}), fi);
