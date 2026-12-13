@@ -22,6 +22,8 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     out.push(['consommation de toute la commande ajustée (' + avant + ' → ' + apres + ')', apres > avant && Math.abs(apres - avant - (cutQty(120, 'PHARMA-HOMME') - cutQty(100, 'PHARMA-HOMME') + cutQty(30, 'PHARMA-HOMME'))) < 0.01]);
     out.push(['titre de la fiche du complément', /Consommation du complément N°1 \(50 pièces/.test(g.rows[0].cells[2].v)]);
     out.push(['commande inchangée après la fiche du complément', lineById('P1').qty === 120 && S.lines.filter(l => l.lot === 'PK202612-1').length === 3]);
+    applyDocs(JSON.parse(JSON.stringify(desiredDocs())));   /* fermer et rouvrir l'application : relu depuis la sauvegarde */
+    out.push(['après rechargement : complément, quantités et fiche toujours là', pkComplements.liste('PK202612-1').length === 1 && lineById('P1').qty === 120 && Math.abs(((pkComplements.ficheConsoGrid('PK202612-1', 1).lignes || []).filter(y => y.ref === R)[0] || {}).theo - attendu) < 0.01]);
     const docs = pkComplements.docs('PK202612-1').map(d => d.t);
     out.push(['documents : consommation + fiche de coupe du complément', docs.indexOf('Consommation du complément N°1') >= 0 && docs.some(t => /^Fiche de coupe du complément N°1/.test(t)) && docs.some(t => /^Fiche d'assemblage du complément N°1 \(GADH\)/.test(t))]);
     pkComplements.retirer('PK202612-1', 1);
