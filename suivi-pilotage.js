@@ -568,8 +568,9 @@ window.vPilotage = function(v){
 
   function dessiner(){
     zone.innerHTML = "";
-    var visL = appliquerFiltres(toutes), filtre = visL.length !== toutes.length; if (vueReste()) visL = visL.filter(aPasser);
-    var vis = trier(vue(visL)), T = sommer(visL);
+    var visL = appliquerFiltres(toutes), filtre = visL.length !== toutes.length, T = sommer(visL);   /* chiffres clés et frise : toute la commande (filtres compris), jamais seulement les lignes « à passer » */
+    if (vueReste()) visL = visL.filter(aPasser);
+    var vis = trier(vue(visL));
     /* chiffres clés (sur les lignes affichées) */
     var kp = el("div", {class:"ph-kpis"});
     function carte(titre, val, p, coul, sous){ return el("div", {class:"ph-kpi", style:"--c:" + coul}, el("small", {text:titre}), el("b", {text:val}), p === null ? (sous ? el("div", {class:"p", text:sous}) : null) : el("div", {class:"p", text:fmtPct(p)}), p === null ? null : el("div", {class:"ph-bar"}, el("i", {style:"width:" + Math.min(100, p) + "%"}))); }

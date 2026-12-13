@@ -237,7 +237,20 @@ function hlRequeteParFiche(chemin, cle, valeur, ref){
   const maj = {}; let n = 0;
   Object.keys(nouv).forEach(k => { if(base[k] !== nouv[k]){ maj[k] = nouv[k]; n++; } });
   Object.keys(base).forEach(k => { if(nouv[k] === undefined && serveur[k] !== undefined){ maj[k] = null; n++; } });
-  return n ? fbRootRef.child(chemin).update(maj) : Promise.resolve();
+  // Après confirmation, relire la liste (13/12/2026) : pendant l'envoi, les fiches ajoutées au même moment par
+  // un autre appareil (ex. deux messages du chat envoyés à la même seconde) arrivent mais ne sont pas appliquées
+  // tant que l'envoi est en attente ; sans relecture elles restaient invisibles jusqu'à la modification suivante.
+  return n ? fbRootRef.child(chemin).update(maj).then(r => { setTimeout(() => hlResynchroniserParFiche(chemin, cle), 0); return r; }) : Promise.resolve();
+}
+function hlResynchroniserParFiche(chemin, cle){
+  if(!fbRootRef) return;
+  fbRootRef.child(chemin).once('value').then(snap => {
+    const v = snap.val(), tab = (v && typeof v === 'object') ? hlFichesDepuisFirebase(cle, v, true) : [];
+    if(hlClesEnAttente().has(cle)) return;           // un autre envoi est en cours : il relira à son tour
+    if(hlTexteCanon(tab) === hlTexteCanon(getJSON(cle, null))) return;
+    hlAppliquerLocal(cle, null, tab);
+    if(typeof onFirebaseData === 'function') onFirebaseData();
+  }).catch(() => {});
 }
 // --- Collections rangées en objet {id: fiche} (factures, employés) : écriture PAR FICHE ---
 // Le format stocké ne change pas (toujours {id: fiche} dans Firebase) ; seule la façon d'écrire change :

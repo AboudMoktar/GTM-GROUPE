@@ -1925,6 +1925,23 @@ function clientLibs(lot, cli){
   });
   return libs;
 }
+/* Importer une commande depuis un fichier Excel (13/12/2026) : bouton visible dès « Nouvelle commande ».
+   Modèle des commandes (feuilles PK…, LOT, quantités NEOLYS / ALLOGA par modèle et taille) → aperçu puis import ;
+   sinon fichier PERCKO (feuilles « COMMANDE NEOLYS » / « COMMANDE ALLOGA »). */
+function boutonImportExcel(texte, complement){
+  var fi = el("input", {type:"file", accept:".xlsx,.xlsm", style:"display:none"});
+  fi.addEventListener("change", function(){ var f = fi.files[0]; fi.value = ""; if (!f) return;
+    if (complement){ ui.cmdEd = null; pkComplements.importer(f, ui.lot); return; }
+    readWorkbook(f).then(function(sheets){
+      var L = window.pkImportCommandes ? pkImportCommandes.lireClasseur(sheets) : [];
+      if (L.length){ ui.cmdEd = null; render(); pkImportCommandes.importer(f); return; }
+      var r; try { r = importOrder(sheets, ""); } catch (e){ toast(e.message); return; }
+      ui.cmdEd = null; persist(); var rx = rattacherExports(); ui.lot = r.lot; ui.client = "*"; render();
+      toast("Commande " + r.lot + " importée" + (r.unknown.length ? " · absents de la nomenclature : " + r.unknown.slice(0, 4).join(", ") : "") + rx);
+    }).catch(function(e){ toast(e.message); });
+  });
+  return el("span", null, el("button", {class:"btn", "data-import-excel":complement ? "cpl" : "cmd", text:texte, onclick:function(){ fi.click(); }}), fi);
+}
 /* --- 1. Commandes : la feuille « COMMANDE <CLIENT> » du fichier PERCKO (Model fusionné, LIBELLE, Taille, Quantité, Total) ; seule la colonne Quantité se saisit --- */
 function vCmd(v){
 var clients = sortedUnique(S.lines.map(function(l){ return l.client; }).concat(["NEOLYS","ALLOGA"]));
@@ -1970,10 +1987,12 @@ function vCmdSaisie(v, clients, cli, libs){
   /* ---- en-tête : commande affichée, boutons Modifier / Supprimer / Nouvelle ---- */
   var head = el("div", {class:"card"});
   if (E && E.cpl){   /* complément de commande (12/12/2026) : même feuille que la commande, on saisit les pièces EN PLUS */
-    head.appendChild(el("h2", {style:"margin:0 0 6px", text:"➕ Complément de la commande " + ui.lot}));
+    head.appendChild(el("div", {style:"display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"}, el("h2", {style:"margin:0 0 6px", text:"➕ Complément de la commande " + ui.lot}), boutonImportExcel("📤 Importer un fichier Excel", true)));
     head.appendChild(el("p", {class:"mut", style:"margin:0", text:"Saisissez seulement les pièces EN PLUS, comme sur la commande (NEOLYS, ALLOGA…). Après « Valider », vous choisissez la commande en cours à compléter : ses quantités s'ajoutent toutes seules, et le complément garde ses fiches de consommation (PROGES, GADH, TEK-TREND)."}));
   } else if (E){
-    head.appendChild(el("h2", {style:"margin:0 0 8px", text:E.nouveau ? "➕ Nouvelle commande" : "✏️ Modification de la commande " + ui.lot}));
+    head.appendChild(el("div", {style:"display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"}, el("h2", {style:"margin:0 0 8px", text:E.nouveau ? "➕ Nouvelle commande" : "✏️ Modification de la commande " + ui.lot}),
+      E.nouveau ? boutonImportExcel("📤 Importer un fichier Excel") : null));
+    if (E.nouveau) head.appendChild(el("p", {class:"mut", style:"margin:0 0 8px", text:"Saisissez la commande ci-dessous, ou importez directement le fichier Excel (modèle, taille, quantité NEOLYS / ALLOGA) : il est lu tout seul et vérifié avant l'enregistrement."}));
     var iLot = el("input", {id:"mLot", value:lotV, placeholder:"PK202610-1"});
     if (!E.nouveau) iLot.disabled = true;
     iLot.addEventListener("change", function(){ E.lot = cleanTxt(iLot.value).toUpperCase(); iLot.value = E.lot; render(true); });

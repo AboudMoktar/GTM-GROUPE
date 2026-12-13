@@ -18,6 +18,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   });
   await p.waitForTimeout(250);
   const cel = (id, k) => p.locator('.ph-in[data-id="' + id + '"][data-k="' + k + '"]');
+  r.push(['chiffres clés sur toute la commande (220 pcs, 170 expédiées), pas seulement les lignes à passer', await p.evaluate(() => { const k = [...document.querySelectorAll('.ph-kpi')].map(x => x.textContent.replace(/\s/g, '')); return k.some(x => /Qtécommandée220pcs/.test(x)) && k.some(x => /Expédiée170pcs/.test(x)); })]);
   r.push(['vue « Reste à passer » par défaut', await p.locator('[data-vue="reste"].on').count() === 1]);
   r.push(['en-têtes : Reste à couper, Reste à contrôler…', (await p.locator('.ph-t th').allTextContents()).join('|').includes('Reste à couper') && (await p.locator('.ph-t th').allTextContents()).join('|').includes('Reste à contrôler')]);
   r.push(['ligne terminée (L : tout expédié) masquée', await cel('G_L', 'ctl').count() === 0]);
