@@ -117,7 +117,10 @@ function configurer(){
 /* colonnes que l'utilisateur peut saisir : TEK-TREND = la commande et toutes les étapes ; GADH = le retour */
 /* « Reste à produire » (24/11/2026) : taper 0 (ou un autre reste) ajuste la quantité commandée de la taille
    = pièces déjà passées + reste tapé. Pratique quand une quantité est expédiée ou passée et que le reste est abandonné. */
-function saisissables(){ if (lectureSeule()) return {}; var o = {}; if (G) o.ret = 1; else { o.fr = 1; ETAPES.forEach(function(e){ o[e[0]] = 1; }); o.rest = 1; } return o; }
+/* Suivi = consulter, Flux = saisir (13/12/2026) : l'onglet Suivi montre le tableau sans cases à saisir (TEK-TREND) ;
+   la saisie des étapes se fait dans Flux. La vue GADH garde sa saisie des retours. */
+var CONSULT = false;
+function saisissables(){ if (lectureSeule() || (CONSULT && !G)) return {}; var o = {}; if (G) o.ret = 1; else { o.fr = 1; ETAPES.forEach(function(e){ o[e[0]] = 1; }); o.rest = 1; } return o; }
 var CLE_LARG = "pk_pilotage_cols";
 function largeurs(){ var o = {}; try { o = JSON.parse(localStorage.getItem(CLE_LARG) || "{}") || {}; } catch (e) {} return o; }
 function garderLargeur(k, w){ try { var o = largeurs(); o[k] = w; localStorage.setItem(CLE_LARG, JSON.stringify(o)); } catch (e) {} }
@@ -478,8 +481,8 @@ function lireImport(lot, sheets){
 }
 
 /* ---------- vue ---------- */
-window.vPilotage = function(v){
-  poserCss(); configurer();
+window.vPilotage = function(v, opt){
+  poserCss(); configurer(); CONSULT = !(opt && opt.saisie);
   var lot = ui.lot;
   if (!lot){ v.appendChild(el("div", {class:"card"}, el("div", {class:"ph-vide", text:"Choisissez une commande (lot) en haut de l'écran."}))); return; }
   var toutes = lignesPilotage(lot);

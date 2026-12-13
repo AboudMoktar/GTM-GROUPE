@@ -14,7 +14,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     const st = ['cp', 'gadh', 'asm', 'ret', 'ctl', 'emb', 'exp'];
     Object.keys(mv).forEach((id, i) => mv[id].forEach((q, k) => S.moves.push({id:'M' + i + '_' + k, date:'2026-12-0' + (1 + k), lineId:id, stage:st[k], qty:q, nc:0, note:''})));
     S.lots['PK202612-1'] = {ready:'2026-12-01'};
-    ui.lot = 'PK202612-1'; ui.client = '*'; ui.tab = 'suivi'; ui.smode = null; ui.pil = null; render();
+    ui.lot = 'PK202612-1'; ui.client = '*'; ui.tab = 'flux'; ui.fmode = 'tableau'; ui.smode = null; ui.pil = null; render();
   });
   await p.waitForTimeout(250);
   const cel = (id, k) => p.locator('.ph-in[data-id="' + id + '"][data-k="' + k + '"]');
