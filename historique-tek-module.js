@@ -442,10 +442,11 @@ window.histEdEnregistrer = () => {
   showToast('Commande ' + num + ' enregistrée : ' + hN(n) + ' pièces');
 };
 // lecture d'un classeur de commande, quelle que soit son organisation (même règles que l'import du suivi des commandes)
-function hLireClasseur(sheets){
+// un classeur peut porter plusieurs commandes (une feuille par commande, numéro dans la case LOT) ; numDefaut : feuilles sans numéro
+function hLireClasseur(sheets, numDefaut){
   const cat = hCatalogueCache(), canon = {}; Object.keys(cat.libs).forEach(l => { canon[hMaj(l)] = l; });
   const qte = v => { if(v === '' || v == null) return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : Math.round(n); };
-  let num = ''; const agg = {}, ordre = [], notes = [];
+  const parNum = {}, notes = [];
   sheets.forEach(sh => {
     const rows = sh.rows || []; let hdr = -1, cT = -1;
     for(let i = 0; i < rows.length && i < 30 && hdr < 0; i++) for(let c = 0; c < (rows[i] || []).length; c++) if(hMaj(rows[i][c]) === 'TAILLE'){ hdr = i; cT = c; break; }
@@ -466,8 +467,9 @@ function hLireClasseur(sheets){
       if(!fl && /^PK\d{6}/i.test(v)) fl = v;
       if(/COMMANDE/.test(u)) titre = v;
     }
-    const x = hLireNum(fl);
-    if(x){ if(!num) num = x.num; else if(x.num !== num){ notes.push(sh.name + ' : autre commande (' + x.num + '), ignorée'); return; } }
+    const x = hLireNum(fl) || hLireNum(numDefaut);
+    if(!x){ notes.push(sh.name + ' : numéro de commande introuvable (case LOT)'); return; }
+    const G = parNum[x.num] || (parNum[x.num] = {num:x.num, agg:{}, ordre:[]}), agg = G.agg, ordre = G.ordre;
     const clF = hClient(sh.name), bra = /SOUTIEN|BRASSI/.test(hMaj(sh.name + ' ' + titre)); let model = '';
     for(let i = hdr + 1; i < rows.length; i++){
       const row = rows[i] || [];
@@ -482,7 +484,7 @@ function hLireClasseur(sheets){
         if(agg[k]) agg[k].q += q; else { agg[k] = {client:cl, lib, size:z, q, model:hModele(lib, bra ? 'BRASSIÈRE' : model)}; ordre.push(k); } });
     }
   });
-  return {num, lignes:ordre.map(k => agg[k]), notes};
+  return {commandes:Object.values(parNum).map(G => ({num:G.num, lignes:G.ordre.map(k => G.agg[k])})).filter(c => c.lignes.length), notes};
 }
 function hLireFichier(f){
   return new Promise((ok, ko) => { const r = new FileReader();
@@ -497,16 +499,18 @@ window.histImporter = async (inp) => {
   const faits = [], refus = []; let annee = '';
   for(const f of fichiers){
     try {
-      const r = hLireClasseur(await hLireFichier(f));
-      const x = hLireNum(r.num || (fichiers.length === 1 ? mgtVal('hk-num') : ''));
-      if(!x){ refus.push(f.name + ' : numéro de commande introuvable (case LOT)'); continue; }
-      if(hDansSuivi(x)){ refus.push(x.num + ' : commande du suivi (novembre 2026 et après), non importée ici'); continue; }
-      if(!r.lignes.length){ refus.push(f.name + ' : aucune quantité trouvée'); continue; }
-      const ex = hCmdParNum(x.num);
-      if(ex && Array.isArray(ex[1].lignes) && ex[1].lignes.length && !confirm('La commande ' + x.num + ' a déjà un détail. Le remplacer par le fichier ' + f.name + ' ?')){ refus.push(x.num + ' : gardée telle quelle'); continue; }
-      hSauverDetail(x.num, r.lignes); annee = x.annee;
-      const parCl = {}; r.lignes.forEach(l => { parCl[l.client] = (parCl[l.client] || 0) + l.q; });
-      faits.push(x.num + ' : ' + hN(r.lignes.reduce((s, l) => s + l.q, 0)) + ' pcs (' + Object.keys(parCl).map(c => c + ' ' + hN(parCl[c])).join(', ') + ')' + (r.notes.length ? ' — ' + r.notes.join(' ; ') : ''));
+      const r = hLireClasseur(await hLireFichier(f), fichiers.length === 1 ? mgtVal('hk-num') : '');
+      r.notes.forEach(n => refus.push(f.name + ' · ' + n));
+      if(!r.commandes.length){ refus.push(f.name + ' : aucune quantité trouvée'); continue; }
+      for(const c of r.commandes){
+        const x = hLireNum(c.num);
+        if(hDansSuivi(x)){ refus.push(x.num + ' : commande du suivi (novembre 2026 et après), non importée ici'); continue; }
+        const ex = hCmdParNum(x.num);
+        if(ex && Array.isArray(ex[1].lignes) && ex[1].lignes.length && !confirm('La commande ' + x.num + ' a déjà un détail. Le remplacer par le fichier ' + f.name + ' ?')){ refus.push(x.num + ' : gardée telle quelle'); continue; }
+        hSauverDetail(x.num, c.lignes); annee = x.annee;
+        const parCl = {}; c.lignes.forEach(l => { parCl[l.client] = (parCl[l.client] || 0) + l.q; });
+        faits.push(x.num + ' : ' + hN(c.lignes.reduce((s, l) => s + l.q, 0)) + ' pcs (' + Object.keys(parCl).map(k => k + ' ' + hN(parCl[k])).join(', ') + ')');
+      }
     } catch(e) { refus.push(e.message); }
   }
   if(annee) hAnnee = annee;

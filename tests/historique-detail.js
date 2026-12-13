@@ -68,6 +68,18 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
   ok(await p.inputValue('#hk-edit .hk-eq[data-k="PHARMA_HOMME COL V NOIR|M|NEOLYS"]') === '30', 'modifier : la grille reprend le détail importé');
   await q('PHARMA_HOMME COL V NOIR|M|NEOLYS', 35); await p.click('text=Enregistrer la commande PK202601-1'); await p.waitForTimeout(300);
   ok(await p.evaluate(() => Object.values(getJSON('fact_historique', {}).commandes).find(x => x.num === 'PK202601-1').sv) === 70, 'modification enregistrée : 70 sous-vêtements');
+  // classeur de plusieurs commandes (une feuille par commande, feuille vide et mode d'emploi ignorés)
+  const b64m = await p.evaluate(() => {
+    const wb = XLSX.utils.book_new(), add = (n, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), n);
+    const f = (num, q) => [['FICHE DE COMMANDE PERCKO'], [], ['LOT', 'ANNEE'], [num, 2026], [], ['Model', 'LIBELLE', 'Taille', 'NEOLYS', 'ALLOGA', 'FLÉCHÉS', 'Total'],
+      ['PHARMA-HOMME', 'PHARMA_HOMME COL V NOIR', 'S', q[0], '', '', q[0]], ['', 'PHARMA_HOMME COL V NOIR', 'M', '', q[1], q[2], q[1] + q[2]], ['TOTAL', '', '', q[0], q[1], q[2], q[0] + q[1] + q[2]]];
+    add("Mode d'emploi", [['Une feuille par commande'], ['Remplir les cases jaunes']]);
+    add('PK202603-1 Mars', f('PK202603-1', [11, 22, 3])); add('PK202604-1 Avril', f('PK202604-1', ['', '', ''])); add('PK202605-1 Mai', f('PK202605-1', [4, '', '']));
+    const u8 = XLSX.write(wb, {type:'array', bookType:'xlsx'}); let bin = ''; new Uint8Array(u8).forEach(x => bin += String.fromCharCode(x)); return btoa(bin); });
+  fs.writeFileSync('/tmp/hist-classeur.xlsx', Buffer.from(b64m, 'base64'));
+  await p.locator('.hk-fichier input[type=file]').setInputFiles('/tmp/hist-classeur.xlsx'); await p.waitForTimeout(800);
+  const M = await p.evaluate(() => Object.values(getJSON('fact_historique', {}).commandes).filter(c => /PK20260[345]/.test(c.num)).map(c => c.num + ':' + c.lignes.map(a => a[0] + ' ' + a[2] + ' ' + a[3]).join(',')).sort().join(' ; '));
+  ok(M === 'PK202603-1:NEOLYS S 11,ALLOGA M 22,FLÉCHÉS M 3 ; PK202605-1:NEOLYS S 4', 'un classeur, plusieurs commandes : mars et mai importés, avril vide ignoré (' + M + ')');
   // mobile
   await p.setViewportSize({width:390, height:800}); await p.waitForTimeout(200);
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= 392), 'mobile : la page ne déborde pas (tableaux défilants)');
