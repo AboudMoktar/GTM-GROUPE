@@ -903,7 +903,7 @@ window.vPilotage = function(v){
       cols.forEach(function(c){ if (c.k === "sel" || c.txt) return; var td;
         if (c.k === "av"){ td = el("td"); td.appendChild(avance(S2.av)); }
         else if (c.cli){ var sc = 0; (rowsT || []).forEach(function(x){ sc += x.qc ? (x.qc[c.cli] || 0) : (x.client === c.cli ? x.fr : 0); }); td = el("td", null, el("span", {class:"v", text:fmt(sc)})); }
-        else { td = el("td", null, el("span", {class:"v", text:vueReste() && RESTE_T[c.k] ? fmt(resteEtape(S2, c.k)) : fmt(S2[c.k])}));
+        else { td = el("td", null, el("span", {class:"v", text:vueReste() && RESTE_T[c.k] ? fmt(rowsT ? rowsT.reduce(function(a, r){ return a + resteEtape(r, c.k); }, 0) : resteEtape(S2, c.k)) : fmt(S2[c.k])   /* total = somme des restes des lignes (13/12/2026) */}));
           /* « Tout » : passer d'un coup toutes les pièces disponibles du modèle (ou de la commande) */
           if (SA[c.k] && c.k !== "fr" && rowsT && !(c.k === "gadh" && !G && aplatir(rowsT).every(function(x){ return typeof coupeAutoAssemblage === "function" && coupeAutoAssemblage(lineById(x.id)); }))){ var D = dispoTout(c.k, rowsT); if (D.n) td.appendChild(el("button", {class:"ph-tout", text:"Tout +" + fmt(D.n), title:"Passer les " + fmt(D.n) + " pièce(s) disponibles de " + nomT + " à cette étape", onclick:function(){ toutPasser(c.k, rowsT, nomT); }})); } }
         tr.appendChild(td); });
@@ -916,7 +916,7 @@ window.vPilotage = function(v){
         tb.appendChild(totalLigne("Sous-total " + g.model, sommer(g.rows), "st", g.rows, "« " + g.model + " »"));
       });
     } else vis.forEach(function(r){ tb.appendChild(ligne(r, 1, true)); });
-    if (vis.length) tb.appendChild(totalLigne("TOTAL GÉNÉRAL" + (visL.length !== toutes.length ? " (lignes affichées)" : ""), T, "tg", vis, visL.length !== toutes.length ? "toutes les lignes affichées" : "toute la commande"));
+    if (vis.length) tb.appendChild(totalLigne("TOTAL GÉNÉRAL" + (visL.length !== toutes.length ? " (lignes affichées)" : ""), sommer(visL), "tg", vis, visL.length !== toutes.length ? "toutes les lignes affichées" : "toute la commande"));
     t.appendChild(tb);
     return el("div", {class:"ph-tw"}, t);
   }

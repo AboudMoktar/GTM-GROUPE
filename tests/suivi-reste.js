@@ -25,6 +25,10 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   const v = async (id, k) => (await cel(id, k).inputValue()).trim();
   const acpM = await p.evaluate(() => cutQty(130, 'PHARMA-HOMME'));
   r.push(['M : restes par étape (couper ' + (acpM - 135 > 0 ? acpM - 135 : 0) + ', assemblage 0 (130 commandées déjà passées), retour 10, contrôle 20, emballage et expédition vides)', await v('G_M', 'cp') === String(Math.max(0, acpM - 135) || '') && await p.evaluate(() => { const r = pkPilotage.lignesPilotage('PK202612-1').filter(x => x.id === 'G_M')[0]; return pkPilotage.resteEtape(r, 'gadh') === 0; }) && await v('G_M', 'ret') === '10' && await v('G_M', 'ctl') === '20' && await v('G_M', 'emb') === '' && await v('G_M', 'exp') === '']);
+  r.push(['total « Reste à couper » = somme des lignes affichées (un surplus de coupe sur une taille ne réduit pas le total)', await p.evaluate(() => {
+    const rows = pkPilotage.lignesPilotage('PK202612-1').filter(x => x.id !== 'G_L'), som = rows.reduce((a, x) => a + pkPilotage.resteEtape(x, 'cp'), 0);
+    const tg = document.querySelector('.ph-t tr.tg'), th = [...document.querySelectorAll('.ph-t thead tr:last-child th')].map(x => x.textContent.trim()), i = th.indexOf('Reste à couper');
+    return !!tg && i >= 0 && tg.children[i - (th.length - tg.children.length)] && tg.children[i - (th.length - tg.children.length)].textContent.replace(/\D/g, '').startsWith(String(som)); })]);
   r.push(['S : reste à expédier 10 (40 emballées, 30 expédiées)', await v('G_S', 'exp') === '10']);
   await cel('G_M', 'ctl').fill('5'); await cel('G_M', 'ctl').press('Tab'); await p.waitForTimeout(150);
   r.push(['taper le reste (5 à contrôler) → contrôle = 120 − 5 = 115, en attente', await p.evaluate(() => (ui.pil.br['G_M|ctl'] || {}).v === 115)]);
