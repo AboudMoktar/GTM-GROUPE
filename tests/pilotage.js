@@ -16,7 +16,7 @@ async function donnees(p){
     const st = ['cp', 'gadh', 'asm', 'ret', 'conf', 'ctl', 'emb', 'exp'];
     Object.keys(mv).forEach((id, i) => mv[id].forEach((q, k) => { if (q) S.moves.push({id:'M' + i + '_' + k, date:'2026-12-0' + (1 + k), lineId:id, stage:st[k], qty:q, nc:0, note:''}); }));
     S.lots['PK202612-1'] = {ready:'2026-12-01', livraison:'2099-01-31'};
-    ui.lot = 'PK202612-1'; ui.client = '*'; ui.tab = 'suivi'; ui.smode = null; ui.pil = {parClient: true, reste: false}; render();   /* une ligne par client (la vue par colonnes client est testée à la fin) */
+    ui.lot = 'PK202612-1'; ui.client = '*'; ui.tab = VUE === 'gadh' ? 'suivi' : 'flux'; ui.fmode = 'tableau'; ui.smode = null; ui.pil = {parClient: true, reste: false}; render();   /* une ligne par client (la vue par colonnes client est testée à la fin) */
   });
 }
 (async () => {
@@ -25,7 +25,10 @@ async function donnees(p){
   await p.goto('http://localhost:8790/suivi-commandes.html'); await p.waitForFunction(() => typeof S === 'object' && typeof vPilotage === 'function');
   await donnees(p); await p.waitForTimeout(200);
   const txt = (sel) => p.locator(sel).first().textContent();
-  r.push(['Pilotage : première vue de l\'onglet Suivi', await p.locator('.seg button.on', {hasText: 'Pilotage'}).count() === 1 && await p.locator('.ph-t').count() === 1]);
+  r.push(['Flux : tableau de saisie de la commande', await p.locator('.ph-t').count() === 1 && await p.locator('.ph-in').count() > 0]);
+  await p.evaluate(() => { ui.tab = 'suivi'; ui.smode = null; render(); }); await p.waitForTimeout(150);
+  r.push(['Suivi : Pilotage en consultation (aucune case à saisir, lien vers Flux)', await p.locator('.seg button.on', {hasText: 'Pilotage'}).count() === 1 && await p.locator('.ph-t').count() === 1 && await p.locator('.ph-in').count() === 0 && await p.locator('[data-aller-flux]').count() === 1]);
+  await p.evaluate(() => { ui.tab = 'flux'; ui.fmode = 'tableau'; render(); }); await p.waitForTimeout(150);
   r.push(['en-tête : lot, année, état', /PK202612-1/.test(await txt('.ph-titre')) && /2026/.test(await txt('.ph-head')) && /En cours/.test(await txt('.ph-etat'))]);
   const kpi = await p.$$eval('.ph-kpi', ks => ks.map(k => k.querySelector('small').textContent + '=' + k.querySelector('b').textContent.replace(/\s/g, '')));
   r.push(['chiffres clés (commandée, coupée … expédiée, reste, avancement)', kpi.length === 9 && kpi[0] === 'Qté commandée=800pcs' && kpi[1] === 'Qté coupée=545pcs' && kpi[6] === 'Expédiée=170pcs' && kpi[7] === 'Reste à produire=620pcs' && kpi[8] === 'Avancement=22,5%']);
@@ -128,6 +131,7 @@ async function donnees(p){
   await p.evaluate(() => { lectureSeule = window.__ls; render(); });
   if (DOSSIER){ await p.screenshot({path: DOSSIER + '/pc.png', fullPage: false}); await p.locator('.ph-tw').screenshot({path: DOSSIER + '/pc-tab.png'}); }
   // les autres vues restent
+  await p.evaluate(() => { ui.tab = 'suivi'; ui.smode = 'p'; render(); }); await p.waitForTimeout(150);
   await p.click('.seg button:has-text("Flux")'); await p.waitForTimeout(150);
   r.push(['les autres vues du suivi restent', await p.locator('.ph-t').count() === 0 && await p.locator('text=Exporter en Excel').count() >= 1]);
   await ctx.close();

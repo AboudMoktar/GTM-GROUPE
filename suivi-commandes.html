@@ -3920,7 +3920,11 @@ function vSuivi(v){
   [["p","📊 Pilotage"]].concat([["q","Flux"],["s","Situation"],["n","NC"],["d","Dates"]]).concat(VUE === "gadh" ? [] : [["e","Corriger"]]).forEach(function(x){ sm.appendChild(el("button", {class:ui.smode === x[0] ? "on" : "", text:x[1], onclick:function(){ ui.smode = x[0]; render(); }})); });
   v.appendChild(sm);
   /* pilotage de la commande (suivi-pilotage.js) */
-  if (ui.smode === "p" && typeof window.vPilotage === "function"){ window.vPilotage(v); return; }
+  if (ui.smode === "p" && typeof window.vPilotage === "function"){
+    if (VUE !== "gadh" && !lectureSeule()) v.appendChild(el("div", {class:"actions", style:"justify-content:space-between;align-items:center;margin:0 0 6px"},
+      el("span", {class:"mut", text:"Consultation : le suivi se saisit dans l'onglet Flux."}),
+      el("button", {class:"btn sec small", "data-aller-flux":"1", text:"✏️ Saisir dans Flux", onclick:function(){ ui.tab = "flux"; ui.fmode = "tableau"; render(); }})));
+    window.vPilotage(v); return; }
   if (VUE !== "gadh" && window.etatCommandeBoutons && ui.lot) v.appendChild(window.etatCommandeBoutons(ui.lot));
   v.appendChild(el("div", {class:"actions"}, el("button", {class:"btn sec", text:"Exporter en Excel", onclick:exportSuivi}), el("button", {class:"btn sec", text:"Exporter en PDF", onclick:exportSuiviPdf})));
   if (!rows.length){ v.appendChild(el("div", {class:"card"}, el("p", {class:"mut", text:"Aucune commande pour ce lot. Ajoutez-en une dans l'onglet Commandes."}))); return; }
@@ -4268,7 +4272,7 @@ function vFlux(v){
   if (md === "tableau" && VUE === "gadh") md = ui.fmode = "simple";
   /* tableau de la commande : le même que Suivi → Pilotage — on tape le total arrivé à chaque étape, on corrige
      n'importe quelle étape en retapant le bon chiffre, puis « Valider » (24/11/2026) */
-  if (md === "tableau"){ fluxOnglets(v); if (typeof window.vPilotage === "function") window.vPilotage(v); return; }
+  if (md === "tableau"){ fluxOnglets(v); if (typeof window.vPilotage === "function") window.vPilotage(v, {saisie:true}); return; }
   if (md === "deplacer") return vDeplacer(v);
   if (md !== "detail") return vFluxSimple(v);
   if (VUE === "gadh" && !RETOURS) v.appendChild(el("div", {style:"text-align:right;margin-bottom:6px"}, el("button", {class:"btn sec small", text:"← Revenir au mode simple", onclick:function(){ setFluxMode("simple"); ui.sxOpen = false; render(); }})));

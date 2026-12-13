@@ -117,7 +117,10 @@ function configurer(){
 /* colonnes que l'utilisateur peut saisir : TEK-TREND = la commande et toutes les étapes ; GADH = le retour */
 /* « Reste à produire » (24/11/2026) : taper 0 (ou un autre reste) ajuste la quantité commandée de la taille
    = pièces déjà passées + reste tapé. Pratique quand une quantité est expédiée ou passée et que le reste est abandonné. */
-function saisissables(){ if (lectureSeule()) return {}; var o = {}; if (G) o.ret = 1; else { o.fr = 1; ETAPES.forEach(function(e){ o[e[0]] = 1; }); o.rest = 1; } return o; }
+/* Suivi = consulter, Flux = saisir (13/12/2026) : l'onglet Suivi montre le tableau sans cases à saisir (TEK-TREND) ;
+   la saisie des étapes se fait dans Flux. La vue GADH garde sa saisie des retours. */
+var CONSULT = false;
+function saisissables(){ if (lectureSeule() || (CONSULT && !G)) return {}; var o = {}; if (G) o.ret = 1; else { o.fr = 1; ETAPES.forEach(function(e){ o[e[0]] = 1; }); o.rest = 1; } return o; }
 var CLE_LARG = "pk_pilotage_cols";
 function largeurs(){ var o = {}; try { o = JSON.parse(localStorage.getItem(CLE_LARG) || "{}") || {}; } catch (e) {} return o; }
 function garderLargeur(k, w){ try { var o = largeurs(); o[k] = w; localStorage.setItem(CLE_LARG, JSON.stringify(o)); } catch (e) {} }
@@ -478,8 +481,8 @@ function lireImport(lot, sheets){
 }
 
 /* ---------- vue ---------- */
-window.vPilotage = function(v){
-  poserCss(); configurer();
+window.vPilotage = function(v, opt){
+  poserCss(); configurer(); CONSULT = !(opt && opt.saisie);
   var lot = ui.lot;
   if (!lot){ v.appendChild(el("div", {class:"card"}, el("div", {class:"ph-vide", text:"Choisissez une commande (lot) en haut de l'écran."}))); return; }
   var toutes = lignesPilotage(lot);
@@ -903,7 +906,7 @@ window.vPilotage = function(v){
       cols.forEach(function(c){ if (c.k === "sel" || c.txt) return; var td;
         if (c.k === "av"){ td = el("td"); td.appendChild(avance(S2.av)); }
         else if (c.cli){ var sc = 0; (rowsT || []).forEach(function(x){ sc += x.qc ? (x.qc[c.cli] || 0) : (x.client === c.cli ? x.fr : 0); }); td = el("td", null, el("span", {class:"v", text:fmt(sc)})); }
-        else { td = el("td", null, el("span", {class:"v", text:vueReste() && RESTE_T[c.k] ? fmt(resteEtape(S2, c.k)) : fmt(S2[c.k])}));
+        else { td = el("td", null, el("span", {class:"v", text:vueReste() && RESTE_T[c.k] ? fmt(rowsT ? rowsT.reduce(function(a, r){ return a + resteEtape(r, c.k); }, 0) : resteEtape(S2, c.k)) : fmt(S2[c.k])   /* total = somme des restes des lignes (13/12/2026) */}));
           /* « Tout » : passer d'un coup toutes les pièces disponibles du modèle (ou de la commande) */
           if (SA[c.k] && c.k !== "fr" && rowsT && !(c.k === "gadh" && !G && aplatir(rowsT).every(function(x){ return typeof coupeAutoAssemblage === "function" && coupeAutoAssemblage(lineById(x.id)); }))){ var D = dispoTout(c.k, rowsT); if (D.n) td.appendChild(el("button", {class:"ph-tout", text:"Tout +" + fmt(D.n), title:"Passer les " + fmt(D.n) + " pièce(s) disponibles de " + nomT + " à cette étape", onclick:function(){ toutPasser(c.k, rowsT, nomT); }})); } }
         tr.appendChild(td); });
@@ -916,7 +919,7 @@ window.vPilotage = function(v){
         tb.appendChild(totalLigne("Sous-total " + g.model, sommer(g.rows), "st", g.rows, "« " + g.model + " »"));
       });
     } else vis.forEach(function(r){ tb.appendChild(ligne(r, 1, true)); });
-    if (vis.length) tb.appendChild(totalLigne("TOTAL GÉNÉRAL" + (visL.length !== toutes.length ? " (lignes affichées)" : ""), T, "tg", vis, visL.length !== toutes.length ? "toutes les lignes affichées" : "toute la commande"));
+    if (vis.length) tb.appendChild(totalLigne("TOTAL GÉNÉRAL" + (visL.length !== toutes.length ? " (lignes affichées)" : ""), sommer(visL), "tg", vis, visL.length !== toutes.length ? "toutes les lignes affichées" : "toute la commande"));
     t.appendChild(tb);
     return el("div", {class:"ph-tw"}, t);
   }

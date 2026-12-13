@@ -22,14 +22,14 @@ async function page(b, url){
     Object.keys(mv).forEach(id => mv[id].splice(7, 0, mv[id][7])); st.splice(7, 0, 'pret');   /* prêt à expédier = expédié */
     Object.keys(mv).forEach((id, i) => mv[id].forEach((q, k) => { if (q) S.moves.push({id:'M' + i + '_' + k, date:'2026-12-0' + (1 + k), lineId:id, stage:st[k], qty:q, nc:0, note:''}); }));
     S.lots['PK202612-1'] = {ready:'2026-12-01', dc:'2026-12-01'};
-    ui.lot = 'PK202612-1'; ui.client = '*'; ui.tab = 'suivi'; ui.smode = null; ui.pil = null; render();
+    ui.lot = 'PK202612-1'; ui.client = '*'; ui.tab = VUE === 'gadh' ? 'suivi' : 'flux'; ui.fmode = 'tableau'; ui.smode = null; ui.pil = null; render();
     window.__f = []; window.saveFile = (n, d) => { window.__f.push({n, d: Array.from(d)}); };
   });
   await p.waitForTimeout(200);
   return p;
 }
-async function exporter(p){ const n0 = await p.evaluate(() => window.__f.length); await p.click('.ph-exp button:has-text("Excel")'); await p.waitForFunction((n) => window.__f.length > n, n0); return p.evaluate(() => { const f = window.__f[window.__f.length - 1]; return {n: f.n, d: f.d}; }); }
-async function reimporter(p, wb, nom){ const buf = XLSX.write(wb, {type: 'buffer', bookType: 'xlsx'}); await p.setInputFiles('.ph-exp input[type=file]', {name: nom || 'retour.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: buf}); await p.waitForTimeout(500); }
+async function exporter(p){ await p.evaluate(() => document.querySelectorAll('details').forEach(d => d.open = true)); const n0 = await p.evaluate(() => window.__f.length); await p.click('.ph-exp button:has-text("Excel")'); await p.waitForFunction((n) => window.__f.length > n, n0); return p.evaluate(() => { const f = window.__f[window.__f.length - 1]; return {n: f.n, d: f.d}; }); }
+async function reimporter(p, wb, nom){ await p.evaluate(() => document.querySelectorAll('details').forEach(d => d.open = true)); const buf = XLSX.write(wb, {type: 'buffer', bookType: 'xlsx'}); await p.setInputFiles('.ph-exp input[type=file]', {name: nom || 'retour.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: buf}); await p.waitForTimeout(500); }
 (async () => {
   const s = serveur.demarrer(8790), b = await chromium.launch(), r = [], err = [];
   const p = await page(b, 'http://localhost:8790/suivi-commandes.html'); p.on('pageerror', e => err.push(e.message));
