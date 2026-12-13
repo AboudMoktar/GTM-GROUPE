@@ -31,7 +31,7 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
   // correction d'une quantité et suppression
   await p.locator('tr', {hasText:'PK202602-2'}).locator('.hk-q').nth(0).fill('150'); await p.locator('tr', {hasText:'PK202602-2'}).locator('.hk-q').nth(0).dispatchEvent('change'); await p.waitForTimeout(200);
   ok(await p.evaluate(() => Object.values(getJSON('fact_historique', {}).commandes).find(c => c.num === 'PK202602-2').sv) === 150, 'quantité corrigée directement dans le tableau');
-  p.once('dialog', d => d.accept()); await p.locator('tr', {hasText:'PK202602-2'}).locator('button').click(); await p.waitForTimeout(200);
+  p.once('dialog', d => d.accept()); await p.locator('tr', {hasText:'PK202602-2'}).locator('button[title="Supprimer"]').click(); await p.waitForTimeout(200);
   ok(await p.evaluate(() => Object.keys(getJSON('fact_historique', {}).commandes).length) === 2, 'commande supprimée de l\'historique');
   // factures : numéros manquants proposés d'abord
   const l = p.locator('#hk-fact .hk-lf');

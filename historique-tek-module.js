@@ -9,7 +9,10 @@
 //    dans la liste des factures ; les numéros manquants de l'année sont signalés.
 // Accès : Facturation › Historique et Suivi des Commandes › Historique (même écran).
 // Modification : administrateurs ; lecture : comptes autorisés à la facturation.
-// Données : tek/fact_historique {commandes:{id:{num, sv, br, exo}}} et les factures existantes.
+//  - Détail des commandes (13/12/2026) : saisie comme la fiche de commande (modèle, libellé, taille, client) ou import
+//    du fichier Excel de la commande ; récapitulatif de l'année (une colonne par commande, totaux par taille,
+//    libellé et modèle) téléchargeable en Excel.
+// Données : tek/fact_historique {commandes:{id:{num, sv, br, exo, lignes:[[client, libellé, taille, qté, modèle]]}}} et les factures existantes.
 (function(){
 const HK = () => factCle('tek', 'fact_historique');
 const hN = (x) => (Number(x) || 0).toLocaleString('fr-FR');
@@ -28,15 +31,45 @@ function hLireNum(n){
   if(!m || +m[2] < 1 || +m[2] > 12) return null;
   return {num:'PK' + m[1] + m[2] + '-' + (+m[3]), annee:m[1], mois:+m[2], rang:+m[3]};
 }
+// Commande saisie avec son détail (13/12/2026) : lignes [client, libellé, taille, quantité, modèle], par import Excel
+// ou par la grille de saisie ; les totaux sous-vêtements / brassières / exosquelettes se calculent alors des lignes.
 function hCommandesSaisies(annee){
-  return Object.entries(hDonnees().commandes).map(([id, c]) => Object.assign({id}, c, hLireNum(c.num) || {}))
-    .filter(c => c.annee === annee).sort((a, b) => a.mois - b.mois || a.rang - b.rang);
+  return Object.entries(hDonnees().commandes).map(([id, c]) => {
+    const o = Object.assign({id}, c, hLireNum(c.num) || {});
+    const L = Array.isArray(c.lignes) ? c.lignes.filter(Boolean) : [];
+    if(L.length){
+      o.detail = true; o.sv = 0; o.br = 0; o.exo = 0;
+      o.lignes = L.map(a => ({client:a[0] || 'NEOLYS', lib:a[1], size:a[2], q:Number(a[3]) || 0, model:hModele(a[1], a[4])})).filter(l => l.q > 0);
+      o.lignes.forEach(l => { o[hCategorie(l.model, l.lib)] += l.q; });
+    }
+    return o;
+  }).filter(c => c.annee === annee).sort((a, b) => a.mois - b.mois || a.rang - b.rang);
 }
 // Commandes reprises du suivi des commandes (23/11/2026) : à partir de novembre 2026, les quantités viennent
 // directement des lignes du suivi (modèle, libellé, taille), 2e choix retiré. Une commande saisie à la main
 // avec le même numéro reste prioritaire. Avant novembre 2026 : saisie à la main (ci-dessous).
 const H_SUIVI_DEPUIS = '202611';
 const H_TAILLES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '4XL', '5XL', 'TU'];
+// catalogue : libellés, tailles et modèles de la nomenclature du suivi et des commandes déjà passées
+function hCatalogue(){
+  const cat = {libs:{}, modele:{}};
+  let L = {docs:{}, lignes:{}}; try { if(typeof suiviLignes === 'function') L = suiviLignes(); } catch(e) {}
+  const add = (model, lib, size) => { lib = hTxt(lib); if(!lib) return; const z = hTaille(size);
+    (cat.libs[lib] = cat.libs[lib] || {})[z || '?'] = 1; if(model && !cat.modele[lib]) cat.modele[lib] = hTxt(model); };
+  ((L.docs && L.docs.cfg && L.docs.cfg.nomen) || []).forEach(n => add(n[0], n[1], n[2]));
+  Object.values(L.lignes || {}).forEach(l => add(l.model, l.lib, l.size));
+  Object.keys(cat.libs).forEach(l => delete cat.libs[l]['?']);
+  return cat;
+}
+let hCat = null, hCatT = 0;
+function hCatalogueCache(){ if(!hCat || Date.now() - hCatT > 2000){ hCat = hCatalogue(); hCatT = Date.now(); } return hCat; }
+function hModele(lib, defaut){ return hCatalogueCache().modele[lib] || hTxt(defaut) || hTxt(lib); }
+function hTxt(s){ return String(s == null ? '' : s).replace(/\u00a0|\t/g, ' ').replace(/\s+/g, ' ').trim(); }
+function hMaj(s){ return hTxt(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); }
+function hTaille(s){ s = hTxt(s).toUpperCase(); if(s === '3XL') return 'XXXL'; if(s === '2XL') return 'XXL'; const h = /^H\s*(\d)\s*[.\- ]?\s*P\s*(\d)$/.exec(s); return h ? 'H' + h[1] + '.P' + h[2] : s; }
+function hOrdreTaille(a, b){ const i = H_TAILLES.indexOf(a), j = H_TAILLES.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || (a < b ? -1 : a > b ? 1 : 0); }
+function hCmpLib(a, b){ return typeof compareLibelles === 'function' ? compareLibelles(a, b) : (a < b ? -1 : a > b ? 1 : 0); }
+function hRangLib(lib){ return typeof rangLibelle === 'function' ? rangLibelle(lib) : 0; }
 function hCategorie(model, lib){ const t = String(model || '') + ' ' + String(lib || ''); return /EXOSQUELETTE/i.test(t) ? 'exo' : /BRASSI/i.test(t) ? 'br' : 'sv'; }
 function hCommandesSuivi(annee){
   if(typeof suiviLignes !== 'function') return [];
@@ -49,7 +82,7 @@ function hCommandesSuivi(annee){
     const q = Math.max(0, (Number(l.qty) || 0) - (ch2[id] || 0)); if(!q) return;
     const c = parLot[x.num] || (parLot[x.num] = Object.assign({id:'suivi-' + x.num, auto:true, sv:0, br:0, exo:0, ch2:0, lignes:[]}, x));
     c[hCategorie(l.model, l.lib)] += q; c.ch2 += ch2[id] || 0;
-    c.lignes.push({model:l.model || l.lib, lib:l.lib, client:l.client || '', size:String(l.size || '').toUpperCase(), q});
+    c.lignes.push({model:hModele(l.lib, l.model), lib:l.lib, client:l.client || '', size:String(l.size || '').toUpperCase(), q});
   });
   return Object.values(parLot);
 }
@@ -90,7 +123,8 @@ function hDetailCommande(c){
     }).join('');
   }).join('');
   const mois = MOIS[c.mois - 1].charAt(0).toUpperCase() + MOIS[c.mois - 1].slice(1);
-  return `<details class="card hk-det" open><summary><b>${esc(c.num)}</b> · ${mois} ${c.annee} · ${hN(totG)} pièces <span class="hk-auto">depuis le suivi</span>${c.ch2 ? ` <span class="hk-ch2">${hN(c.ch2)} en 2e choix retirées</span>` : ''}</summary>
+  const ed = !c.auto && hPeutModifier() ? ` <button class="btn btn-ghost hk-modif" onclick="event.preventDefault();histEditer('${esc(c.num)}')">✏️ Modifier</button>` : '';
+  return `<details class="card hk-det"${c.auto ? ' open' : ''} data-num="${esc(c.num)}"><summary><b>${esc(c.num)}</b> · ${mois} ${c.annee} · ${hN(totG)} pièces <span class="hk-auto">${c.auto ? 'depuis le suivi' : 'saisie'}</span>${ed}${c.ch2 ? ` <span class="hk-ch2">${hN(c.ch2)} en 2e choix retirées</span>` : ''}</summary>
     <div class="hk-scroll"><table class="hk-tab hk-mat"><thead><tr><th>Model</th><th>LIBELLE</th><th>Taille</th>${clients.map(cl => `<th>${esc(cl)}</th>`).join('')}<th>Total</th><th>Total</th></tr></thead>
     <tbody>${corps}</tbody><tfoot><tr class="hk-total"><td class="hk-modf"></td><td colspan="2">TOTAL ${esc(c.num)}</td>${clients.map(cl => `<td class="hk-n">${hN(totCl[cl] || 0)}</td>`).join('')}<td class="hk-n">${hN(totG)}</td><td class="hk-n">${hN(totG)}</td></tr></tfoot></table></div></details>`;
 }
@@ -139,14 +173,18 @@ function renderHistorique(main){
   const kpi = (v, l) => `<div class="card hk-kpi"><b>${v}</b><span>${l}</span></div>`;
   // regroupement par mois
   const parMois = {}; cmds.forEach(c => { (parMois[c.mois] = parMois[c.mois] || []).push(c); });
-  const ligneCmd = (c) => c.auto ? `<tr data-id="${c.id}" class="hk-ligne-auto" title="Quantités reprises du suivi des commandes (2e choix retiré)">
+  const ligneCmd = (c) => c.detail && !c.auto ? `<tr data-id="${c.id}" title="Quantités calculées du détail de la commande">
+      <td><b>${esc(c.num)}</b> <span class="hk-auto">détail</span></td>
+      ${['sv', 'br', 'exo'].map(k => `<td>${hN(c[k])}</td>`).join('')}
+      <td class="hk-t">${hN((+c.sv || 0) + (+c.br || 0) + (+c.exo || 0))}</td>
+      <td style="white-space:nowrap;">${ed ? `<button class="icon-btn" title="Modifier le détail" onclick="histEditer('${esc(c.num)}')">✏️</button><button class="icon-btn" title="Supprimer" onclick="histSupprCmd('${c.id}')">✕</button>` : ''}</td></tr>` : c.auto ? `<tr data-id="${c.id}" class="hk-ligne-auto" title="Quantités reprises du suivi des commandes (2e choix retiré)">
       <td><b>${esc(c.num)}</b> <span class="hk-auto">suivi</span></td>
       ${['sv', 'br', 'exo'].map(k => `<td>${hN(c[k])}</td>`).join('')}
       <td class="hk-t">${hN((+c.sv || 0) + (+c.br || 0) + (+c.exo || 0))}</td><td></td></tr>` : `<tr data-id="${c.id}">
       <td><b>${esc(c.num)}</b></td>
       ${['sv', 'br', 'exo'].map(k => `<td>${ed ? `<input class="mgt-in hk-q" type="number" min="0" step="1" inputmode="numeric" value="${+c[k] || ''}" onchange="histMajCmd('${c.id}', '${k}', this.value)">` : hN(c[k])}</td>`).join('')}
       <td class="hk-t">${hN((+c.sv || 0) + (+c.br || 0) + (+c.exo || 0))}</td>
-      <td>${ed ? `<button class="icon-btn" title="Supprimer" onclick="histSupprCmd('${c.id}')">✕</button>` : ''}</td></tr>`;
+      <td style="white-space:nowrap;">${ed ? `<button class="icon-btn" title="Saisir le détail (modèles, tailles)" onclick="histEditer('${esc(c.num)}')">✏️</button><button class="icon-btn" title="Supprimer" onclick="histSupprCmd('${c.id}')">✕</button>` : ''}</td></tr>`;
   const tableau = Object.keys(parMois).map(Number).sort((a, b) => a - b).map(m => {
     const l = parMois[m], s = k => l.reduce((x, c) => x + (+c[k] || 0), 0);
     return `<tr class="hk-mois"><td>${MOIS[m - 1].charAt(0).toUpperCase() + MOIS[m - 1].slice(1)} ${hAnnee}</td><td>${hN(s('sv'))}</td><td>${hN(s('br'))}</td><td>${hN(s('exo'))}</td><td class="hk-t">${hN(s('sv') + s('br') + s('exo'))}</td><td></td></tr>` + l.map(ligneCmd).join('');
@@ -169,8 +207,14 @@ function renderHistorique(main){
           <td><input id="hk-exo" class="mgt-in hk-q" type="number" min="0" step="1" inputmode="numeric" placeholder="0" onkeydown="if(event.key==='Enter') histAjouterCmd()"></td>
           <td colspan="2"><button class="btn btn-primary" style="width:100%;" onclick="histAjouterCmd()">Ajouter</button></td></tr></tfoot>` : ''}
       </table></div>
+      ${ed ? `<div class="hk-actions">
+        <button class="btn btn-primary" onclick="histEditer()">✏️ Saisir le détail (modèles, tailles)</button>
+        <label class="btn btn-ghost hk-fichier">📥 Importer des commandes Excel<input type="file" accept=".xlsx,.xls,.xlsm" multiple onchange="histImporter(this)"></label>
+        <span class="hk-aide">Saisie comme la fiche de commande, ou import du fichier Excel de la commande (plusieurs fichiers à la fois). Le numéro est lu dans le fichier (case LOT), sinon celui de la case « N° commande ».</span></div>` : ''}
     </div>
-    ${cmds.filter(c => c.auto).map(hDetailCommande).join('')}
+    ${hEd ? hEditeurHtml() : ''}
+    ${hRecapHtml(cmds)}
+    ${cmds.filter(c => c.lignes && c.lignes.length).map(hDetailCommande).join('')}
     <div class="card">
       <h3 style="margin:0 0 4px;font-size:15px;">Factures ${hAnnee}</h3>
       ${facts.length ? `<div class="hk-tots"><div><span>Total facturé</span><b>${hE(totF)} €</b></div><div><span>Encaissé</span><b style="color:#15803d;">${hE(totEnc)} €</b></div><div><span>Reste à encaisser</span><b style="color:${totRest > 0.004 ? '#b42318' : 'inherit'};">${hE(totRest)} €</b></div></div>` : ''}
@@ -320,6 +364,244 @@ window.histEnregistrerFact = () => {
   showToast(aCreer.length + ' facture(s) enregistrée(s)' + (garder.length ? ' — ' + garder.length + ' ligne(s) à corriger (en rouge) : ' + garder[0].t : ''));
 };
 
+// ---------- Détail des commandes : saisie comme la fiche de commande, import Excel, récapitulatif (13/12/2026) ----------
+let hEd = null;   // saisie en cours : {num, clients:[…], q:{'lib|taille|client': n}}
+const H_CLIENTS = [['NEOLYS', /NEOLYS/], ['ALLOGA', /ALLOGA/], ['FLÉCHÉS', /FLECH/], ['VESTIAIRES', /VESTIAIRE/]];
+function hClient(t){ const u = hMaj(t); for(const [n, re] of H_CLIENTS) if(re.test(u)) return n; return ''; }
+function hDansSuivi(x){ return x.annee + String(x.mois).padStart(2, '0') >= H_SUIVI_DEPUIS; }
+function hCmdParNum(num){ return Object.entries(hDonnees().commandes).find(([, c]) => (hLireNum(c.num) || {}).num === num); }
+// enregistre le détail d'une commande (crée la commande si besoin) ; lignes : [{client, lib, size, q, model}]
+function hSauverDetail(num, lignes){
+  const d = hDonnees(), ex = Object.entries(d.commandes).find(([, c]) => (hLireNum(c.num) || {}).num === num);
+  const c = ex ? ex[1] : (d.commandes[hId()] = {num});
+  c.num = num; c.lignes = lignes.filter(l => l.q > 0).map(l => [l.client, l.lib, l.size, l.q, l.model || '']);
+  c.sv = 0; c.br = 0; c.exo = 0; lignes.forEach(l => { c[hCategorie(l.model, l.lib)] += l.q; });
+  hEnregistrer(d); return !!ex;
+}
+// clients proposés : NEOLYS, ALLOGA, puis ceux des commandes de l'année
+function hClientsAnnee(extra){
+  const l = ['NEOLYS', 'ALLOGA'];
+  hCommandes(hAnnee).forEach(c => (c.lignes || []).forEach(x => { if(x.client && l.indexOf(x.client) < 0) l.push(x.client); }));
+  (extra || []).forEach(x => { if(x && l.indexOf(x) < 0) l.push(x); });
+  return l;
+}
+window.histEditer = (num) => {
+  if(!hPeutModifier()) return;
+  const x = hLireNum(num || mgtVal('hk-num'));
+  if(!x){ showToast('N° de commande attendu au format PK202601-1'); return; }
+  if(hDansSuivi(x)){ showToast(x.num + ' : à partir de novembre 2026, les commandes se saisissent dans le suivi des commandes'); return; }
+  const c = hCommandesSaisies(x.annee).find(k => k.num === x.num), q = {};
+  ((c && c.lignes) || []).forEach(l => { const k = l.lib + '|' + l.size + '|' + l.client; q[k] = (q[k] || 0) + l.q; });
+  hEd = {num:x.num, clients:hClientsAnnee(((c && c.lignes) || []).map(l => l.client)), q};
+  hAnnee = x.annee; nav(activeTab);
+  setTimeout(() => { const e = document.getElementById('hk-edit'); if(e && e.scrollIntoView) e.scrollIntoView({block:'start'}); }, 50);
+};
+function hEditeurHtml(){
+  const cat = hCatalogueCache(), libs = {};
+  Object.keys(cat.libs).forEach(l => { libs[l] = Object.keys(cat.libs[l]); });
+  Object.keys(hEd.q).forEach(k => { const [lib, z] = k.split('|'); libs[lib] = libs[lib] || []; if(libs[lib].indexOf(z) < 0) libs[lib].push(z); });
+  const parMod = {};
+  Object.keys(libs).forEach(lib => { const m = hModele(lib); (parMod[m] = parMod[m] || []).push(lib); });
+  const rgMod = m => Math.min(...parMod[m].map(hRangLib));
+  const cl = hEd.clients, totCl = {}; let totG = 0;
+  const corps = Object.keys(parMod).sort((a, b) => rgMod(a) - rgMod(b) || (a < b ? -1 : 1)).map(mod => {
+    const ls = parMod[mod].sort(hCmpLib), n = ls.reduce((s, lib) => s + libs[lib].length, 0); let prem = true;
+    return ls.map(lib => { const tz = libs[lib].sort(hOrdreTaille), [bg, fg] = hCouleurLib(lib);
+      return tz.map((z, k) => {
+        const vals = cl.map(c => hEd.q[lib + '|' + z + '|' + c] || 0), t = vals.reduce((a, b) => a + b, 0); totG += t; cl.forEach((c, i) => { totCl[c] = (totCl[c] || 0) + vals[i]; });
+        const tdMod = prem ? `<td class="hk-mod" rowspan="${n}">${esc(mod)}</td>` : ''; prem = false;
+        return `<tr${k === 0 ? ' class="hk-deb"' : ''}>${tdMod}${k === 0 ? `<td class="hk-lib" rowspan="${tz.length}" style="background:${bg};color:${fg};">${esc(lib)}</td>` : ''}<td class="hk-z">${esc(z)}</td>${cl.map((c, i) => `<td class="hk-c"><input class="mgt-in hk-eq" type="number" min="0" step="1" inputmode="numeric" data-k="${esc(lib + '|' + z + '|' + c)}" value="${vals[i] || ''}" oninput="histEdQ(this)"></td>`).join('')}<td class="hk-n hk-t hk-et">${t ? hN(t) : ''}</td></tr>`;
+      }).join(''); }).join('');
+  }).join('');
+  const x = hLireNum(hEd.num), mois = MOIS[x.mois - 1];
+  return `<div class="card" id="hk-edit">
+    <h3 style="margin:0 0 4px;font-size:15px;">Saisie de la commande ${esc(hEd.num)} · ${mois.charAt(0).toUpperCase() + mois.slice(1)} ${x.annee}</h3>
+    <p style="margin:0 0 8px;font-size:12.5px;color:var(--ink-soft);">Quantités par modèle, taille et client, comme la fiche de commande. Cases vides = 0.</p>
+    ${corps ? `<div class="hk-scroll"><table class="hk-tab hk-mat hk-saisie"><thead><tr><th>Model</th><th>LIBELLE</th><th>Taille</th>${cl.map(c => `<th>${esc(c)}</th>`).join('')}<th>Total</th></tr></thead>
+      <tbody>${corps}</tbody><tfoot><tr class="hk-total"><td class="hk-modf"></td><td colspan="2">TOTAL ${esc(hEd.num)}</td>${cl.map(c => `<td class="hk-n hk-ec" data-c="${esc(c)}">${hN(totCl[c] || 0)}</td>`).join('')}<td class="hk-n" id="hk-etot">${hN(totG)}</td></tr></tfoot></table></div>`
+      : `<p class="hk-vide">Aucun modèle connu : importez le fichier Excel de la commande.</p>`}
+    <div class="hk-actions"><button class="btn btn-primary" style="flex:1;min-width:200px;" onclick="histEdEnregistrer()">Enregistrer la commande ${esc(hEd.num)}</button>
+      <button class="btn btn-ghost" onclick="histEdAnnuler()">Annuler</button></div></div>`;
+}
+window.histEdQ = (inp) => {
+  if(!hEd) return;
+  const v = Math.max(0, parseInt(inp.value, 10) || 0); if(v) hEd.q[inp.dataset.k] = v; else delete hEd.q[inp.dataset.k];
+  const tr = inp.closest('tr'), t = [...tr.querySelectorAll('.hk-eq')].reduce((s, i) => s + (parseInt(i.value, 10) || 0), 0);
+  tr.querySelector('.hk-et').textContent = t ? hN(t) : '';
+  const tot = {}; let g = 0; Object.keys(hEd.q).forEach(k => { const c = k.split('|')[2]; tot[c] = (tot[c] || 0) + hEd.q[k]; g += hEd.q[k]; });
+  document.querySelectorAll('#hk-edit .hk-ec').forEach(td => { td.textContent = hN(tot[td.dataset.c] || 0); });
+  const e = document.getElementById('hk-etot'); if(e) e.textContent = hN(g);
+};
+window.histEdAnnuler = () => { hEd = null; nav(activeTab); };
+window.histEdEnregistrer = () => {
+  if(!hPeutModifier() || !hEd) return;
+  const lignes = Object.keys(hEd.q).filter(k => hEd.q[k] > 0).map(k => { const [lib, size, client] = k.split('|'); return {client, lib, size, q:hEd.q[k], model:hModele(lib)}; });
+  if(!lignes.length){ showToast('Saisissez au moins une quantité'); return; }
+  const num = hEd.num, n = lignes.reduce((s, l) => s + l.q, 0);
+  hSauverDetail(num, lignes); hEd = null; nav(activeTab);
+  showToast('Commande ' + num + ' enregistrée : ' + hN(n) + ' pièces');
+};
+// lecture d'un classeur de commande, quelle que soit son organisation (même règles que l'import du suivi des commandes)
+function hLireClasseur(sheets){
+  const cat = hCatalogueCache(), canon = {}; Object.keys(cat.libs).forEach(l => { canon[hMaj(l)] = l; });
+  const qte = v => { if(v === '' || v == null) return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : Math.round(n); };
+  let num = ''; const agg = {}, ordre = [], notes = [];
+  sheets.forEach(sh => {
+    const rows = sh.rows || []; let hdr = -1, cT = -1;
+    for(let i = 0; i < rows.length && i < 30 && hdr < 0; i++) for(let c = 0; c < (rows[i] || []).length; c++) if(hMaj(rows[i][c]) === 'TAILLE'){ hdr = i; cT = c; break; }
+    if(hdr < 0) return;
+    const H = rows[hdr]; let cLib = -1, cMod = -1; const cols = [];
+    for(let c = 0; c < H.length; c++){ const h = hMaj(H[c]);
+      if(/^(LIBELLE|DESIGNATION|REFERENCE)$/.test(h)) cLib = c;
+      else if(/^MODELE?$/.test(h)) cMod = c;
+      else if(c !== cT && !/TOTAL/.test(h)){ if(/^(FR|QUANTITES?|QTES?|QTY)$/.test(h)) cols.push({c, cl:''}); else if(hClient(h)) cols.push({c, cl:hClient(h)}); } }
+    if(!cols.length) for(let c = cT + 1; c < H.length + 3 && !cols.length; c++){
+      if(c === cLib || c === cMod || /TOTAL/.test(hMaj(H[c]))) continue;
+      for(let i = hdr + 1; i < rows.length; i++) if(qte((rows[i] || [])[c]) !== null && hTxt((rows[i] || [])[cT])){ cols.push({c, cl:''}); break; } }
+    if(!cols.length){ notes.push(sh.name + ' : colonne des quantités introuvable'); return; }
+    let fl = '', titre = '';
+    for(let i = 0; i < hdr; i++) for(let c = 0; c < (rows[i] || []).length; c++){
+      const v = hTxt(rows[i][c]), u = hMaj(v);
+      if((u === 'LOT' || u === 'LOT/REF') && rows[i + 1] && hTxt(rows[i + 1][c])) fl = fl || hTxt(rows[i + 1][c]);
+      if(!fl && /^PK\d{6}/i.test(v)) fl = v;
+      if(/COMMANDE/.test(u)) titre = v;
+    }
+    const x = hLireNum(fl);
+    if(x){ if(!num) num = x.num; else if(x.num !== num){ notes.push(sh.name + ' : autre commande (' + x.num + '), ignorée'); return; } }
+    const clF = hClient(sh.name), bra = /SOUTIEN|BRASSI/.test(hMaj(sh.name + ' ' + titre)); let model = '';
+    for(let i = hdr + 1; i < rows.length; i++){
+      const row = rows[i] || [];
+      if(cMod >= 0 && hTxt(row[cMod])) model = hTxt(row[cMod]);
+      else if(cMod < 0 && cLib !== 0 && cT !== 0 && hTxt(row[0])) model = hTxt(row[0]);
+      let lib = cLib >= 0 ? hTxt(row[cLib]) : '';
+      if(!lib && model) lib = bra && !/BRASSI/i.test(model) ? 'BRASSIÈRE ' + model : model;
+      lib = canon[hMaj(lib)] || lib;
+      const z = hTaille(row[cT]); if(!lib || !z) continue;
+      cols.forEach(o => { const q = qte(row[o.c]); if(q === null || q <= 0) return;
+        const cl = o.cl || clF || 'NEOLYS', k = cl + '|' + lib + '|' + z;
+        if(agg[k]) agg[k].q += q; else { agg[k] = {client:cl, lib, size:z, q, model:hModele(lib, bra ? 'BRASSIÈRE' : model)}; ordre.push(k); } });
+    }
+  });
+  return {num, lignes:ordre.map(k => agg[k]), notes};
+}
+function hLireFichier(f){
+  return new Promise((ok, ko) => { const r = new FileReader();
+    r.onload = () => { try { const wb = XLSX.read(r.result, {type:'array'}); ok(wb.SheetNames.map(n => ({name:n, rows:XLSX.utils.sheet_to_json(wb.Sheets[n], {header:1, defval:'', raw:true})}))); } catch(e) { ko(new Error(f.name + ' : fichier Excel illisible')); } };
+    r.onerror = () => ko(new Error(f.name + ' : lecture impossible')); r.readAsArrayBuffer(f); });
+}
+window.histImporter = async (inp) => {
+  if(!hPeutModifier()) return;
+  const fichiers = [...(inp.files || [])]; inp.value = ''; if(!fichiers.length) return;
+  try { if(typeof chargerBib === 'function') await chargerBib('xlsx'); } catch(e) {}
+  if(typeof XLSX === 'undefined'){ showToast('Lecture Excel indisponible : vérifiez la connexion'); return; }
+  const faits = [], refus = []; let annee = '';
+  for(const f of fichiers){
+    try {
+      const r = hLireClasseur(await hLireFichier(f));
+      const x = hLireNum(r.num || (fichiers.length === 1 ? mgtVal('hk-num') : ''));
+      if(!x){ refus.push(f.name + ' : numéro de commande introuvable (case LOT)'); continue; }
+      if(hDansSuivi(x)){ refus.push(x.num + ' : commande du suivi (novembre 2026 et après), non importée ici'); continue; }
+      if(!r.lignes.length){ refus.push(f.name + ' : aucune quantité trouvée'); continue; }
+      const ex = hCmdParNum(x.num);
+      if(ex && Array.isArray(ex[1].lignes) && ex[1].lignes.length && !confirm('La commande ' + x.num + ' a déjà un détail. Le remplacer par le fichier ' + f.name + ' ?')){ refus.push(x.num + ' : gardée telle quelle'); continue; }
+      hSauverDetail(x.num, r.lignes); annee = x.annee;
+      const parCl = {}; r.lignes.forEach(l => { parCl[l.client] = (parCl[l.client] || 0) + l.q; });
+      faits.push(x.num + ' : ' + hN(r.lignes.reduce((s, l) => s + l.q, 0)) + ' pcs (' + Object.keys(parCl).map(c => c + ' ' + hN(parCl[c])).join(', ') + ')' + (r.notes.length ? ' — ' + r.notes.join(' ; ') : ''));
+    } catch(e) { refus.push(e.message); }
+  }
+  if(annee) hAnnee = annee;
+  nav(activeTab);
+  showToast((faits.length ? faits.length + ' commande(s) importée(s) : ' + faits.join(' · ') : 'Aucune commande importée') + (refus.length ? ' — ' + refus.join(' · ') : ''));
+};
+// Récapitulatif de l'année : une colonne par commande, une ligne par modèle / libellé / taille, total par taille,
+// sous-total par libellé et par modèle, total général. Commandes saisies avec détail + commandes du suivi.
+function hRecap(cmds){
+  const cols = cmds.filter(c => c.lignes && c.lignes.length), sans = cmds.filter(c => !(c.lignes && c.lignes.length));
+  const t = {};   // modèle → libellé → taille → num → q
+  cols.forEach(c => c.lignes.forEach(l => { const m = t[l.model] || (t[l.model] = {}), b = m[l.lib] || (m[l.lib] = {}), z = b[l.size] || (b[l.size] = {}); z[c.num] = (z[c.num] || 0) + l.q; }));
+  const rgMod = m => Math.min(...Object.keys(t[m]).map(hRangLib));
+  const lignes = [];   // {type:'z'|'lib'|'mod', model, lib, size, v:{num:q}, tot}
+  const somme = (v, w) => { Object.keys(w).forEach(k => { v[k] = (v[k] || 0) + w[k]; }); return v; };
+  const total = v => Object.values(v).reduce((a, b) => a + b, 0);
+  Object.keys(t).sort((a, b) => rgMod(a) - rgMod(b) || (a < b ? -1 : 1)).forEach(mod => {
+    const libs = Object.keys(t[mod]).sort(hCmpLib), vm = {};
+    libs.forEach(lib => { const vl = {};
+      Object.keys(t[mod][lib]).sort(hOrdreTaille).forEach(z => { const v = t[mod][lib][z]; somme(vl, v); lignes.push({type:'z', model:mod, lib, size:z, v, tot:total(v)}); });
+      somme(vm, vl); lignes.push({type:'lib', model:mod, lib, v:vl, tot:total(vl)}); });
+    if(libs.length > 1) lignes.push({type:'mod', model:mod, v:vm, tot:total(vm)});
+  });
+  const vg = {}; lignes.filter(l => l.type === 'lib').forEach(l => somme(vg, l.v));
+  return {cols, sans, lignes, vg, tot:total(vg)};
+}
+function hRecapHtml(cmds){
+  const R = hRecap(cmds); if(!R.cols.length) return '';
+  const moisC = c => MOIS[c.mois - 1].slice(0, 4) + (MOIS[c.mois - 1].length > 4 ? '.' : '');
+  const nModLignes = {}; R.lignes.forEach(l => { nModLignes[l.model] = (nModLignes[l.model] || 0) + 1; });
+  const nLib = {}; R.lignes.forEach(l => { if(l.type === 'z') nLib[l.model + '|' + l.lib] = (nLib[l.model + '|' + l.lib] || 0) + 1; });
+  const vu = {}, vuL = {}, cell = v => `<td class="hk-n">${v ? hN(v) : ''}</td>`;
+  const corps = R.lignes.map(l => {
+    const tdMod = vu[l.model] ? '' : `<td class="hk-mod" rowspan="${nModLignes[l.model]}">${esc(l.model)}</td>`; vu[l.model] = 1;
+    const vals = R.cols.map(c => cell(l.v[c.num] || 0)).join('');
+    if(l.type === 'z'){ const kl = l.model + '|' + l.lib, [bg, fg] = hCouleurLib(l.lib), deb = !vuL[kl]; vuL[kl] = 1;
+      return `<tr${deb ? ' class="hk-deb"' : ''}>${tdMod}${deb ? `<td class="hk-lib" rowspan="${nLib[kl]}" style="background:${bg};color:${fg};">${esc(l.lib)}</td>` : ''}<td class="hk-z">${esc(l.size)}</td>${vals}<td class="hk-n hk-t">${hN(l.tot)}</td></tr>`; }
+    return `<tr class="${l.type === 'lib' ? 'hk-stl' : 'hk-stm'}">${tdMod}<td colspan="2">Total ${esc(l.type === 'lib' ? l.lib : l.model)}</td>${vals}<td class="hk-n">${hN(l.tot)}</td></tr>`;
+  }).join('');
+  return `<div class="card hk-recap" id="hk-recap">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between;margin-bottom:6px;">
+      <h3 style="margin:0;font-size:15px;">Récapitulatif ${hAnnee} par modèle et taille</h3>
+      <button class="btn btn-ghost" onclick="histRecapExcel()">📊 Télécharger (Excel)</button></div>
+    <p style="margin:0 0 8px;font-size:12.5px;color:var(--ink-soft);">Une colonne par commande ; total par taille, par libellé et par modèle.${R.sans.length ? ` Sans détail (non comptées ici) : ${R.sans.map(c => esc(c.num)).join(', ')}.` : ''}</p>
+    <div class="hk-scroll"><table class="hk-tab hk-mat"><thead><tr><th>Model</th><th>LIBELLE</th><th>Taille</th>${R.cols.map(c => `<th>${esc(c.num)}<br><small>${moisC(c)}</small></th>`).join('')}<th>Total ${hAnnee}</th></tr></thead>
+    <tbody>${corps}</tbody><tfoot><tr class="hk-total"><td class="hk-modf"></td><td colspan="2">TOTAL ${hAnnee}</td>${R.cols.map(c => `<td class="hk-n">${hN(R.vg[c.num] || 0)}</td>`).join('')}<td class="hk-n">${hN(R.tot)}</td></tr></tfoot></table></div></div>`;
+}
+// tableau du récapitulatif en lignes de cellules (pour l'export Excel)
+function hRecapGrille(){
+  const R = hRecap(hCommandes(hAnnee)), aoa = [], styles = [];
+  aoa.push(['Récapitulatif des commandes ' + hAnnee + ' par modèle et taille']); styles.push('titre');
+  aoa.push([]); styles.push('');
+  aoa.push(['Model', 'LIBELLE', 'Taille'].concat(R.cols.map(c => c.num), ['Total ' + hAnnee])); styles.push('entete');
+  R.lignes.forEach(l => {
+    const v = R.cols.map(c => l.v[c.num] || null);
+    if(l.type === 'z'){ aoa.push([l.model, l.lib, l.size].concat(v, [l.tot])); styles.push('z|' + l.lib); }
+    else { aoa.push([l.type === 'mod' ? 'Total ' + l.model : '', l.type === 'lib' ? 'Total ' + l.lib : '', ''].concat(v, [l.tot])); styles.push(l.type); }
+  });
+  aoa.push(['TOTAL ' + hAnnee, '', ''].concat(R.cols.map(c => R.vg[c.num] || 0), [R.tot])); styles.push('total');
+  return {aoa, styles, R};
+}
+function hTelecharger(buf, nom){
+  const blob = new Blob([buf], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = nom; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+window.histRecapExcel = async () => {
+  const G = hRecapGrille(), nom = 'Commandes_' + hAnnee + '_par_modele_et_taille.xlsx';
+  if(!G.R.cols.length){ showToast('Aucune commande avec détail'); return; }
+  try {
+    await chargerBib('exceljs');
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Commandes ' + hAnnee, {views:[{state:'frozen', xSplit:3, ySplit:3}]});
+    const n = G.aoa[2].length, bord = {top:{style:'thin'}, left:{style:'thin'}, bottom:{style:'thin'}, right:{style:'thin'}};
+    ws.columns = [{width:20}, {width:36}, {width:8}].concat(G.R.cols.map(() => ({width:13})), [{width:13}]);
+    G.aoa.forEach((r, i) => {
+      const row = ws.addRow(r), st = G.styles[i];
+      if(st === 'titre'){ row.font = {bold:true, size:13, color:{argb:'FF1D3557'}}; return; }
+      if(!st) return;
+      for(let c = 1; c <= n; c++){ const cell = row.getCell(c); cell.border = bord; cell.font = {name:'Arial', size:10, bold:st !== 'z' && !/^z\|/.test(st) || c === n};
+        cell.alignment = {horizontal:c <= 2 ? 'left' : 'center', vertical:'middle'};
+        if(c > 3) cell.numFmt = '#,##0';
+        if(st === 'entete'){ cell.font = {name:'Arial', size:10, bold:true, color:{argb:'FFC00000'}}; cell.alignment = {horizontal:'center'}; }
+        else if(st === 'lib') cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FFF2F2F2'}};
+        else if(st === 'mod') cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FFDDEBF7'}};
+        else if(st === 'total'){ cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1D3557'}}; cell.font = {name:'Arial', size:10, bold:true, color:{argb:'FFFFFFFF'}}; } }
+      if(/^z\|/.test(st)){ const [bg, fg] = hCouleurLib(st.slice(2)); const cl = row.getCell(2); cl.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF' + bg.slice(1)}}; cl.font = {name:'Arial', size:10, color:{argb:'FF' + fg.slice(1).replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3')}}; }
+    });
+    hTelecharger(await wb.xlsx.writeBuffer(), nom);
+  } catch(e) {
+    try { await chargerBib('xlsx'); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(G.aoa), 'Commandes ' + hAnnee); hTelecharger(XLSX.write(wb, {type:'array', bookType:'xlsx'}), nom); }
+    catch(e2) { showToast('Export Excel indisponible : vérifiez la connexion'); return; }
+  }
+  showToast('Fichier Excel téléchargé');
+};
+window.histRecapGrille = () => hRecapGrille().aoa;
+
 // --- Raccordement : Facturation › Historique (TEK-TREND) et Suivi des Commandes › Historique ---
 const hRouteur = window.renderFact;
 window.renderFact = function(tab, main){ return tab === 'fact-historique' ? renderHistorique(main) : hRouteur(tab, main); };
@@ -369,6 +651,11 @@ css.textContent = `.hk-kpis{display:grid;grid-template-columns:repeat(6,minmax(0
   .hk-mat .hk-mod,.hk-mat .hk-modf,.hk-mat thead th:first-child{display:none;}
   .hk-mat .hk-lib{white-space:normal;max-width:110px;font-size:11.5px;line-height:1.25;}
 }
+.hk-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;} .hk-aide{font-size:12px;color:var(--ink-soft);flex-basis:100%;}
+.hk-fichier{position:relative;overflow:hidden;cursor:pointer;} .hk-fichier input{position:absolute;inset:0;opacity:0;cursor:pointer;}
+.hk-saisie .hk-c{padding:2px 4px !important;} .hk-saisie .hk-eq{width:84px;min-width:60px;text-align:right;padding:4px 6px;}
+.hk-mat tr.hk-stl td{background:#F2F2F2;font-weight:800;} .hk-mat tr.hk-stm td{background:#DDEBF7;font-weight:800;}
+.hk-mat thead small{font-weight:600;color:var(--ink-soft);text-transform:none;} .hk-modif{font-size:12px;padding:3px 10px;margin-left:6px;}
 .hk-clic{cursor:pointer;} .hk-clic:hover td{background:var(--accent-bg);} .hk-obj{font-size:12px;color:var(--ink-soft);}
 @media (max-width:900px){ .hk-kpis{grid-template-columns:repeat(3,minmax(0,1fr));} }
 @media (max-width:600px){ .hk-kpis{grid-template-columns:repeat(2,minmax(0,1fr));} .hk-tab{font-size:12.5px;} .hk-tab .hk-q{min-width:58px;} #hk-num{min-width:130px;}
