@@ -182,5 +182,5 @@ window.carteImportCommandes = function(){
       el("button", {class:"btn sec", text:"📥 Télécharger le modèle Excel", onclick:function(){ telechargerModele(parseInt(an.value, 10) || new Date().getFullYear()); }}),
       el("button", {class:"btn", text:"📤 Importer le fichier rempli", onclick:function(){ fi.click(); }}), fi));
 };
-window.pkImportCommandes = {feuilleModele:feuilleModele, lireClasseur:lireClasseur, enregistrer:enregistrer, telechargerModele:telechargerModele, dateIso:dateIso};
+window.pkImportCommandes = {importer:importer, feuilleModele:feuilleModele, lireClasseur:lireClasseur, enregistrer:enregistrer, telechargerModele:telechargerModele, dateIso:dateIso};
 })();
