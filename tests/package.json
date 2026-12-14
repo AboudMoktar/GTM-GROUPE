@@ -57,6 +57,7 @@
     "apercu-fermer": "node apercu-fermer.js",
     "sous-pages": "node sous-pages.js",
     "ouverture-lente": "node ouverture-lente.js",
+    "demarrage-sur": "node demarrage-sur.js",
     "facture-suppression": "node facture-suppression.js",
     "historique-tek": "node historique-tek.js",
     "fiches-cartons-pages": "node fiches-cartons-pages.js",
