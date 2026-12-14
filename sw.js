@@ -1,7 +1,7 @@
 // GTM Groupe — Service Worker
 // Change ce numéro de version à chaque mise à jour du site pour forcer
 // les téléphones déjà installés à récupérer la nouvelle version.
-const CACHE_NAME = 'groupe-v438';
+const CACHE_NAME = 'groupe-v439';
 
 // Fichiers de l'application (même dossier que sw.js) : tous mis en cache dès
 // l'installation, pour que l'application s'ouvre aussi SANS réseau.
@@ -127,7 +127,12 @@ self.addEventListener('install', function(event){
     caches.open(CACHE_NAME).then(function(cache){
       const locaux = APP_SHELL.map(function(u){ return cache.add(new Request(u, {cache:'reload'})).catch(function(err){ console.warn('Non mis en cache :', u, err); }); });
       const ext = EXTERNES.map(function(u){ return fetch(u, {mode:'cors'}).then(function(r){ if(r && r.ok) return cache.put(u, r); }).catch(function(err){ console.warn('Non mis en cache :', u, err); }); });
-      return Promise.all(locaux.concat(ext));
+      // La page principale est obligatoire (14/12/2026) : si elle ne peut pas être mise en cache (publication en
+      // cours sur GitHub, réseau coupé…), l'installation échoue et l'ancienne version reste en place avec son cache
+      // complet. Avant, la nouvelle version s'activait quand même, effaçait l'ancien cache et le téléphone se
+      // retrouvait sans page de secours : écran blanc au lancement si le réseau traînait.
+      const page = cache.add(new Request('./index.html', {cache:'reload'}));
+      return Promise.all(locaux.concat(ext, [page]));
     }).then(function(){ return self.skipWaiting(); })
   );
 });
@@ -164,6 +169,17 @@ function isAppShellDocument(request){
 // prochaine ouverture). Sans cela, une connexion lente ou bloquée (PC de bureau,
 // Wi-Fi faible) laissait la fenêtre de l'application vide (couleur unie) au lancement.
 const DELAI_RESEAU = 3000;
+// Sans copie en cache, la page attend le réseau au plus DELAI_PAGE ms, puis affiche une page d'attente qui
+// réessaie toute seule (jamais d'écran blanc sans fin).
+const DELAI_PAGE = 10000;
+function pageAttente(){
+  const html = '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>GTM Groupe</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0B1F3A;color:#fff;font:16px/1.45 system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}'
+    + 'b{font-size:22px;display:block;margin-bottom:8px}button{margin-top:18px;border:0;border-radius:10px;padding:12px 22px;background:#1677E8;color:#fff;font:700 16px system-ui,sans-serif}</style></head>'
+    + '<body><div><b>GTM Groupe</b>Le réseau ne répond pas pour l\'instant.<br>Nouvel essai automatique dans quelques secondes…<br><button onclick="location.reload()">Réessayer maintenant</button></div>'
+    + '<script>setTimeout(function(){location.reload()},8000);addEventListener("online",function(){location.reload()});<\/script></body></html>';
+  return new Response(html, {status:503, headers:{'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'}});
+}
 function reseauDabord(request, estPage){
   const reseau = fetch(request, {cache:'no-cache'}).then(function(response){
     if(response && response.ok){
@@ -173,12 +189,17 @@ function reseauDabord(request, estPage){
     return response;
   });
   const secours = function(){
-    return caches.match(request).then(function(cached){ return cached || (estPage ? caches.match('./index.html') : undefined); });
+    return caches.match(request, {ignoreSearch:!!estPage}).then(function(cached){ return cached || (estPage ? caches.match('./index.html') : undefined); });
   };
   return secours().then(function(cached){
-    if(!cached) return reseau.catch(function(){ return secours(); });
+    if(!cached){
+      if(!estPage) return reseau.catch(function(){ return secours(); });
+      const attente = new Promise(function(resolve){ setTimeout(function(){ resolve(pageAttente()); }, DELAI_PAGE); });
+      return Promise.race([reseau.catch(function(){ return secours().then(function(c){ return c || pageAttente(); }); }), attente]);
+    }
     const delai = new Promise(function(resolve){ setTimeout(function(){ resolve(cached); }, DELAI_RESEAU); });
-    return Promise.race([reseau.catch(function(){ return cached; }), delai]);
+    // réponse en erreur (404/500 pendant une publication GitHub) : on garde la copie en cache qui fonctionne
+    return Promise.race([reseau.then(function(r){ return r && r.ok ? r : cached; }, function(){ return cached; }), delai]);
   });
 }
 

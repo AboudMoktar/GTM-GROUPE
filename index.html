@@ -428,6 +428,33 @@
   <div class="gs-sub">TEK-TREND<i>•</i>GADH TUNISIA<i>•</i>MGT</div>
   <div class="gs-bar"></div>
 </div></div>
+<script>
+// Garde-fou du démarrage (14/12/2026) : si l'écran GTM reste affiché plus de 20 s (réseau bloqué, fichier
+// manquant pendant une publication…), on propose de réessayer ou de réparer l'application (vide seulement les
+// fichiers de l'application gardés par le téléphone ; les saisies hors connexion et la session sont conservées).
+(function(){
+  function reparer(){
+    var fin = function(){ location.reload(); };
+    var etapes = [];
+    try { if(window.caches) etapes.push(caches.keys().then(function(k){ return Promise.all(k.map(function(x){ return caches.delete(x); })); })); } catch(e) {}
+    try { if(navigator.serviceWorker) etapes.push(navigator.serviceWorker.getRegistrations().then(function(r){ return Promise.all(r.map(function(x){ return x.unregister(); })); })); } catch(e) {}
+    Promise.all(etapes).then(fin, fin); setTimeout(fin, 4000);
+  }
+  window.gtmReparerApplication = reparer;
+  setTimeout(function(){
+    if(!document.querySelector('#app .gtm-splash') || document.getElementById('gtm-demarrage-lent')) return;
+    var d = document.createElement('div'); d.id = 'gtm-demarrage-lent';
+    d.style.cssText = 'position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);z-index:10000;width:min(420px,calc(100vw - 24px));padding:14px 16px;border-radius:14px;background:#fff;color:#0B1F3A;font:600 14px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);text-align:center;';
+    d.innerHTML = 'Le démarrage prend plus de temps que prévu (réseau lent ?).'
+      + '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap;">'
+      + '<button type="button" id="gtm-dl-reessayer" style="border:0;border-radius:9px;padding:9px 14px;background:#1677E8;color:#fff;font:700 14px system-ui,sans-serif;">Réessayer</button>'
+      + '<button type="button" id="gtm-dl-reparer" style="border:1px solid #9AA9BE;border-radius:9px;padding:8px 14px;background:#fff;color:#0B1F3A;font:700 14px system-ui,sans-serif;">Réparer l\'application</button></div>';
+    document.body.appendChild(d);
+    document.getElementById('gtm-dl-reessayer').onclick = function(){ location.reload(); };
+    document.getElementById('gtm-dl-reparer').onclick = function(){ this.textContent = 'Réparation…'; reparer(); };
+  }, 20000);
+})();
+</script>
 
 <!-- SDK Firebase -->
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
