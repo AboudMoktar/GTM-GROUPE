@@ -7,7 +7,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
 (async () => {
   const s = serveur.demarrer(8843), b = await chromium.launch(), r = [], err = [];
   const p = await b.newPage(); p.on('pageerror', e => err.push(e.message)); p.on('dialog', d => d.accept());
-  await p.goto('http://localhost:8843/suivi-commandes.html'); await p.waitForFunction(() => typeof S === 'object' && !!window.XLSX && !!window.pkImportCommandes);
+  await p.goto('http://localhost:8843/suivi-commandes.html'); await p.waitForFunction(() => typeof S === 'object' && !!window.pkImportCommandes); await p.evaluate(() => chargerXLSX());   // bibliothèque Excel chargée à la demande (15/12/2026)
   const b64 = await p.evaluate(() => {
     const wb = XLSX.utils.book_new(), add = (n, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), n);
     add('COMMANDE NEOLYS', [['Commande: MARS 2099', '', 'LOT'], ['', '', 'PK209903'], [], ['Model', 'LIBELLE', 'Taille', '', 'Total'],

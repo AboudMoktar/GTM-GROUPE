@@ -166,7 +166,7 @@ function initFirebase(){
     fbAuth = firebase.auth();
     fbRootRef = firebase.database().ref(FIREBASE_PATH);
     firebaseReady = true;
-    if(typeof hlSurveillerConnexion === 'function') hlSurveillerConnexion();
+    // Surveillance de la connexion (hors-ligne-module.js) : lancée par init() une fois les modules chargés.
     // IMPORTANT : depuis le Lot D (sécurité), les règles Firebase exigent d'être
     // authentifié pour lire/écrire. On ne s'abonne donc aux données qu'après une
     // connexion réussie (voir attachFirebaseDataListeners), pas ici.
@@ -899,14 +899,25 @@ async function loadProfileAndEnter(fbUser){
 }
 
 function init(){
+  // Firebase s'initialise tout de suite ; les modules de l'application se chargent en même temps (index.html,
+  // GTM_MODULES). Le premier écran (connexion ou accueil) attend qu'ils soient tous là.
+  const prets = window.gtmModulesPrets || Promise.resolve();
   initFirebase();
+  prets.then(function(){ if(firebaseReady && typeof hlSurveillerConnexion === 'function') hlSurveillerConnexion(); });
   if(firebaseConfigured() && fbAuth){
     // Mode sécurisé (Firebase Authentication) : l'état de connexion est géré par Firebase lui-même.
     fbAuth.onAuthStateChanged(function(fbUser){
-      if(fbUser) loadProfileAndEnter(fbUser);
-      else { currentUser = null; renderLogin(''); }
+      prets.then(function(){
+        if(fbUser) loadProfileAndEnter(fbUser);
+        else { currentUser = null; renderLogin(''); }
+      });
     });
-  } else {
+    return;
+  }
+  prets.then(function(){ initLocal(); });
+}
+function initLocal(){
+  {
     // Mode local uniquement (Firebase non configuré) : ancien système simple, un seul appareil.
     try { let u = window.sessionStorage.getItem(CACHE_PREFIX+'user'); if(u) currentUser = JSON.parse(u); } catch(e) {}
     if(currentUser) startSessionAndRender(); else renderLogin('');

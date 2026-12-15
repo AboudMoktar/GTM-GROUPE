@@ -73,8 +73,15 @@ async function proc(p){ const m = (await p.cdp.send('Performance.getMetrics')).m
 async function calme(p, t0, max){ let last = p.wsN, c = 0; while(c < 6 && Date.now() - t0 < (max || 120000)){ await p.waitForTimeout(500); if(p.wsN === last) c++; else { c = 0; last = p.wsN; } } return Date.now() - t0 - 3000; }
 const PRET = () => typeof currentUser !== 'undefined' && currentUser && !document.getElementById('login-user') && document.getElementById('app')
   && (document.getElementById('app').innerText.trim().length > 20 || !!document.getElementById('mgt-crm-frame') || !!document.getElementById('suivi-frame'));
-async function ecranConnexion(p){ const t = Date.now(); await p.goto(SITE, {waitUntil:'commit'}); await p.waitForSelector('#login-user', {timeout:120000}); return Date.now() - t; }
-async function sortir(p){ await p.evaluate(() => { try { logout(); } catch(e) {} }).catch(() => {}); await p.waitForTimeout(1500); }
+async function ecranConnexion(p){ const t = Date.now(); await p.goto(SITE, {waitUntil:'commit'});
+  try { await p.waitForSelector('#login-user', {timeout:120000}); }
+  catch(e){ console.error('ÉCRAN DE CONNEXION ABSENT', JSON.stringify(await p.evaluate(() => ({user:typeof currentUser !== 'undefined' && currentUser && currentUser.username, txt:document.body.innerText.slice(0, 200)})).catch(x => String(x))), p.erreurs.join(' | ').slice(0, 400)); throw e; }
+  return Date.now() - t; }
+async function sortir(p){
+  const boite = await p.evaluate(() => typeof hlBoite === 'function' ? Object.keys(hlBoite()) : []).catch(() => []);
+  if(boite.length) console.error('ÉCRITURES EN ATTENTE À LA DÉCONNEXION', JSON.stringify(boite).slice(0, 400));
+  p.once('dialog', d => d.accept());
+  await p.evaluate(() => { try { logout(); } catch(e) {} }).catch(() => {}); await p.waitForTimeout(1500); }
 
 (async () => {
   admin.initializeApp({projectId:PROJET, databaseURL:`http://127.0.0.1:9000?ns=${PROJET}`});
@@ -89,7 +96,7 @@ async function sortir(p){ await p.evaluate(() => { try { logout(); } catch(e) {}
   const b = await chromium.launch(), R = {date:new Date().toISOString(), base_ko:tailles, demarrage:{}, mise_a_jour:{}, profils:{}, reouverture:{}, navigation:{}};
   try {
     // 1. Démarrage : 1re ouverture, réouverture (réseau lent puis rapide), téléphone lent et PC
-    for(const [nom, cpu] of [['telephone', 4], ['pc', 1]]){
+    for(const [nom, cpu] of (process.env.SAUT_DEMARRAGE ? [] : [['telephone', 4], ['pc', 1]])){
       const ctx = await contexte(b, cpu), p = await page(ctx); serveur = {req:0, octets:0, n304:0, fichiers:{}};
       const t1 = await ecranConnexion(p), pr1 = await proc(p); const premiere = {s:sec(t1), requetes:serveur.req, ko:ko(serveur.octets), processeur_s:Math.round(pr1 * 10) / 10};
       await p.waitForTimeout(20000); const precache = {requetes:serveur.req - premiere.requetes, ko:ko(serveur.octets) - premiere.ko};

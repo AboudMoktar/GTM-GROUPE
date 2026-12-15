@@ -9,7 +9,7 @@ const XLSX_LOCAL = path.join(__dirname, 'node_modules', 'xlsx', 'dist', 'xlsx.fu
   const s = serveur.demarrer(8790), b = await chromium.launch(), r = [], err = [];
   const p = await b.newPage(); p.on('pageerror', e => err.push(e.message)); p.on('dialog', d => d.accept());
   await p.route('**/xlsx.full.min.js', rt => rt.fulfill({contentType: 'application/javascript', body: fs.readFileSync(XLSX_LOCAL, 'utf8')}));
-  await p.goto('http://localhost:8790/suivi-commandes.html'); await p.waitForFunction(() => typeof S === 'object' && window.pkImportCommandes && window.XLSX);
+  await p.goto('http://localhost:8790/suivi-commandes.html'); await p.waitForFunction(() => typeof S === 'object' && window.pkImportCommandes); await p.evaluate(() => chargerXLSX());   // bibliothèque Excel chargée à la demande (15/12/2026)
   await p.evaluate(() => {
     ['S', 'M', 'L', 'XL', 'XXL'].forEach(z => S.nomen.push({model:'BRASSIÈRE', lib:'BRASSIÈRE A-B', size:z, t1:'', t2:'', cc:0, ca:0, ca2:0, colle:0}));
     S.nomen.push({model:'EXOSQUELETTE', lib:'EXOSQUELETTE', size:'TU', t1:'', t2:'', cc:0, ca:0, ca2:0, colle:0});

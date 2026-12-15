@@ -489,72 +489,20 @@ function chargerBib(nom){
 </script>
 
 <script src="./app/principal-01.js"></script>
-<script src="./roles-config.js"></script>
-<script src="./rh-module.js"></script>
-<script src="./gadh-module.js"></script>
-<script src="./prod-module.js"></script>
-<script src="./commandes-module.js"></script>
-<script src="./groupe-module.js"></script>
-<script src="./suivi-module.js"></script>
-<script src="./assistant-reponses.js"></script>
-<script src="./assistant-ia-module.js"></script>
-<script src="./pointeuse-module.js"></script>
-<script src="./mgt-module.js"></script>
-<script src="./mgt-sav-module.js"></script>
-<script src="./factures-module.js"></script>
-<script src="./facturation-percko-module.js"></script>
-<script src="./facturation-saisie-module.js"></script>
-<script src="./factures-unicite-module.js"></script>
-<script src="./ordre-modeles.js"></script>
-<script src="./historique-tek-module.js"></script>
-<script src="./machines-module.js"></script>
-<script src="./gadh-gc-calcul.js"></script>
-<script src="./gadh-gc-module.js"></script>
-<script src="./gadh-gc-ventes.js"></script>
-<script src="./gadh-gc-achats.js"></script>
-<script src="./gadh-gc-exports.js"></script>
-<!-- CRM GADH V 0.0.2 (livré par l'ami, 20/11/2026) : ajouts chargés après les 5 fichiers du module, qu'ils étendent -->
-<script src="./gadh-gc-gtm.js"></script>
-<script src="./gadh-gc-listes-prix.js"></script>
-<script src="./gadh-gc-suivi-clients.js"></script>
-<script src="./gadh-gc-fournisseurs.js"></script>
-<script src="./gadh-gc-verif-marges.js"></script>
-<script src="./gadh-gc-edition-docs.js"></script>
-<script src="./gadh-gc-v002.js"></script>
-<script src="./gadh-gc-import-pdf.js"></script>
-<script src="./gadh-gc-donnees.js"></script>
-<script src="./gadh-gc-gtm-fin.js"></script>
-<script src="./notif-module.js"></script>
-<script src="./audit-module.js"></script>
-<script src="./mgt-crm-module.js"></script>
-<script src="./mgt-crm-ecrans.js"></script>
-<script src="./mgt-fichiers-module.js"></script>
-<script src="./mgt-export-module.js"></script>
-<script src="./mgt-accueil-module.js"></script>
-<script src="./mgt-calendrier-module.js"></script>
-<script src="./mgt-lettrage-module.js"></script>
-<script src="./mgt-communication-module.js"></script>
-<script src="./mgt-theme-module.js"></script>
-<script src="./profils-module.js"></script>
-<script src="./theme-nav-module.js"></script>
-<script src="./direction-dashboard-module.js"></script>
-<script src="./dashboards-pc-module.js"></script>
-<script src="./dashboards-modules-module.js"></script>
-<script src="./enregistrer-module.js"></script>
-<script src="./rapports-production-module.js"></script>
-<script src="./rh-rapports-module.js"></script>
-<script src="./rh-pointage-module.js"></script>
-<script src="./rh-employes-module.js"></script>
-<script src="./fiche-chaine-module.js"></script>
-<script src="./suivi-chaine-module.js"></script>
-<script src="./nav-historique-module.js"></script>
-<script src="./tek-dashboard-module.js"></script>
-<script src="./gadh-dashboard-module.js"></script>
-<script src="./hors-ligne-module.js"></script>
-<script src="./transfert-rendement-module.js"></script>
-<script src="./roles-interface.js"></script>
-<script src="./tek-hero.js"></script>
-<script src="./tek-charte.js"></script>
+<!-- Modules de l'application (audit du 15/12/2026) : chargés en arrière-plan, DANS LE MÊME ORDRE qu'avant
+     (async = false), pendant que Firebase s'initialise. Aucun écran (connexion compris) n'est affiché avant qu'ils
+     soient tous chargés (voir gtmModulesPrets dans app/principal-01.js). Liste tenue à jour ici. -->
+<script>
+window.GTM_MODULES = ['roles-config.js', 'rh-module.js', 'gadh-module.js', 'prod-module.js', 'commandes-module.js', 'groupe-module.js', 'suivi-module.js', 'assistant-reponses.js', 'assistant-ia-module.js', 'pointeuse-module.js', 'mgt-module.js', 'mgt-sav-module.js', 'factures-module.js', 'facturation-percko-module.js', 'facturation-saisie-module.js', 'factures-unicite-module.js', 'ordre-modeles.js', 'historique-tek-module.js', 'machines-module.js', 'gadh-gc-calcul.js', 'gadh-gc-module.js', 'gadh-gc-ventes.js', 'gadh-gc-achats.js', 'gadh-gc-exports.js', 'gadh-gc-gtm.js', 'gadh-gc-listes-prix.js', 'gadh-gc-suivi-clients.js', 'gadh-gc-fournisseurs.js', 'gadh-gc-verif-marges.js', 'gadh-gc-edition-docs.js', 'gadh-gc-v002.js', 'gadh-gc-import-pdf.js', 'gadh-gc-donnees.js', 'gadh-gc-gtm-fin.js', 'notif-module.js', 'audit-module.js', 'mgt-crm-module.js', 'mgt-crm-ecrans.js', 'mgt-fichiers-module.js', 'mgt-export-module.js', 'mgt-accueil-module.js', 'mgt-calendrier-module.js', 'mgt-lettrage-module.js', 'mgt-communication-module.js', 'mgt-theme-module.js', 'profils-module.js', 'theme-nav-module.js', 'direction-dashboard-module.js', 'dashboards-pc-module.js', 'dashboards-modules-module.js', 'enregistrer-module.js', 'rapports-production-module.js', 'rh-rapports-module.js', 'rh-pointage-module.js', 'rh-employes-module.js', 'fiche-chaine-module.js', 'suivi-chaine-module.js', 'nav-historique-module.js', 'tek-dashboard-module.js', 'gadh-dashboard-module.js', 'hors-ligne-module.js', 'transfert-rendement-module.js', 'roles-interface.js', 'tek-hero.js', 'tek-charte.js'];
+window.gtmModulesPrets = new Promise(function(ok){
+  var l = window.GTM_MODULES, restants = l.length;
+  l.forEach(function(src){
+    var sc = document.createElement('script'); sc.src = './' + src; sc.async = false;
+    sc.onload = sc.onerror = function(e){ if(e && e.type === 'error') console.error('Module non chargé : ' + src); if(--restants === 0) ok(); };
+    document.body.appendChild(sc);
+  });
+});
+</script>
 <!-- Charte graphique commune : chargée en dernier pour s'appliquer à tous les modules -->
 <link rel="stylesheet" href="./charte.css">
 <link rel="stylesheet" href="./multiplateforme.css">

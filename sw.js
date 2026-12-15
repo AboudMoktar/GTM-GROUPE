@@ -8,8 +8,8 @@ const CACHE_NAME = 'groupe-v441';
 // changé sont téléchargés ; les autres sont recopiés depuis la version précédente (audit du 15/12/2026 : avant,
 // chaque version faisait retélécharger les 107 fichiers, environ 4 Mo, sur chaque appareil).
 const FICHIERS = {
-  './': 'b48095cec776',
-  './index.html': 'b48095cec776',
+  './': 'f1b9e68d60b1',
+  './index.html': 'f1b9e68d60b1',
   './manifest.json': '242e3226ac83',
   './mgt-crm-app.html': 'fe08ef109e7c',
   './mgt-pdf-jspdf.js': 'abf9c35c118f',
@@ -114,7 +114,7 @@ const FICHIERS = {
   './modules-charte.css': 'e85d3a959271',
   './refonte.css': 'c9f22a0c2021',
   './suivi-refonte.css': 'ec89f85dec91',
-  './app/principal-01.js': '4d0c8928dba8',
+  './app/principal-01.js': 'ea9c6c5b75d2',
   './suivi-cmd/suivi-01.js': 'a10b4b67667a',
   './suivi-cmd/suivi-02.js': '8682f417f2e1',
   './mgt-crm/mgt-v471-a7-tete.js': 'c4ebbbfa38e8',
@@ -251,11 +251,12 @@ self.addEventListener('install', function(event){
     // Le manifeste n'est écrit qu'une fois tous les fichiers en place : un cache incomplet ne sert jamais de
     // source de recopie à la version suivante.
     await cache.put(MANIFESTE, new Response(JSON.stringify(FICHIERS), {headers: {'Content-Type': 'application/json'}}));
+    // Première installation (aucune version en place), ou version précédente d'avant ce fonctionnement (sans
+    // manifeste : ses pages lisent déjà tout au réseau et proposent la mise à jour quand la nouvelle version prend
+    // la main) : contrôle immédiat. Sinon la nouvelle version ATTEND : les pages ouvertes gardent leur version
+    // jusqu'au bout ; un bandeau propose « Mettre à jour », sinon elle s'applique à la prochaine ouverture.
+    if(!self.registration.active || !sources.length) self.skipWaiting();
   })());
-  // Première installation (aucune version en place) : prend le contrôle tout de suite. Sinon la nouvelle
-  // version ATTEND : les pages ouvertes gardent leur version (et les modules chargés à la demande restent de la
-  // même version) ; un bandeau propose « Mettre à jour », sinon elle s'applique à la prochaine ouverture.
-  if(!self.registration.active) self.skipWaiting();
 });
 self.addEventListener('message', function(event){
   if(event.data === 'gtm-activer') self.skipWaiting();

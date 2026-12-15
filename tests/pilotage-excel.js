@@ -9,7 +9,7 @@ const XLSX_LOCAL = path.join(__dirname, 'node_modules', 'xlsx', 'dist', 'xlsx.fu
 async function page(b, url){
   const p = await b.newPage(); p.on('dialog', d => d.accept());
   await p.route('**/xlsx.full.min.js', rt => rt.fulfill({contentType: 'application/javascript', body: fs.readFileSync(XLSX_LOCAL, 'utf8')}));
-  await p.goto(url); await p.waitForFunction(() => typeof vPilotage === 'function' && window.XLSX);
+  await p.goto(url); await p.waitForFunction(() => typeof vPilotage === 'function'); await p.evaluate(() => chargerXLSX());   // bibliothèque Excel chargée à la demande (15/12/2026)
   await p.evaluate(() => {
     const L = (id, cl, model, lib, sz, q, lot) => ({id, lot:lot || 'PK202612-1', year:2026, client:cl, model, lib, size:sz, qty:q, cc:0});
     S.lines.push(

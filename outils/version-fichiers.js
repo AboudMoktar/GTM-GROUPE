@@ -18,6 +18,7 @@ function references(racine){
   ['index.html', 'suivi-commandes.html', 'mgt-crm-app.html'].forEach(h => {
     const t = fs.readFileSync(path.join(racine, h), 'utf8');
     t.replace(/<script[^>]*\ssrc="(\.\/[^"?#]+)"/g, (x, f) => out.add(f)).replace(/<link[^>]*\shref="(\.\/[^"?#]+\.css)"/g, (x, f) => out.add(f));
+    const m = /window\.GTM_MODULES = \[([^\]]*)\]/.exec(t); if(m) m[1].replace(/'([^']+)'/g, (x, f) => out.add('./' + f));   // modules chargés en arrière-plan
   });
   return [...out].filter(f => fs.existsSync(path.join(racine, f)));
 }
