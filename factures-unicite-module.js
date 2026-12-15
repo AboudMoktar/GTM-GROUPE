@@ -113,7 +113,7 @@
 
   // Contrôle régulier (léger : quelques dizaines de factures), et au retour au premier plan.
   function controleGeneral(){ SOCIETES_FACT.forEach(s => { try { factVerifierDoublons(s); } catch(e) {} }); }
-  setInterval(controleGeneral, 60000);
+  setInterval(() => { if(!document.hidden) controleGeneral(); }, 60000);   // pas de contrôle quand l'application est en arrière-plan
   document.addEventListener('visibilitychange', () => { if(!document.hidden) setTimeout(controleGeneral, 3000); });
   window.addEventListener('online', () => setTimeout(controleGeneral, 5000));
   setTimeout(controleGeneral, 8000);

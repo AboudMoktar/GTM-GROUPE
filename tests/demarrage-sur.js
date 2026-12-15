@@ -14,7 +14,7 @@ let echecs = 0; function ok(c, m){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m); i
     if (page && mode === '404') { res.writeHead(404, {'Content-Type':'text/html'}); return res.end('<h1>404</h1>'); }
     if (page && mode === 'lent') return setTimeout(() => { try { res.writeHead(504); res.end(); } catch(e) {} }, 40000);
     const r = http.request({host:'127.0.0.1', port:8861, path:req.url, method:req.method, headers:Object.assign({}, req.headers, {'accept-encoding':'identity'})}, rr => {
-      if (sw && mode === '404') { let t = ''; rr.on('data', d => t += d); rr.on('end', () => { res.writeHead(200, {'Content-Type':'application/javascript', 'Cache-Control':'no-cache'}); res.end(t.replace(/groupe-v\d+/, 'groupe-vESSAI')); }); return; }
+      if (sw && mode === '404') { let t = ''; rr.on('data', d => t += d); rr.on('end', () => { res.writeHead(200, {'Content-Type':'application/javascript', 'Cache-Control':'no-cache'}); res.end(t.replace(/groupe-v\d+/, 'groupe-vESSAI').replace(/('\.\/(index\.html)?': ')[0-9a-f]+/g, '$1000000000000')); }); return; }
       res.writeHead(rr.statusCode, rr.headers); rr.pipe(res); });
     r.on('error', () => { try { res.destroy(); } catch(e) {} }); req.pipe(r);
   }).listen(8862);

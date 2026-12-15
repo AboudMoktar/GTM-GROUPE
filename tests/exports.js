@@ -101,7 +101,10 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     const m = g.merges.find(x => x[0] === row && x[1] === last && x[3] === last), h = pkExports.colisageHtml(e, c);
     return {ok: row >= 0 && g.rows[row].cells[last].v === multi.q && !!m && m[2] > row, html: new RegExp('<td rowspan="\\d+"><b>' + multi.q + '</b></td>').test(h)}; });
   r.push(['colisage : total par carton (une case pour tout le carton, écran/PDF/Excel et HTML)', tc.ok && tc.html]);
-  const fe = await p.evaluate(() => { const st = [...document.querySelectorAll('style')].map(x => x.textContent).join(''); return /\.etq-dest\{flex:0 1 auto;margin-left:auto/.test(st) || /etq-dest\{flex:0 1 auto;margin-left:auto/.test(document.documentElement.innerHTML); });
+  // code de la page : depuis le 15/12/2026, dans des fichiers à part (suivi-cmd/*.js) et non plus dans la page
+  const fe = await p.evaluate(async () => { const st = [...document.querySelectorAll('style')].map(x => x.textContent).join(''); let code = document.documentElement.innerHTML;
+    for (const sc of document.querySelectorAll('script[src*="suivi-cmd/"]')) code += await (await fetch(sc.src)).text();
+    return /\.etq-dest\{flex:0 1 auto;margin-left:auto/.test(st) || /etq-dest\{flex:0 1 auto;margin-left:auto/.test(code); });
   r.push(['fiches cartons : destinataire calé à droite', fe]);
   r.push(['colisage : commande de chaque ligne', /PK202610/.test(html.col) && /PK202612/.test(html.col) && /Date d'export : le 07\/11\/2026/.test(html.col)]);
   const gt = await p.evaluate(() => { const e = S.exports[0], c = pkExports.colisExport(e), tot = (g) => { const r = g.rows[g.rows.length - 1]; return [r.cells[0].v, r.cells[3].v]; };
