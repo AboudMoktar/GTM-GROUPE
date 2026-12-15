@@ -48,7 +48,7 @@ async function connexion(p, role){
   const t = Date.now(); await p.click('#login-form button[type=submit]');
   await p.waitForFunction(() => typeof currentUser !== 'undefined' && currentUser && !document.getElementById('login-user')
     && typeof firebaseDossiersLisibles === 'function' && typeof hlDossiersCharges !== 'undefined' && firebaseDossiersLisibles().every(s => hlDossiersCharges.has(s))
-    && document.getElementById('app') && (document.getElementById('app').innerText.trim().length > 20 || !!document.getElementById('mgt-crm-frame')), null, {timeout:120000, polling:100});
+    && document.getElementById('app') && (document.getElementById('app').innerText.trim().length > 20 || !!document.getElementById('mgt-crm-frame') || !!document.getElementById('suivi-frame')), null, {timeout:120000, polling:100});   // accueil en cadre (CRM MGT, suivi des commandes)
   return Date.now() - t;
 }
 async function ouvrirCadre(p, js, motif, pret){
