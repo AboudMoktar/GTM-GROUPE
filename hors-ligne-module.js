@@ -501,7 +501,8 @@ function hlRecevoirDossier(dossier, data, depuisServeur, copie){
   // Source partielle (« tek|cle|employees ») : le dossier n'est pas marqué entièrement chargé.
   if(depuisServeur){
     hlTraiterDemarrage(dossier);
-    hlSauverCopie(dossier, copie || data); // copie : le dossier complet quand seule une clé vient d'arriver
+    // Copie locale : seules les clés reçues sont réécrites (le dossier entier seulement au premier chargement).
+    hlSauverCopie(dossier, copie || data, copie ? Object.keys(data || {}) : null);
   }
 }
 // Clé supprimée dans Firebase par un autre appareil (child_removed).
@@ -516,6 +517,7 @@ function hlCheminDansDossier(chemin, dossier){
   const cle = hlCleDepuisFirebase(chemin.slice(base.length + 1).split('/')[0]);
   if(type === 'avant') return cle < val;
   if(type === 'apres') return cle > val;
+  if(type === 'entre'){ const [a, b] = val.split('~'); return cle > a && cle < b; }
   return type === 'cle' ? cle === val : cle.indexOf(val) === 0;
 }
 // La clé est-elle déjà chargée (dossier entier ou source qui la couvre) ?
@@ -556,36 +558,88 @@ function hlTraiterDemarrage(dossier){
 }
 
 // --- Copie locale des données (IndexedDB), par compte ---
+// Depuis le 15/12/2026 (audit de performance), une entrée PAR CLÉ (magasin « cles ») : une modification reçue
+// ne réécrit que la clé concernée, plus tout le dossier (2,8 Mo pour MGT). L'ancien magasin « dossiers » (un
+// enregistrement par dossier) est seulement relu, pour reprendre les copies faites avant cette version.
 let hlDbPromesse = null;
 function hlDb(){
   if(!hlDbPromesse) hlDbPromesse = new Promise((res, rej) => {
     try {
-      const r = indexedDB.open('gtm-hors-ligne', 1);
-      r.onupgradeneeded = () => { r.result.createObjectStore('dossiers'); };
+      const r = indexedDB.open('gtm-hors-ligne', 2);
+      r.onupgradeneeded = () => {
+        if(!r.result.objectStoreNames.contains('dossiers')) r.result.createObjectStore('dossiers');
+        if(!r.result.objectStoreNames.contains('cles')) r.result.createObjectStore('cles');
+      };
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
     } catch(e) { rej(e); }
   });
   return hlDbPromesse;
 }
-function hlIdb(mode, fn){
+function hlIdb(mode, fn, magasin){
   return hlDb().then(db => new Promise((res, rej) => {
-    const tx = db.transaction('dossiers', mode);
-    const req = fn(tx.objectStore('dossiers'));
+    const nom = magasin || 'dossiers', tx = db.transaction(nom, mode);
+    const req = fn(tx.objectStore(nom));
     tx.oncomplete = () => res(req ? req.result : undefined);
     tx.onerror = () => rej(tx.error);
     tx.onabort = () => rej(tx.error);
   }));
 }
 function hlCleCopie(dossier){ return (currentUser ? currentUser.uid : '?') + '|' + FIREBASE_PATH + '|' + dossier; }
+const hlPlage = base => IDBKeyRange.bound(base + '|', base + '|￿');
+// Écritures en attente par dossier : {complet:{…}|null, cles:Set, base} — regroupées toutes les 1,5 s.
 const hlCopiesEnCours = {};
-function hlSauverCopie(dossier, data){
+function hlSauverCopie(dossier, data, clesChangees, supprimee){
   if(!currentUser || !currentUser.uid) return;
-  const cle = hlCleCopie(dossier);
-  clearTimeout(hlCopiesEnCours[cle]);
-  hlCopiesEnCours[cle] = setTimeout(() => {
-    hlIdb('readwrite', st => st.put({data, ts: Date.now()}, cle)).catch(err => console.warn('Copie locale impossible', err));
-  }, 1500);
+  const base = hlCleCopie(dossier);
+  const e = hlCopiesEnCours[base] || (hlCopiesEnCours[base] = {complet:null, cles:new Set(), suppr:new Set(), data:null, timer:null});
+  e.data = data;
+  if(supprimee !== undefined){ e.suppr.add(supprimee); e.cles.delete(supprimee); }
+  else if(clesChangees) clesChangees.forEach(k => { e.cles.add(k); e.suppr.delete(k); });
+  else e.complet = true;
+  clearTimeout(e.timer);
+  e.timer = setTimeout(() => hlEcrireCopie(base, e), 1500);
+}
+function hlEcrireCopie(base, e){
+  delete hlCopiesEnCours[base];
+  const data = e.data || {}, ts = Date.now();
+  if(e.complet){
+    // Dossier entier : toutes ses clés, et retrait de celles qui n'existent plus.
+    hlIdb('readwrite', st => {
+      const r = st.getAllKeys(hlPlage(base));
+      r.onsuccess = () => {
+        const garder = new Set(Object.keys(data).map(k => base + '|' + k));
+        (r.result || []).forEach(k => { if(!garder.has(k)) st.delete(k); });
+        Object.keys(data).forEach(k => st.put({v: data[k], ts}, base + '|' + k));
+        st.put({v: true, ts}, base + '|');   // marque : copie complète présente
+      };
+      return r;
+    }, 'cles').catch(err => console.warn('Copie locale impossible', err));
+    return;
+  }
+  hlIdb('readwrite', st => {
+    e.cles.forEach(k => { if(data[k] === undefined) st.delete(base + '|' + k); else st.put({v: data[k], ts}, base + '|' + k); });
+    e.suppr.forEach(k => st.delete(base + '|' + k));
+    return null;
+  }, 'cles').catch(err => console.warn('Copie locale impossible', err));
+}
+// Copie d'un dossier : nouveau format (par clé), sinon l'ancien enregistrement du dossier entier.
+function hlLireCopie(dossier){
+  const base = hlCleCopie(dossier);
+  return hlIdb('readonly', st => {
+    const res = {cles: null, vals: null};
+    const rk = st.getAllKeys(hlPlage(base)), rv = st.getAll(hlPlage(base));
+    rk.onsuccess = () => { res.cles = rk.result; }; rv.onsuccess = () => { res.vals = rv.result; };
+    return {get result(){ return res; }};
+  }, 'cles').then(res => {
+    const ks = (res && res.cles) || [];
+    if(ks.length){
+      const data = {}; let complet = false;
+      ks.forEach((k, i) => { const cle = String(k).slice(base.length + 1); if(cle === '') complet = true; else data[cle] = res.vals[i].v; });
+      if(complet || Object.keys(data).length) return {data};
+    }
+    return hlIdb('readonly', st => st.get(base));
+  });
 }
 function hlAvecDelai(promesse, ms){
   return Promise.race([promesse, new Promise((_, rej) => setTimeout(() => { const e = new Error('délai dépassé'); e.hlDelai = true; rej(e); }, ms))]);
@@ -602,15 +656,20 @@ async function hlChargerCopies(){
   hlBoiteDemarrage = JSON.parse(JSON.stringify(hlBoite()));
   if(!firebaseConfigured() || !currentUser || !currentUser.uid) return;
   const dossiers = hlDossiersAttendus();
-  const lire = d => hlAvecDelai(hlIdb('readonly', st => st.get(hlCleCopie(d))), 3000).catch(() => null);
+  const lire = d => hlAvecDelai(hlLireCopie(d), 3000).catch(() => null);
   await Promise.all(dossiers.map(d => lire(d).then(async rec => {
     let donnees = rec && rec.data;
     // Pas encore de copie pour une source découpée (ex. « mgt|avant|… » après la mise à jour du
     // chargement à la demande) : on reprend la part qui la concerne dans l'ancienne copie du dossier entier.
     const base = String(d).split('|')[0];
     if(!donnees && base !== d && typeof firebaseSourceCouvre === 'function'){
-      const ancien = await lire(base);
-      if(ancien && ancien.data){ donnees = {}; Object.keys(ancien.data).forEach(k => { if(firebaseSourceCouvre(d, hlCleDepuisFirebase(k))) donnees[k] = ancien.data[k]; }); }
+      // Anciennes formes : dossier entier, ou découpé autour de la liste du CRM (avant le 15/12/2026).
+      const anciens = [base, base + '|avant|mgt_crm_listing', base + '|apres|mgt_crm_listing'].filter(x => x !== d);
+      for(const nom of anciens){
+        const ancien = await lire(nom);
+        if(ancien && ancien.data){ donnees = donnees || {}; Object.keys(ancien.data).forEach(k => { if(firebaseSourceCouvre(d, hlCleDepuisFirebase(k))) donnees[k] = ancien.data[k]; }); }
+      }
+      if(donnees && !Object.keys(donnees).length) donnees = null;
     }
     if(donnees && !hlDossiersCharges.has(d)) hlRecevoirDossier(d, hlDossierDepuisFirebase(donnees, false), false);
   }).catch(() => {})));
@@ -618,6 +677,7 @@ async function hlChargerCopies(){
 function hlOublierCompte(uid){
   try { window.localStorage.removeItem(CACHE_PREFIX + HL_PROFIL + uid); } catch(e) {}
   hlIdb('readwrite', st => { const prefixe = uid + '|'; const r = st.getAllKeys(); r.onsuccess = () => (r.result || []).forEach(k => { if(String(k).indexOf(prefixe) === 0) st.delete(k); }); return r; }).catch(() => {});
+  hlIdb('readwrite', st => { st.delete(IDBKeyRange.bound(uid + '|', uid + '|\uffff')); return null; }, 'cles').catch(() => {});
 }
 
 // --- Profil mémorisé (démarrage immédiat, même sans réseau) ---

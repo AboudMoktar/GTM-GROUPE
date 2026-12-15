@@ -131,7 +131,7 @@ async function sortir(p){ await p.evaluate(() => { try { logout(); } catch(e) {}
           // 4. Navigation (téléphone lent) : Suivi, aller-retour, CRM MGT, aller-retour
           const chrono = async (fn, pret) => { const t0 = Date.now(); await z.evaluate(fn); await z.waitForFunction(pret, null, {timeout:60000, polling:50}).catch(() => {}); return sec(Date.now() - t0); };
           const suiviPret = () => { const f = document.getElementById('suivi-frame'); try { return !!(f && f.offsetParent !== null && f.contentWindow.S && f.contentWindow.document.body.innerText.length > 200); } catch(e) { return false; } };
-          const crmPret = () => { const f = document.getElementById('mgt-crm-frame'); try { return !!(f && f.offsetParent !== null && f.contentWindow.document.querySelector('.pilotagePanel') && f.contentWindow.document.body.innerText.length > 300); } catch(e) { return false; } };
+          const crmPret = () => { const f = document.getElementById('mgt-crm-frame'); try { return !!(f && f.style.display !== 'none' && f.contentWindow.document.readyState === 'complete' && typeof f.contentWindow.readArr === 'function' && f.contentWindow.document.body.innerText.length > 300); } catch(e) { return false; } };
           R.navigation.suivi_1re = await chrono(() => kpiAller('tek', 'commandes', 'commandes-home'), suiviPret);
           R.navigation.rendement = await chrono(() => kpiAller('tek', 'rendement'), () => !document.getElementById('suivi-frame') || document.getElementById('suivi-frame').offsetParent === null);
           R.navigation.suivi_retour = await chrono(() => kpiAller('tek', 'commandes', 'commandes-home'), suiviPret);

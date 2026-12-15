@@ -93,12 +93,18 @@ function isPortail(){ return false; }
 // Un dossier lu en entier est alors écouté en deux morceaux (« avant » et « après » cette clé),
 // et la clé elle-même est une source « à la demande » (voir firebaseChargerALaDemande, index.html).
 const FB_CLE_A_LA_DEMANDE = {mgt: 'mgt_crm_listing'};
+// Comptes du groupe (direction, administrateur) : hors du module MGT, seules les fiches clients du CRM servent
+// (chiffre d'affaires MGT du tableau de bord direction, alertes de la cloche). Le reste du dossier MGT
+// (historique, messagerie, réglages…) n'est téléchargé qu'à l'entrée dans le module MGT (audit du 15/12/2026).
+const FB_MGT_CLIENTS = 'mgt_crm_clients';
+function fbMgtReduit(p, d, s){ return d === 'mgt' && s === 'tout' && isGroupe(); }
 function firebaseDossiersLisibles(){
   const R = window.GTM_ROLES, p = currentUser && currentUser.profil;
   if(R && p && R.ROLES[p]){
     const out = [];
     ['tek', 'gadh', 'liaison', 'mgt'].forEach(d => {
       const s = R.sourcesLecture(p, d), lourde = FB_CLE_A_LA_DEMANDE[d];
+      if(fbMgtReduit(p, d, s)){ out.push(d + '|cle|' + FB_MGT_CLIENTS); return; }
       if(s === 'tout'){ if(lourde){ out.push(d + '|avant|' + lourde); out.push(d + '|apres|' + lourde); } else out.push(d); }
       else if(s){ s.cles.forEach(c => { if(c !== lourde) out.push(d + '|cle|' + c); }); s.prefixes.forEach(x => out.push(d + '|pref|' + x)); }
     });
@@ -115,6 +121,7 @@ function firebaseSourceCouvre(source, cle){
   if(!type) return true;
   if(type === 'avant') return String(cle) < val;
   if(type === 'apres') return String(cle) > val;
+  if(type === 'entre'){ const [a, b] = val.split('~'); return String(cle) > a && String(cle) < b; }
   return type === 'cle' ? cle === val : String(cle).indexOf(val) === 0;
 }
 // Sources « à la demande » que ce compte a le droit de lire (ex. « mgt|cle|mgt_crm_listing »).
@@ -124,6 +131,7 @@ function firebaseSourcesALaDemande(){
   const out = [];
   Object.keys(FB_CLE_A_LA_DEMANDE).forEach(d => {
     const s = R.sourcesLecture(p, d), c = FB_CLE_A_LA_DEMANDE[d];
+    if(fbMgtReduit(p, d, s)){ out.push(d + '|avant|' + FB_MGT_CLIENTS, d + '|entre|' + FB_MGT_CLIENTS + '~' + c, d + '|apres|' + c); }
     if(s === 'tout' || (s && (s.cles.indexOf(c) >= 0 || s.prefixes.some(x => c.indexOf(x) === 0)))) out.push(d + '|cle|' + c);
   });
   return out;

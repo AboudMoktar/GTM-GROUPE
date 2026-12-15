@@ -43,7 +43,8 @@ function ok(c, m, d){ console.log((c ? 'ok    ' : 'ÉCHEC ') + m + (c || d === u
   await admin.database().ref('/groupe1/mgt').update({
     mgt_crm_listing: {a1: '__gtm_json_v1:' + JSON.stringify({id: 'a1', ref: 'ART-ESSAI', designation: 'Article essai', prix: 12})},
     mgt_crm_listing_meta: '__gtm_json_v1:' + JSON.stringify({maj: '2026-11-22'}),
-    mgt_crm_tags: '__gtm_json_v1:' + JSON.stringify(['essai'])
+    mgt_crm_tags: '__gtm_json_v1:' + JSON.stringify(['essai']),
+    mgt_crm_clients: {C1: '__gtm_json_v1:' + JSON.stringify({ID: 'C1', Nom: 'Client essai', Factures: [{id: 'F1', date: '2026-11-02', amount: 100, paid: 100, status: 'payée'}]})}
   });
   const regles = fs.readFileSync(path.join(__dirname, '..', 'database.rules.v2.json'), 'utf8');
   const rep = await fetch(`http://127.0.0.1:9000/.settings/rules.json?ns=${PROJET}`, {method: 'PUT', headers: {Authorization: 'Bearer owner'}, body: regles});
@@ -70,14 +71,18 @@ function ok(c, m, d){ console.log((c ? 'ok    ' : 'ÉCHEC ') + m + (c || d === u
   await p.waitForTimeout(2500);
   if(process.env.DBG > 1){ const m = (await admin.database().ref('/groupe1/mgt').once('value')).val() || {}; console.log('SERVEUR', Object.keys(m).join(','), JSON.stringify(m.mgt_crm_tags), JSON.stringify(m.mgt_crm_listing_meta)); }
   if(process.env.DBG > 1) console.log(await p.evaluate(() => JSON.stringify({src: firebaseDossiersLisibles(), dem: firebaseSourcesALaDemande(), cles: Object.keys(memoryCache).filter(k => /mgt/.test(k)), charges: Array.from(hlDossiersCharges)})));
-  const avant = await p.evaluate(() => ({liste: getJSON('mgt_crm_listing', null), meta: getJSON('mgt_crm_listing_meta', null), tags: getJSON('mgt_crm_tags', null),
+  const avant = await p.evaluate(() => ({clients: getJSON('mgt_crm_clients', null), liste: getJSON('mgt_crm_listing', null), meta: getJSON('mgt_crm_listing_meta', null), tags: getJSON('mgt_crm_tags', null),
     ecrireListe: typeof hlEcritureAutorisee === 'function' ? hlEcritureAutorisee('mgt_crm_listing') : null, ecrireTags: typeof hlEcritureAutorisee === 'function' ? hlEcritureAutorisee('mgt_crm_tags') : null}));
   ok(avant.liste === null, 'liste du CRM non téléchargée à l\'ouverture', JSON.stringify(avant.liste).slice(0, 80));
-  ok(avant.meta !== null && avant.tags !== null, 'reste du dossier MGT chargé dès le départ (avant et après la liste)', JSON.stringify(avant));
-  ok(avant.ecrireListe === false && avant.ecrireTags === true, 'écriture de la liste bloquée tant qu\'elle n\'est pas chargée', JSON.stringify(avant));
+  // Compte du groupe (direction) hors du module MGT (audit du 15/12/2026) : seules les fiches clients du CRM sont
+  // téléchargées au démarrage (chiffre d'affaires MGT de l'accueil) ; le reste du dossier MGT à l'entrée dans MGT.
+  ok(Array.isArray(avant.clients) && JSON.stringify(avant.clients).indexOf('Client essai') >= 0, 'fiches clients du CRM chargées dès le départ (chiffre d\'affaires MGT)', JSON.stringify(avant.clients).slice(0, 120));
+  ok(avant.meta === null && avant.tags === null, 'reste du dossier MGT non téléchargé hors du module MGT', JSON.stringify(avant));
+  ok(avant.ecrireListe === false && avant.ecrireTags === false, 'écritures MGT bloquées tant que leurs données ne sont pas chargées', JSON.stringify(avant));
   await p.evaluate(() => firebaseChargerALaDemande());
   await p.waitForTimeout(2500);
-  const apres = await p.evaluate(() => ({liste: getJSON('mgt_crm_listing', null), ecrire: hlEcritureAutorisee('mgt_crm_listing')}));
+  const apres = await p.evaluate(() => ({liste: getJSON('mgt_crm_listing', null), tags: getJSON('mgt_crm_tags', null), ecrire: hlEcritureAutorisee('mgt_crm_listing'), ecrireTags: hlEcritureAutorisee('mgt_crm_tags')}));
+  ok(apres.tags !== null && apres.ecrireTags === true, 'reste du dossier MGT chargé à l\'entrée dans MGT', JSON.stringify(apres));
   ok(apres.liste && JSON.stringify(apres.liste).indexOf('ART-ESSAI') >= 0, 'liste chargée à l\'ouverture du CRM', JSON.stringify(apres.liste).slice(0, 120));
   ok(apres.ecrire === true, 'écriture de la liste autorisée une fois chargée');
   ok(!A.err.length, 'aucune erreur JavaScript', A.err.join(' / '));
