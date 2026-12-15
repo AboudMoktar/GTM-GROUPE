@@ -60,6 +60,9 @@ const CAPTURES = process.env.CAPTURES || '';
   r.push(['onglet Fiches : « Brassière », sans « Assemblage (GADH) »', /Brassière \(Excel\)/.test(vue) && !/Assemblage \(GADH\)/.test(await p.locator('.seg').first().textContent())]);
   if (CAPTURES) await p.screenshot({path: CAPTURES + '/bra-fiche.png', fullPage: true});
 
+  // commande sans exosquelette : pas de fiche exosquelette (les brassières ne comptent pas, 15/12/2026)
+  const ex = await p.evaluate((lot) => { const t = pkDocuments.groupes(lot).map(g => g.docs.map(d => d.t).join('|')).join('|'); return {cmd:ficheExoDonnees(lot).cmd, exo:/exosquelette/i.test(t), bra:/brassi/i.test(t)}; }, lot);
+  r.push(['brassières seules : aucune fiche exosquelette, fiche brassière présente (' + JSON.stringify(ex) + ')', ex.cmd === 0 && !ex.exo && ex.bra]);
   // 5. vue GADH : pas de brassière
   await p.evaluate(() => { VUE = 'gadh'; libellesExo.m = null; render(); });
   r.push(['vue GADH : brassières absentes', await p.evaluate((lot) => filtered(lot, '*').length === 0 && dashData().every(d => d.lot !== lot), lot)]);
