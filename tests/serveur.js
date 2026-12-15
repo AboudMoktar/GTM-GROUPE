@@ -19,7 +19,7 @@ const EMU = {'script-src':'http://127.0.0.1:9000', 'connect-src':'http://127.0.0
 const avecEmulateurs = (pol) => pol.split(';').map(d => { const t = d.trim(), n = t.split(/\s+/)[0]; return EMU[n] ? t + ' ' + EMU[n] : t; }).join('; ');
 const POLITIQUE_TEST = avecEmulateurs(POLITIQUE);
 const PAGES = /^\/(index\.html|mgt-crm-app\.html|suivi-commandes\.html)$/;
-const TYPES = {'.html':'text/html; charset=utf-8', '.js':'application/javascript', '.json':'application/json', '.css':'text/css', '.png':'image/png', '.svg':'image/svg+xml', '.ico':'image/x-icon'};
+const TYPES = {'.html':'text/html; charset=utf-8', '.js':'application/javascript', '.json':'application/json', '.css':'text/css', '.png':'image/png', '.jpg':'image/jpeg', '.webp':'image/webp', '.woff2':'font/woff2', '.svg':'image/svg+xml', '.ico':'image/x-icon'};
 const META = /(<meta http-equiv="Content-Security-Policy" content=")([^"]*)(")/;
 
 function demarrer(port, options){
@@ -37,7 +37,12 @@ function demarrer(port, options){
       else html = html.replace(META, (m, a, pol, z) => a + avecEmulateurs(pol) + z);
       corps = Buffer.from(html, 'utf8');
     }
+    if(o.transformer) corps = o.transformer(p, corps);
+    // Comme GitHub Pages (option etag, mesures de performance) : réponse « inchangé » (304) si le fichier n'a pas changé.
+    if(o.etag){ const e = '"' + require('crypto').createHash('md5').update(corps).digest('hex') + '"'; h.ETag = e;
+      if(req.headers['if-none-match'] === e){ res.writeHead(304, {ETag:e, 'Cache-Control':h['Cache-Control']}); if(o.compteur) o.compteur(p, 0, 304); return res.end(); } }
     if(o.gzip && /gzip/.test(req.headers['accept-encoding'] || '')){ h['Content-Encoding'] = 'gzip'; corps = zlib.gzipSync(corps); }
+    if(o.compteur) o.compteur(p, corps.length, 200);
     res.writeHead(200, h); res.end(corps);
   }).listen(port);
 }
