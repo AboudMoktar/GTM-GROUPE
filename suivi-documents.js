@@ -71,7 +71,7 @@ function groupes(lot){
     ].concat((typeof ordreParCentre === "function" ? ordreParCentre(lot) : [["PROGES", 1]]).map(function(x){ var c = x[0];
       return {t:"Fiche de coupe (" + c + ")", s:"Quantités à couper et consommation de tissu" + (c === "TEK-TREND" ? " — coupe interne" : ""), o:"landscape", nom:nomFichier("Consommation_" + c + "_" + lot + "_" + jour()),
         grilles:function(){ return [{name:c, grid:ficheGrid(lot, "*", "c", true, c)}]; }}; })).concat([
-    ]).concat(lignes.some(function(l){ return typeof horsGadh === "function" && horsGadh(l); }) ? [
+    ]).concat(lignes.some(function(l){ return typeof estExo === "function" && estExo(l); }) ? [   /* exosquelette seulement (pas les brassières, 15/12/2026) */
       {t:"Fiche de consommation exosquelette", s:"Matières par pièce, besoin de la commande, sorties du magasin, cartons de 6 pièces", o:"landscape", nom:nomFichier("Consommation_EXOSQUELETTE_" + lot + "_" + jour()),
         grilles:function(){ return [{name:"EXOSQUELETTE", grid:ficheExoGrid(lot)}]; }}] : []).concat(lignes.some(function(l){ return typeof estBra === "function" && estBra(l); }) ? [
       {t:"Fiche de consommation brassière", s:"Consommation unitaire par modèle et taille (agrafes, coques…), tissu 0,6 m par pièce, besoin de la commande", o:"landscape", nom:nomFichier("Consommation_BRASSIERE_" + lot + "_" + jour()),

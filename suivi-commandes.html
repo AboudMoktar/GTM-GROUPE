@@ -3749,7 +3749,7 @@ var EXO_FICHE = [
   ["Emballage", [["PAC-SAC-LAVAGE", "Sac de lavage", "", "pc"], ["PAC-PACK-EXOSQUELETTE", "Pack exosquelette", "", "pc"]]]
 ];
 function ficheExoDonnees(lot){
-  var lignes = S.lines.filter(function(l){ return l.lot === lot && horsGadh(l); }), cmd = 0, prod = 0, cons = {}, besoin = {};
+  var lignes = S.lines.filter(function(l){ return l.lot === lot && estExo(l); }), cmd = 0, prod = 0, cons = {}, besoin = {};   /* sans les brassières (15/12/2026) */
   lignes.forEach(function(l){
     var c = cutQty(l.qty, l.model); cmd += l.qty; prod += c;
     bomLignes(l.lib, l.size).forEach(function(b){ if (!(b.ref in cons)) cons[b.ref] = b.q; besoin[b.ref] = (besoin[b.ref] || 0) + c * b.q; });
