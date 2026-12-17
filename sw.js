@@ -105,7 +105,7 @@ const FICHIERS = {
   './nav-historique-module.js': '9f3bcba38692',
   './tek-dashboard-module.js': 'bb2a3439ce8e',
   './gadh-dashboard-module.js': '75aabc388e0a',
-  './hors-ligne-module.js': '089a1246f872',
+  './hors-ligne-module.js': '4ed3d0093acb',
   './transfert-rendement-module.js': '310a7c74b4b0',
   './roles-interface.js': '30d9ad408c91',
   './charte.css': '75f7e57af671',

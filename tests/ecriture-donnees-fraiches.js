@@ -23,6 +23,14 @@ let echecs = 0; function ok(c, m, d){ console.log((c ? 'ok   ' : 'ÉCHEC ') + m 
   ok(r.horsLigne === true, 'hors ligne : écriture sur la copie locale permise, comme avant');
   ok(r.apres90s === true, 'au-delà de 90 s sans réponse : écriture permise');
   ok(r.recu === true, 'données du serveur arrivées : écriture permise');
+  // Application cachée puis fermée : la copie locale doit contenir la dernière saisie sans attendre 1,5 s.
+  const cache = await p.evaluate(async () => {
+    hlSauverCopie('tek', {'prod_2026-12-17': {hours: {'9': {op1: 13}}}}, ['prod_2026-12-17']);
+    Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise(r => setTimeout(r, 300));
+    const c = await hlLireCopie('tek'); return JSON.stringify(c && c.data && c.data['prod_2026-12-17']); });
+  ok(cache === JSON.stringify({hours: {'9': {op1: 13}}}), 'application cachée : copie locale écrite tout de suite', cache);
   ok(!err.length, 'aucune erreur JavaScript', err.join(' / '));
   await b.close(); s.close(); process.exit(echecs ? 1 : 0);
 })();

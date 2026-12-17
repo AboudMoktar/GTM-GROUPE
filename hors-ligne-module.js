@@ -620,6 +620,16 @@ function hlSauverCopie(dossier, data, clesChangees, supprimee){
   clearTimeout(e.timer);
   e.timer = setTimeout(() => hlEcrireCopie(base, e), 1500);
 }
+// Correction 17/12/2026 : sur téléphone, les minuteries s'arrêtent dès que l'application passe en
+// arrière-plan ; si elle est ensuite fermée, la copie locale ne contenait pas les dernières saisies.
+// On écrit donc tout de suite les copies en attente quand l'application est cachée ou fermée.
+function hlViderCopies(){
+  Object.keys(hlCopiesEnCours).forEach(base => { const e = hlCopiesEnCours[base]; if(!e) return; clearTimeout(e.timer); hlEcrireCopie(base, e); });
+}
+if(typeof document !== 'undefined'){
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') hlViderCopies(); });
+  window.addEventListener('pagehide', hlViderCopies);
+}
 function hlEcrireCopie(base, e){
   delete hlCopiesEnCours[base];
   const data = e.data || {}, ts = Date.now();
