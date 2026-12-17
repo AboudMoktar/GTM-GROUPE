@@ -181,7 +181,8 @@ function initFirebase(){
 // sinon les règles Firebase refuseraient toute la lecture.
 let fbListenRefs = [];
 let fbSourcesEcoutees = new Set();
-let fbSourcesRecues = new Set();   // sources dont les données du serveur sont arrivées (session en cours)
+let fbSourcesRecues = new Set();
+let fbEcouteDepuis = {};          // début d'écoute de chaque source (garde-fou des écritures, hors-ligne-module.js)   // sources dont les données du serveur sont arrivées (session en cours)
 let fbDiffereTimer = null;
 function refSourceFirebase(d){
   const [dos, type, val] = d.split('|');
@@ -195,6 +196,7 @@ function refSourceFirebase(d){
 function ecouterSourceFirebase(d, onError){
   if(fbSourcesEcoutees.has(d)) return;
   fbSourcesEcoutees.add(d);
+  fbEcouteDepuis[d] = Date.now();
   const ref = refSourceFirebase(d);
   fbListenRefs.push(ref);
   const [dos0, typeSrc, valSrc] = d.split('|');
