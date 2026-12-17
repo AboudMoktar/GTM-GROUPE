@@ -456,9 +456,29 @@ window.hlEcrireConfirme = hlEcrireConfirme;
 
 // Avant toute écriture : les vraies données du dossier doivent être en mémoire,
 // sinon on écraserait le serveur avec une base vide ou incomplète.
+// Garde-fou (17/12/2026) : EN LIGNE, tant que les données du serveur pour cette clé ne sont pas arrivées depuis
+// l'ouverture, on n'écrit pas : l'écran montre encore la copie locale, peut-être ancienne, et l'enregistrer
+// écraserait les saisies faites entre-temps sur un autre appareil (ex. une journée de rendement entière).
+// Hors ligne, la copie locale reste utilisable comme avant. Au-delà de 90 s sans réponse, on n'insiste plus.
+function hlAttenteServeur(key){
+  if(hlConnecte === false || (typeof navigator !== 'undefined' && navigator.onLine === false)) return false;
+  if(typeof fbSourcesEcoutees === 'undefined' || typeof fbSourcesRecues === 'undefined') return false;
+  const d = (typeof firebaseDossierDe === 'function') ? firebaseDossierDe(key) : null; if(!d) return false;
+  const sources = Array.from(fbSourcesEcoutees).filter(s => (s === d || String(s).indexOf(d + '|') === 0) && (s === d || typeof firebaseSourceCouvre !== 'function' || firebaseSourceCouvre(s, key)));
+  if(!sources.length || sources.some(s => fbSourcesRecues.has(s))) return false;
+  const depuis = Math.min(...sources.map(s => (typeof fbEcouteDepuis !== 'undefined' && fbEcouteDepuis[s]) || 0));
+  return Date.now() - depuis < 90000;
+}
 function hlEcritureAutorisee(key){
   if(!firebaseConfigured() || !currentUser) return true;
   if(typeof isPortail === 'function' && isPortail()) return true;
+  if(hlCleChargee(key) && hlAttenteServeur(key)){
+    if(Date.now() - hlDernierToastBlocage > 4000){
+      hlDernierToastBlocage = Date.now();
+      showToast("Mise à jour des données en cours… Réessayez dans quelques secondes (rien n'a été enregistré).");
+    }
+    return false;
+  }
   if(hlCleChargee(key)) return true;
   if(Date.now() - hlDernierToastBlocage > 8000){
     hlDernierToastBlocage = Date.now();
@@ -599,6 +619,16 @@ function hlSauverCopie(dossier, data, clesChangees, supprimee){
   else e.complet = true;
   clearTimeout(e.timer);
   e.timer = setTimeout(() => hlEcrireCopie(base, e), 1500);
+}
+// Correction 17/12/2026 : sur téléphone, les minuteries s'arrêtent dès que l'application passe en
+// arrière-plan ; si elle est ensuite fermée, la copie locale ne contenait pas les dernières saisies.
+// On écrit donc tout de suite les copies en attente quand l'application est cachée ou fermée.
+function hlViderCopies(){
+  Object.keys(hlCopiesEnCours).forEach(base => { const e = hlCopiesEnCours[base]; if(!e) return; clearTimeout(e.timer); hlEcrireCopie(base, e); });
+}
+if(typeof document !== 'undefined'){
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') hlViderCopies(); });
+  window.addEventListener('pagehide', hlViderCopies);
 }
 function hlEcrireCopie(base, e){
   delete hlCopiesEnCours[base];
