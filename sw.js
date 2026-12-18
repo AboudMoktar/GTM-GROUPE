@@ -1,6 +1,6 @@
 // GTM Groupe — Service Worker
 // Version : change à chaque publication (outil : node outils/version-fichiers.js --version).
-const CACHE_NAME = 'groupe-v442';
+const CACHE_NAME = 'groupe-v443';
 
 // Fichiers de l'application et leur empreinte (contenu), tenues à jour par outils/version-fichiers.js
 // (un test vérifie qu'elles correspondent aux fichiers). Tous mis en cache à l'installation, pour que
@@ -46,7 +46,7 @@ const FICHIERS = {
   './suivi-documents.js': '21692e1aa629',
   './suivi-import-commandes.js': 'cbd7e65b65e0',
   './suivi-complements.js': 'a8e803849035',
-  './rh-module.js': '76c24cc59775',
+  './rh-module.js': 'c56967f70af9',
   './gadh-module.js': '9aac985bf81b',
   './prod-module.js': '2144a06eec61',
   './commandes-module.js': '7466d1f56028',
@@ -97,8 +97,8 @@ const FICHIERS = {
   './dashboards-pc-module.js': 'f634f8636dd8',
   './dashboards-modules-module.js': 'c6e5e1702af6',
   './enregistrer-module.js': '2f5935dac1a5',
-  './rh-rapports-module.js': '0f71c086d422',
-  './rh-pointage-module.js': '90f1ba22bce7',
+  './rh-rapports-module.js': '8bb196373cc7',
+  './rh-pointage-module.js': 'cd5939cf8c35',
   './rh-employes-module.js': '2c574949e730',
   './fiche-chaine-module.js': 'b6f84fdc750a',
   './suivi-chaine-module.js': 'c0dfaf4306c3',

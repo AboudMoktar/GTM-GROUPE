@@ -23,7 +23,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   });
   const iA = D.ent.indexOf('Nom'), d0 = D.mat.debut + Number(D.ouvre[0].slice(8)) - 1, d1 = D.mat.debut + Number(D.ouvre[1].slice(8)) - 1;
   const amal = D.l.find(x => x[iA] === 'Amal Test'), sami = D.l.find(x => x[iA] === 'Sami Test');
-  r.push(['une colonne par jour du mois (30) entre l\'employé et les totaux', D.mat.fin - D.mat.debut + 1 === 30 && D.ent[D.mat.debut] === '01' && D.ent[D.mat.fin] === '30' && D.ent[D.mat.fin + 1] === 'Jours présents']);
+  r.push(['une colonne par jour du mois (30) entre l\'employé et les totaux', D.mat.fin - D.mat.debut + 1 === 30 && D.ent[D.mat.debut] === 'Di 01' && D.ent[D.mat.fin] === 'Lu 30' && D.ent[D.mat.fin + 1] === 'Jours travaillés']);
   r.push(['jour présent : heures travaillées de la journée', amal[d0] === D.plan && D.codes[0][d0 - D.mat.debut] === 'P']);
   r.push(['jour en retard : heures réduites, code R', amal[d1] < D.plan && D.codes[0][d1 - D.mat.debut] === 'R']);
   r.push(['jour absent : code A', sami[d0] === 'A']);
