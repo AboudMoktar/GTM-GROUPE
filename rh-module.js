@@ -29,7 +29,25 @@ function rhSectionContainer(container, title){
 function getEmployees(){ return getJSON('employees', {}); }
 function saveEmployees(list){ setJSON('employees', list); }
 function getAttendance(dateISO){ return getJSON('attendance_'+dateISO, {}); }
-function saveAttendance(dateISO, data){ setJSON('attendance_'+dateISO, data); }
+// Historique des corrections (18/12/2026) : quand le pointage d'un salarié déjà pointé change, l'état d'avant
+// est gardé dans « hist » (date, auteur, ancien état ; 20 dernières corrections). Un pointage effacé garde son
+// historique (fiche sans état = « non pointé » pour tous les calculs).
+const RH_HIST_MAX = 20;
+function rhSansHist(x){ if(!x || typeof x !== 'object') return null; const c = {...x}; delete c.hist; return c; }
+function saveAttendance(dateISO, data){
+  const avant = getAttendance(dateISO), apres = {...(data || {})};
+  const par = (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.nom || currentUser.username || '') : '';
+  new Set([...Object.keys(avant), ...Object.keys(apres)]).forEach(id => {
+    const a = avant[id], n = apres[id], ancien = rhSansHist(a), nouveau = rhSansHist(n);
+    const hist = (n && Array.isArray(n.hist)) ? n.hist : ((a && Array.isArray(a.hist)) ? a.hist : []);
+    if(ancien && ancien.status && JSON.stringify(ancien) !== JSON.stringify(nouveau)){
+      apres[id] = {...(nouveau || {}), hist: hist.concat([{t:new Date().toISOString(), par, avant:ancien}]).slice(-RH_HIST_MAX)};
+    } else if(hist.length){
+      apres[id] = {...(nouveau || {}), hist};
+    }
+  });
+  setJSON('attendance_'+dateISO, apres);
+}
 function getMonthlyBase(monthKey){ return getJSON('rh_base_'+monthKey, null); }
 function setMonthlyBase(monthKey, hours){ setJSON('rh_base_'+monthKey, hours); }
 function getAbsencePeriods(){ return getJSON('absence_periods', {}); }
@@ -74,6 +92,35 @@ function getRefStartMin(dateISO){
   const sch = getScheduleSettings();
   const dow = new Date(dateISO+'T00:00:00').getDay();
   return timeToMin(dow===6 ? sch.saturdayStart : sch.weekdayStart);
+}
+// --- Dimanche et majorations (18/12/2026) ---
+// Le dimanche n'est pas travaillé par défaut : jamais pointé automatiquement, jamais compté comme absence.
+// Un salarié pointé « présent » un dimanche a travaillé ce jour-là : ses heures réelles sont
+// départ − arrivée (moins la pause de l'horaire exceptionnel du jour s'il y en a un, moins les sorties) ;
+// sans heure de départ, l'horaire exceptionnel du jour s'applique (comme un autre jour), sinon 0 h à compléter.
+// Paie : heures supp. = heures HORS dimanche au-delà de la base mensuelle, majorées de 75 % ;
+// heures du dimanche majorées de 100 %, à part (elles ne comptent pas pour la base : jamais deux majorations
+// sur la même heure). Les majorations sont exprimées en heures (pas de salaire dans l'application).
+const RH_MAJ_SUPP = 0.75, RH_MAJ_DIM = 1;
+function rhEstDimanche(dateISO){ return new Date(dateISO+'T00:00:00').getDay() === 0; }
+function rhHeuresDimanche(r, dateISO){
+  if(!r || r.status !== 'present') return 0;
+  const ex = typeof horaireDuJour === 'function' ? horaireDuJour(dateISO) : null, aut = computeAutorisationsHours(r);
+  if(r.in && r.out && heureValide(r.in) && heureValide(r.out)){
+    const d = timeToMin(r.in), f = timeToMin(r.out); if(f <= d) return 0;
+    let min = f - d;
+    if(ex && heureValide(ex.pauseStart) && heureValide(ex.pauseEnd)) min -= Math.max(0, Math.min(f, timeToMin(ex.pauseEnd)) - Math.max(d, timeToMin(ex.pauseStart)));
+    return Math.max(0, min / 60 - aut);
+  }
+  if(ex) return Math.max(0, getPlannedHoursForDate(dateISO) - computeRetardHours({...r, dateISO}) - aut);
+  return 0;
+}
+// Éléments de paie d'un employé à partir de ses statistiques et de la base du mois (null = non définie).
+function rhElementsPaie(st, base){
+  const ouvr = st.heuresOuvrables || 0, dim = st.heuresDimanche || 0;
+  const supp = base != null ? Math.max(0, ouvr - base) : null, normales = base != null ? Math.min(ouvr, base) : ouvr;
+  const majSupp = supp != null ? supp * RH_MAJ_SUPP : null, majDim = dim * RH_MAJ_DIM;
+  return {normales, supp, majSupp, dim, majDim, effectuees: ouvr + dim, aPayer: supp != null ? ouvr + dim + majSupp + majDim : null};
 }
 function getPlannedHoursForDate(dateISO){
   return getSlotsForDate(dateISO).reduce((s,sl)=>s+sl.minutes, 0) / 60;
@@ -214,6 +261,8 @@ function fmtH(h){ return h.toFixed(2).replace('.', ',')+' h'; }
 // 2 tranches = 1,00 h.
 function computeRetardHours(a){
   if(!a || !a.in) return 0;
+  const jr = a.dateISO || getTodayISO();
+  if(rhEstDimanche(jr) && !(typeof horaireDuJour === 'function' && horaireDuJour(jr))) return 0;   // dimanche sans horaire : pas d'heure de référence
   const refMin = getRefStartMin(a.dateISO || getTodayISO());
   const minutesLate = hhmmToMin(a.in) - refMin;
   if(minutesLate <= 0) return 0;
@@ -272,7 +321,7 @@ function resolveDayStatus(empId, dateISO){
 // pratique pour un mois calendaire complet (avec en plus la base mensuelle).
 function computeStatsForRange(empId, dateStart, dateEnd){
   const counts = {present:0, absent:0, maladie:0, conge:0, autorisee:0, injustifiee:0, autre:0, nonRenseigne:0};
-  let presenceH=0, retardH=0, autorisationH=0, joursRetard=0, nbAutorisations=0;
+  let presenceH=0, retardH=0, autorisationH=0, joursRetard=0, nbAutorisations=0, heuresDimanche=0, joursDimanche=0;
   const days = [];
   let cur = new Date(dateStart+'T00:00:00');
   const end = new Date(dateEnd+'T00:00:00');
@@ -281,7 +330,14 @@ function computeStatsForRange(empId, dateStart, dateEnd){
     guard++;
     const dateISO = toISODateLocal(cur);
     const r = resolveDayStatus(empId, dateISO);
-    if(r.source==='periode'){
+    if(rhEstDimanche(dateISO)){
+      // Dimanche : compté seulement s'il a été travaillé (jamais une absence ni un jour de congé).
+      if(r.source==='pointage' && r.status==='present'){
+        const h = rhHeuresDimanche(r, dateISO);
+        counts.present++; joursDimanche++; heuresDimanche += h;
+        days.push({dateISO, source:'pointage', status:'present', in:r.in, dimanche:true, heures:h, autorisations:r.autorisations});
+      } else days.push({dateISO, source:null, dimanche:true});
+    } else if(r.source==='periode'){
       counts[r.type] = (counts[r.type]||0)+1;
       days.push({dateISO, source:'periode', type:r.type});
     } else if(r.source==='pointage'){
@@ -308,17 +364,18 @@ function computeStatsForRange(empId, dateStart, dateEnd){
     }
     cur.setDate(cur.getDate()+1);
   }
-  const heuresTravaillees = Math.max(0, presenceH - retardH - autorisationH);
+  const heuresOuvrables = Math.max(0, presenceH - retardH - autorisationH);   // hors dimanche
+  const heuresTravaillees = heuresOuvrables + heuresDimanche;               // total effectué
   const absencesJustifiees = (counts.maladie||0)+(counts.conge||0)+(counts.autorisee||0)+(counts.autre||0);
   const absencesNonJustifiees = (counts.absent||0) + (counts.injustifiee||0);
-  return {counts, presenceH, retardH, autorisationH, joursRetard, nbAutorisations, heuresTravaillees, days, absencesJustifiees, absencesNonJustifiees};
+  return {counts, presenceH, retardH, autorisationH, joursRetard, nbAutorisations, heuresTravaillees, heuresOuvrables, heuresDimanche, joursDimanche, days, absencesJustifiees, absencesNonJustifiees};
 }
 function computeMonthlyStats(empId, monthKey){
   const nbDays = daysInMonth(monthKey);
   const stats = computeStatsForRange(empId, monthKey+'-01', monthKey+'-'+String(nbDays).padStart(2,'0'));
   const base = getMonthlyBase(monthKey);
   stats.base = base;
-  stats.ecart = (base!=null) ? (stats.heuresTravaillees - base) : null;
+  stats.ecart = (base!=null) ? (stats.heuresOuvrables - base) : null;   // dimanche à part (majoré 100 %)
   // Heures supplémentaires = la part de l'écart qui dépasse la base (convention standard :
   // heures travaillées - heures prévues, uniquement si positif). Pas calculable sans base.
   stats.heuresSupp = (stats.ecart!=null) ? Math.max(0, stats.ecart) : null;
@@ -933,7 +990,8 @@ function renderRHPointage(container, canEdit){
 
   const nbRenseignes = emps.length - nonRenseigne.length;
   const journeeCommencee = date !== getTodayISO() || (new Date().getHours()*60+new Date().getMinutes()) >= getRefStartMin(date);
-  const complete = nonRenseigne.length === 0 || !journeeCommencee;
+  const dimanche = rhEstDimanche(date);   // dimanche : non travaillé par défaut, personne n'est « à pointer »
+  const complete = nonRenseigne.length === 0 || !journeeCommencee || dimanche;
   const dateNav = (delta) => { const d=new Date(date+'T00:00:00'); d.setDate(d.getDate()+delta); return toISODateLocal ? toISODateLocal(d) : d.toISOString().slice(0,10); };
 
   const chips = [
@@ -945,7 +1003,7 @@ function renderRHPointage(container, canEdit){
   // En-tête du pointage : date, avancement de la journée, compteurs (touchez pour filtrer), actions, recherche.
   const dateLongue = (() => { try { const t = new Date(date + 'T12:00:00').toLocaleDateString('fr-FR', {weekday:'long', day:'numeric', month:'long'}); return t.charAt(0).toUpperCase() + t.slice(1); } catch(e) { return date; } })();
   const pct = emps.length ? Math.round(nbRenseignes / emps.length * 100) : 0;
-  const etatJour = !journeeCommencee ? 'Journée pas encore commencée (début ' + minToHHMM(getRefStartMin(date)) + ')' : (complete ? '✓ Pointage complet' : nonRenseigne.length + ' salarié' + (nonRenseigne.length > 1 ? 's' : '') + ' à pointer');
+  const etatJour = dimanche ? 'Dimanche — jour non travaillé : pointez seulement les salariés venus travailler (heures majorées de 100 %)' : !journeeCommencee ? 'Journée pas encore commencée (début ' + minToHHMM(getRefStartMin(date)) + ')' : (complete ? '✓ Pointage complet' : nonRenseigne.length + ' salarié' + (nonRenseigne.length > 1 ? 's' : '') + ' à pointer');
   const compteur = (k, lib, n, cls) => `<button class="ptg-cpt ptg-cpt-${cls}${f.chip===k?' on':''}" onclick="rhPointageFilter.chip='${f.chip===k?'tous':k}'; nav('rh-pointage')"><b>${n}</b><span>${lib}</span></button>`;
   container.innerHTML = `
     <div class="card ptg-entete">
@@ -960,11 +1018,11 @@ function renderRHPointage(container, canEdit){
         ${compteur('presents', 'Présents', present.length, 'present')}
         ${compteur('absents', 'Absents', absent.length, 'absent')}
         ${compteur('retards', 'Retards', retard.length, 'retard')}
-        ${compteur('non_renseignes', 'À pointer', nonRenseigne.length, 'vide')}
+        ${compteur('non_renseignes', dimanche ? 'Repos' : 'À pointer', nonRenseigne.length, 'vide')}
       </div>
       ${canEdit ? `
       <div class="ptg-actions">
-        <button class="btn btn-primary" onclick="markAllPresent()">✓ Tous présents</button>
+        ${dimanche ? '' : `<button class="btn btn-primary" onclick="markAllPresent()">✓ Tous présents</button>`}
         <button class="btn btn-ghost" onclick="ptgOuvrir('tek')">Importer la pointeuse</button>
         <button class="btn btn-ghost ptg-reinit" onclick="resetDay()" title="Réinitialiser la journée">↺</button>
       </div>` : ''}
@@ -1009,6 +1067,7 @@ function renderRHPointage(container, canEdit){
   rhRenderPointageRows(canEdit);
 
   window.markAllPresent = () => {
+    if(rhEstDimanche(date)){ showToast('Dimanche : pointez un par un les salariés qui ont travaillé'); return; }
     const cible = emps.filter(([id]) => { const r = resolveDayStatus(id, date); return r.source!=='periode'; });
     if(!confirm(`Marquer ${cible.length} salarié(s) comme Présent pour le ${date.split('-').reverse().join('/')} ?\n\n(Les salariés en congé/maladie/absence enregistrée ne sont pas modifiés.)`)) return;
     const a = getAttendance(date);
@@ -1318,7 +1377,7 @@ function rhStatsGlobalHTML(emps, start, end){
   }), {present:0, justif:0, nonJustif:0, retard:0, auth:0, heures:0});
   const monthBase = (rhStatsPeriod==='mois') ? getMonthlyBase(rhMonthKey||currentMonthKey()) : null;
   let totSupp = 0;
-  if(monthBase!=null) rows.forEach(r => { totSupp += Math.max(0, r.s.heuresTravaillees - monthBase); });
+  if(monthBase!=null) rows.forEach(r => { totSupp += Math.max(0, r.s.heuresOuvrables - monthBase); });
   const nbJoursPeriode = Math.max(1, rows[0]?rows[0].s.days.length:1);
   const tauxPresenceMoy = emps.length>0 ? Math.round(tot.present/(emps.length*nbJoursPeriode)*100) : 0;
   return `
@@ -1382,7 +1441,7 @@ function rhStatsEmployeeHTML(empId, start, end){
   const s = computeStatsForRange(empId, start, end);
   const c = s.counts;
   const monthBase = (rhStatsPeriod==='mois') ? getMonthlyBase(rhMonthKey||currentMonthKey()) : null;
-  const ecart = monthBase!=null ? (s.heuresTravaillees - monthBase) : null;
+  const ecart = monthBase!=null ? (s.heuresOuvrables - monthBase) : null;
   const heuresSupp = ecart!=null ? Math.max(0, ecart) : null;
   return `
     <div class="card">

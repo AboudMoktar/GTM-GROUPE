@@ -20,7 +20,7 @@ function rpcInitiales(nom){
 // État affiché d'un salarié pour la journée : clé de couleur + libellé du badge.
 function rpcEtat(r){
   if(r.source === 'periode'){ const t = ABSENCE_TYPES[r.type] || {label:r.type}; return {cle:RPC_PERIODE[r.type] || 'vide', lib:t.label}; }
-  if(r.source !== 'pointage') return {cle:'vide', lib:'À pointer'};
+  if(r.source !== 'pointage') return {cle:'vide', lib:(typeof rhEstDimanche === 'function' && r.dateISO && rhEstDimanche(r.dateISO)) ? 'Repos (dimanche)' : 'À pointer'};
   if(r.status === 'absent') return {cle:'absent', lib:'Absent'};
   const ret = computeRetardHours(r), nbAut = (r.autorisations || []).length;
   if(ret > 0) return {cle:'retard', lib:'Retard ' + fmtH(ret)};
@@ -52,6 +52,10 @@ window.rhPointageCard = function(x, canEdit){
   // (le retard est déjà dans le badge de la carte)
   if(st === 'present' && departAnticipe(r)) notes.push('<span class="ptg-note warn">Départ anticipé</span>');
   if(r.src === 'pointeuse') notes.push('<span class="ptg-note">Pointeuse</span>');
+  if(st === 'present' && typeof rhEstDimanche === 'function' && rhEstDimanche(r.dateISO || '')){   // dimanche travaillé (18/12/2026)
+    const hD = rhHeuresDimanche(r, r.dateISO);
+    notes.push(r.out || hD > 0 ? '<span class="ptg-note dim">Dimanche : ' + fmtH(hD) + ' (+100 %)</span>' : '<span class="ptg-note warn">Dimanche : saisissez l\'heure de départ</span>');
+  }
 
   // Consultation seule
   if(!canEdit){
@@ -147,7 +151,7 @@ window.rhPointageCard = function(x, canEdit){
 .ptg-pied{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;}
 .ptg-notes{display:flex;gap:5px;flex-wrap:wrap;} .ptg-pied-a{display:flex;gap:4px;margin-left:auto;}
 .ptg-note{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--surface-3);color:var(--ink-soft);}
-.ptg-note.warn{background:#FFF7ED;color:#B45309;} .ptg-note.bad{background:#FEF2F2;color:#B91C1C;}
+.ptg-note.warn{background:#FFF7ED;color:#B45309;} .ptg-note.bad{background:#FEF2F2;color:#B91C1C;} .ptg-note.dim{background:#EDE9FE;color:#5B21B6;}
 .ptg-info{font-size:12px;color:var(--ink-soft);margin-top:7px;}
 .ptg-lien{border:0;background:transparent;color:var(--accent);font-weight:700;font-size:12.5px;padding:6px 6px;cursor:pointer;font-family:inherit;}
 .ptg-eff{color:var(--ink-faint);}

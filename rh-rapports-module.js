@@ -33,13 +33,22 @@ window.rhPointageCard = function(x, canEdit){
 };
 
 // ---------- Données des rapports ----------
-const RR_CODES = {P:'Présent', R:'Retard', S:'Sortie (autorisation)', A:'Absent', C:'Congé', M:'Maladie', AA:'Absence autorisée', ANJ:'Absence non justifiée', X:'Autre absence', '?':'Non renseigné', '—':'Jour non travaillé'};
-const RR_COULEURS = {P:'FFD1F5E0', R:'FFFFE3B3', S:'FFFFF2B3', A:'FFFAD0CF', C:'FFD6E4FF', M:'FFE9D5FF', AA:'FFFFE3B3', ANJ:'FFFAD0CF', X:'FFEDEDED', '?':'FFFFFFFF', '—':'FFEEEEEE'};
+const RR_CODES = {P:'Présent', R:'Retard', S:'Sortie (autorisation)', D:'Dimanche travaillé (+100 %)', A:'Absent', C:'Congé', M:'Maladie', AA:'Absence autorisée', ANJ:'Absence non justifiée', X:'Autre absence', '?':'Non renseigné', '—':'Jour non travaillé'};
+const RR_COULEURS = {P:'FFD1F5E0', R:'FFFFE3B3', S:'FFFFF2B3', D:'FFDCCBF7', A:'FFFAD0CF', C:'FFD6E4FF', M:'FFE9D5FF', AA:'FFFFE3B3', ANJ:'FFFAD0CF', X:'FFEDEDED', '?':'FFFFFFFF', '—':'FFEEEEEE'};
 function rrFr(iso){ return iso.split('-').reverse().join('/'); }
 function rrJoursDe(debut, fin){ const l = []; const c = new Date(debut + 'T00:00:00'), f = new Date(fin + 'T00:00:00'); while(c <= f && l.length < 400){ l.push(toISODateLocal(c)); c.setDate(c.getDate() + 1); } return l; }
 function rrNum(n){ return Math.round((n || 0) * 100) / 100; }
+// Dimanche (18/12/2026) : couleur propre (en-tête et cases) ; « D » = dimanche travaillé, heures réelles majorées de 100 %.
+const RR_JL = ['Di', 'Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa'], RR_DIM_ENTETE = 'FF6D28D9', RR_DIM_FOND = 'FFF3EEFF';
+function rrEnteteJour(d, n){ return RR_JL[new Date(d + 'T00:00:00').getDay()] + ' ' + d.slice(8) + (n > 31 ? '/' + d.slice(5, 7) : ''); }
 function rrJour(empId, d){
   const prevues = getPlannedHoursForDate(d);
+  if(rhEstDimanche(d)){
+    const r = resolveDayStatus(empId, d), vide = {code:'—', prevues, travaillees:0, retardH:0, autH:0, nbSorties:0, arrivee:'', depart:'', motif:''};
+    if(r.source !== 'pointage' || r.status !== 'present') return vide;   // non travaillé : jamais une absence
+    const h = rhHeuresDimanche(r, d);
+    return {...vide, code:'D', travaillees:h, autH:computeAutorisationsHours(r), nbSorties:(r.autorisations || []).length, arrivee:r.in || '', depart:r.out || '', motif:(r.out || h > 0) ? 'Dimanche travaillé (+100 %)' : 'Dimanche : heure de départ à saisir'};
+  }
   if(!getSlotsForDate(d).length) return {code:'—', prevues:0, travaillees:0, retardH:0, autH:0, nbSorties:0, arrivee:'', depart:'', motif:''};
   const r = resolveDayStatus(empId, d), base = {prevues, travaillees:0, retardH:0, autH:0, nbSorties:0, arrivee:'', depart:'', motif:''};
   if(r.source === 'periode'){ return {...base, code:{conge:'C', maladie:'M', autorisee:'AA', injustifiee:'ANJ', autre:'X'}[r.type] || 'X', motif:r.motif || ''}; }
@@ -70,11 +79,12 @@ function rrDonnees(type, debut, fin, empId){
       resume:[['Lignes', lignes.length], ['Présences', cnt('P') + cnt('R') + cnt('S')], ['Retards', cnt('R')], ['Sorties', cnt('S')], ['Absences', cnt('A') + cnt('ANJ') + cnt('AA') + cnt('X')], ['Congés', cnt('C')], ['Maladies', cnt('M')], ['Non renseignés', cnt('?')]]};
   }
   if(type === 'calendrier'){
-    const matrice = jours.length <= 93, jl = ['Di', 'Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa'];
-    const entetes = ['Nom', 'Poste'].concat(matrice ? jours.map(d => (jours.length <= 8 ? jl[new Date(d + 'T00:00:00').getDay()] + ' ' : '') + (jours.length <= 31 ? d.slice(8) : d.slice(8) + '/' + d.slice(5, 7))) : []).concat(['Présences', 'Retards (j)', 'Retard (h)', 'Sorties (h)', 'Absences', 'Congés', 'Maladies', 'Heures prévues', 'Heures travaillées']);
+    const matrice = jours.length <= 93;
+    const entetes = ['Nom', 'Poste'].concat(matrice ? jours.map(d => rrEnteteJour(d, jours.length)) : []).concat(['Présences', 'Retards (j)', 'Retard (h)', 'Sorties (h)', 'Absences', 'Congés', 'Maladies', 'Heures prévues', 'Heures dimanche', 'Heures travaillées']);
     const lignes = emps.map(([id, e]) => {
       const js = jours.map(d => rrJour(id, d)), n = (...cs) => js.filter(j => cs.indexOf(j.code) >= 0).length, t = (k) => js.reduce((x, j) => x + j[k], 0);
-      return [nom(e), e.poste || ''].concat(matrice ? js.map(j => (j.code === '—' || j.code === '?') ? '' : j.code) : []).concat([n('P', 'R', 'S'), n('R'), rrNum(t('retardH')), rrNum(t('autH')), n('A', 'ANJ', 'AA', 'X'), n('C'), n('M'), rrNum(t('prevues')), rrNum(t('travaillees'))]);
+      const dim = js.filter(j => j.code === 'D').reduce((x, j) => x + j.travaillees, 0);
+      return [nom(e), e.poste || ''].concat(matrice ? js.map(j => (j.code === '—' || j.code === '?') ? '' : j.code) : []).concat([n('P', 'R', 'S', 'D'), n('R'), rrNum(t('retardH')), rrNum(t('autH')), n('A', 'ANJ', 'AA', 'X'), n('C'), n('M'), rrNum(t('prevues')), rrNum(dim), rrNum(t('travaillees'))]);
     });
     return {ids:emps.map(([id]) => id), titre:'Rapport par ouvrière — ' + per, fichier:'RH_par_ouvriere_' + suffixe, entetes, lignes, jours, matrice: matrice ? {debut:2, fin:2 + jours.length - 1} : null, resume:[['Effectif', emps.length], ['Jours', jours.length]]};
   }
@@ -82,16 +92,24 @@ function rrDonnees(type, debut, fin, empId){
     const prevues = jours.reduce((x, d) => x + getPlannedHoursForDate(d), 0), mois = debut.slice(0, 7), moisComplet = debut === mois + '-01' && fin === mois + '-' + String(daysInMonth(mois)).padStart(2, '0'), base = moisComplet ? getMonthlyBase(mois) : null;
     // 23/11/2026 : une ligne par employé avec chaque jour de la période (heures travaillées, ou le code de l'absence),
     // puis les totaux pour la paie. L'Excel ajoute une feuille par employé, jour par jour.
-    const matrice = jours.length <= 93, codes = [];
+    const matrice = jours.length <= 93, codes = []; let totSupp = 0, totDim = 0;
     const lignes = emps.map(([id, e]) => {
-      const st = computeStatsForRange(id, debut, fin), c = st.counts, ecart = base != null ? st.heuresTravaillees - base : null;
+      const st = computeStatsForRange(id, debut, fin), c = st.counts, P = rhElementsPaie(st, base);
       const auj = getTodayISO(), js = matrice ? jours.map(d => d > auj ? {code:'—'} : rrJour(id, d)) : [];   // jours à venir : vides
       codes.push(js.map(j => j.code));
-      const cases = js.map(j => j.code === '—' ? '' : ['P', 'R', 'S'].indexOf(j.code) >= 0 ? rrNum(j.travaillees) : j.code);
-      return [e.matricule || '', nom(e), e.poste || ''].concat(cases).concat([c.present || 0, c.conge || 0, c.maladie || 0, c.autorisee || 0, (c.absent || 0) + (c.injustifiee || 0), rrNum(st.retardH), rrNum(st.autorisationH), rrNum(prevues), rrNum(st.heuresTravaillees), base != null ? rrNum(base) : '', ecart != null ? rrNum(Math.max(0, ecart)) : '']);
+      const cases = js.map(j => j.code === '—' ? '' : ['P', 'R', 'S', 'D'].indexOf(j.code) >= 0 ? rrNum(j.travaillees) : j.code);
+      // Éléments de paie (18/12/2026) : sans base mensuelle, heures normales / supp. et total à payer restent vides (jamais de base inventée).
+      const avecBase = base != null, nNorm = rrNum(P.normales), nSupp = avecBase ? rrNum(P.supp) : 0, nMajS = avecBase ? rrNum(P.majSupp) : 0, nDim = rrNum(P.dim), nMajD = rrNum(P.majDim);
+      totSupp += nSupp; totDim += nDim;
+      return [e.matricule || '', nom(e), e.poste || ''].concat(cases).concat([c.present || 0, c.conge || 0, c.maladie || 0, c.autorisee || 0, (c.absent || 0) + (c.injustifiee || 0), rrNum(st.retardH), rrNum(st.autorisationH), rrNum(prevues),
+        avecBase ? rrNum(base) : '', avecBase ? nNorm : '', avecBase ? nSupp : '', avecBase ? nMajS : '', nDim, nMajD, rrNum(P.effectuees), avecBase ? rrNum(nNorm + nSupp + nMajS + nDim + nMajD) : '']);
     });
-    return {ids:emps.map(([id]) => id), titre:'Rapport pour la paie — ' + per, fichier:'RH_paie_' + suffixe, entetes:['Matricule', 'Nom', 'Poste'].concat(matrice ? jours.map(d => d.slice(8) + (jours.length > 31 ? '/' + d.slice(5, 7) : '')) : []).concat(['Jours présents', 'Congés', 'Maladies', 'Abs. autorisées', 'Abs. non justifiées', 'Retards (h)', 'Sorties (h)', 'Heures prévues', 'Heures travaillées', 'Base mensuelle', 'Heures supp.']), lignes, jours, codes: matrice ? codes : null, matrice: matrice ? {debut:3, fin:3 + jours.length - 1} : null, paie:true,
-      resume:[['Effectif', emps.length], ['Période', per], ['Base mensuelle', base != null ? base + ' h' : (moisComplet ? 'non définie' : 'sans objet (période libre)')]]};
+    const resume = [['Effectif', emps.length], ['Période', per], ['Base mensuelle', base != null ? base + ' h' : (moisComplet ? 'non définie' : 'sans objet (période libre)')]];
+    const hTxt = (x) => String(rrNum(x)).replace('.', ',') + ' h';
+    if(base != null) resume.push(['Heures supp. (total)', hTxt(totSupp)]);
+    resume.push(['Heures du dimanche (total)', hTxt(totDim)], ['Règles', 'heures supp. = heures hors dimanche au-delà de la base, +75 % ; dimanche travaillé +100 %, sans cumul']);
+    return {ids:emps.map(([id]) => id), titre:'Rapport pour la paie — ' + per, fichier:'RH_paie_' + suffixe, entetes:['Matricule', 'Nom', 'Poste'].concat(matrice ? jours.map(d => rrEnteteJour(d, jours.length)) : []).concat(['Jours travaillés', 'Congés', 'Maladies', 'Abs. autorisées', 'Abs. non justifiées', 'Retards (h)', 'Sorties (h)', 'Heures prévues', 'Base mensuelle', 'Heures normales', 'Heures supp.', 'Majoration heures supp. +75 % (h)', 'Heures dimanche', 'Majoration dimanche +100 % (h)', 'Total heures effectuées', 'Total heures à payer']), lignes, jours, codes: matrice ? codes : null, matrice: matrice ? {debut:3, fin:3 + jours.length - 1} : null, paie:true,
+      mois: moisComplet ? mois : null, baseDefinie: base != null, resume};
   }
   return null;
 }
@@ -106,7 +124,8 @@ window.rrExcel = async function(type, debut, fin, empId){
   ws.mergeCells(1, 1, 1, nb); ws.getCell(1, 1).value = 'TEK-TREND — ' + D.titre; ws.getCell(1, 1).font = {bold:true, size:14, color:{argb:'FF0F3D66'}};
   ws.getCell(2, 1).value = D.resume.map(r => r[0] + ' : ' + r[1]).join('   ·   '); ws.getCell(2, 1).font = {italic:true, size:10, color:{argb:'FF667085'}};
   const hr = ws.getRow(4);
-  D.entetes.forEach((h, i) => { const c = hr.getCell(i + 1); c.value = h; c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF0F3D66'}}; c.font = {bold:true, color:{argb:'FFFFFFFF'}, size:10}; c.alignment = {horizontal:'center', vertical:'middle', wrapText:true}; });
+  const estDimCol = (i) => !!(D.matrice && D.jours && i >= D.matrice.debut && i <= D.matrice.fin && rhEstDimanche(D.jours[i - D.matrice.debut]));
+  D.entetes.forEach((h, i) => { const c = hr.getCell(i + 1); c.value = h; c.fill = {type:'pattern', pattern:'solid', fgColor:{argb: estDimCol(i) ? RR_DIM_ENTETE : 'FF0F3D66'}}; c.font = {bold:true, color:{argb:'FFFFFFFF'}, size:10}; c.alignment = {horizontal:'center', vertical:'middle', wrapText:true}; });
   hr.height = 34;
   D.lignes.forEach((l, k) => {
     const row = ws.getRow(5 + k);
@@ -119,11 +138,11 @@ window.rrExcel = async function(type, debut, fin, empId){
     });
   });
   if(D.matrice){
-    D.jours.forEach((d, i) => { if(!getSlotsForDate(d).length){ for(let k = 0; k < D.lignes.length; k++) ws.getRow(5 + k).getCell(D.matrice.debut + i + 1).fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FFEEEEEE'}}; } });
+    D.jours.forEach((d, i) => { const dim = rhEstDimanche(d); if(dim || !getSlotsForDate(d).length){ for(let k = 0; k < D.lignes.length; k++){ const v = D.lignes[k][D.matrice.debut + i]; if(dim && v !== '' && v != null) continue; ws.getRow(5 + k).getCell(D.matrice.debut + i + 1).fill = {type:'pattern', pattern:'solid', fgColor:{argb: dim ? RR_DIM_FOND : 'FFEEEEEE'}}; } } });
   }
   const finTab = 5 + D.lignes.length + 1;
   if(D.matrice || D.colCode != null){ ws.getCell(finTab, 1).value = 'Légende : ' + Object.entries(RR_CODES).filter(([k]) => k !== '?' || D.colCode != null).map(([k, v]) => k + ' = ' + v).join(' · '); ws.getCell(finTab, 1).font = {size:9, italic:true, color:{argb:'FF667085'}}; }
-  ws.columns = D.entetes.map((h, i) => ({width: D.paie ? (i === 0 ? 10 : i === 1 ? 24 : i === 2 ? 14 : i <= D.matrice.fin ? 5 : 11) : D.matrice ? (i === 0 ? 24 : i === 1 ? 16 : i <= D.matrice.fin ? 4.6 : 11) : (i === 1 ? 24 : i === 2 ? 18 : i === 10 && type === 'jour' ? 28 : 13)}));
+  ws.columns = D.entetes.map((h, i) => ({width: D.paie ? (i === 0 ? 10 : i === 1 ? 24 : i === 2 ? 14 : D.matrice && i <= D.matrice.fin ? 6 : 12) : D.matrice ? (i === 0 ? 24 : i === 1 ? 16 : i <= D.matrice.fin ? 6 : 11) : (i === 1 ? 24 : i === 2 ? 18 : i === 10 && type === 'jour' ? 28 : 13)}));
   ws.views = [{state:'frozen', xSplit: D.paie ? 3 : 2, ySplit:4}];
   ws.pageSetup = {orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0};
   if(D.paie && D.paie === true) D.ids.forEach(id => {   // une feuille par employé, jour par jour
@@ -150,7 +169,8 @@ window.rrCorriger = function(empId, date){
   if(date > getTodayISO()){ showToast('Impossible de corriger un jour à venir'); return; }
   const e = getEmployees()[empId]; if(!e) return;
   const r = resolveDayStatus(empId, date), st = r.source === 'pointage' ? r.status : '';
-  let corps = `<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:10px;">${esc(e.nom)} — <b>${rrFr(date)}</b></div>`;
+  let corps = `<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:10px;">${esc(e.nom)} — <b>${RR_JL[new Date(date + 'T00:00:00').getDay()]} ${rrFr(date)}</b></div>`;
+  if(rhEstDimanche(date)) corps += `<div class="msg" style="margin-bottom:10px;font-size:12px;background:#F3EEFF;color:#4c1d95;">Dimanche : jour non travaillé par défaut. Marquez <b>Présent</b> seulement si le salarié est venu travailler, puis saisissez ses heures d'arrivée et de départ : les heures réelles sont majorées de 100 %.${r.source === 'pointage' && r.status === 'present' ? ' Heures retenues : <b>' + fmtH(rhHeuresDimanche(r, date)) + '</b>.' : ''}</div>`;
   if(r.source === 'periode'){
     corps += `<div class="msg" style="margin-bottom:10px;font-size:12.5px;">${ABSENCE_TYPES[r.type].label} du ${rrFr(r.dateStart)} au ${rrFr(r.dateEnd)}${r.motif ? ' · ' + esc(r.motif) : ''}</div>
       <button class="btn btn-primary" style="width:100%;" onclick="rhCloseModal();showEditAbsenceForm('${r.periodId}')">Modifier ou supprimer cette absence</button>`;
@@ -163,9 +183,32 @@ window.rrCorriger = function(empId, date){
       ${(r.autorisations || []).map((au, i) => `<div style="display:flex;gap:8px;margin-top:8px;align-items:flex-end;flex-wrap:wrap;"><div class="field" style="margin:0;"><label style="font-size:10px;">Sortie</label><input type="time" value="${au.sortie || ''}" onchange="rrCorrigerAut('${empId}','${date}',${i},'sortie',this.value)"></div><div class="field" style="margin:0;"><label style="font-size:10px;">Retour</label><input type="time" value="${au.retour || ''}" onchange="rrCorrigerAut('${empId}','${date}',${i},'retour',this.value)"></div><button class="icon-btn" onclick="rrCorrigerAut('${empId}','${date}',${i},null)" title="Retirer">✕</button></div>`).join('')}`;
     if(st) corps += `<button class="btn btn-ghost" style="width:100%;margin-top:14px;" onclick="rrCorrigerEtat('${empId}','${date}','vide')">Effacer la saisie de ce jour</button>`;
   }
+  corps += rrHistoriqueHTML(empId, date);
   rhModal('Corriger la journée', corps);
 };
 function rrApres(){ nav(activeTabIsRH()); }
+// Base mensuelle depuis le rapport (18/12/2026) : même réglage que le Tableau de bord RH (Admin), jamais calculée
+// automatiquement ; la suggestion du régime 48 h/semaine n'est qu'une aide, à confirmer.
+window.rrBase = function(mk){
+  const cur = getMonthlyBase(mk);
+  rhModal('Base mensuelle — ' + (typeof monthLabel === 'function' ? monthLabel(mk) : mk), `
+    <div class="field" style="margin-bottom:6px;"><label>Base du mois (heures)</label><input type="number" id="rr-base-input" value="${cur != null ? cur : ''}" placeholder="Ex : ${RH_BASE_SUGGESTION}" min="0" step="0.5" inputmode="decimal"></div>
+    <button type="button" class="btn btn-ghost" style="padding:5px 10px;font-size:11px;margin-bottom:10px;" onclick="document.getElementById('rr-base-input').value=${RH_BASE_SUGGESTION}">Suggestion régime ${RH_BASE_REFERENCE_HEBDO} h/semaine : ${RH_BASE_SUGGESTION} h</button>
+    <p style="font-size:11px;color:var(--ink-soft);margin:0 0 10px;">Les heures hors dimanche au-delà de cette base sont des heures supplémentaires (+75 %). Les heures du dimanche sont à part (+100 %).</p>
+    <button class="btn btn-primary" style="width:100%;" onclick="rrBaseEnregistrer('${mk}')">Enregistrer</button>`);
+};
+window.rrBaseEnregistrer = function(mk){
+  const v = parseFloat(String((document.getElementById('rr-base-input') || {}).value || '').replace(',', '.'));
+  if(isNaN(v) || v <= 0){ showToast("Saisissez un nombre d'heures valide"); return; }
+  setMonthlyBase(mk, v); rhCloseModal(); showToast('Base mensuelle enregistrée'); rrApres();
+};
+function rrHistoriqueHTML(empId, date){
+  const h = ((getAttendance(date)[empId] || {}).hist || []).slice().reverse();
+  if(!h.length) return '';
+  const etat = (a) => { if(!a || !a.status) return 'non pointé'; if(a.status === 'absent') return 'Absent'; return 'Présent' + (a.in ? ' · arrivée ' + a.in : '') + (a.out ? ' · départ ' + a.out : '') + ((a.autorisations || []).length ? ' · ' + a.autorisations.length + ' sortie(s)' : ''); };
+  return `<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;"><div style="font-size:12px;font-weight:700;margin-bottom:6px;">Historique des corrections</div>
+    ${h.map(x => `<div style="font-size:11.5px;color:var(--ink-soft);margin-bottom:4px;">${esc(new Date(x.t).toLocaleString('fr-FR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}))}${x.par ? ' · ' + esc(x.par) : ''} — avant : <b>${esc(etat(x.avant))}</b></div>`).join('')}</div>`;
+}
 window.rrCorrigerEtat = function(empId, date, etat){
   if(etat === 'conge' || etat === 'maladie'){
     rhCloseModal(); showAbsenceForm(empId);
@@ -218,8 +261,11 @@ window.rrPdf = async function(type, debut, fin, empId){
       doc.autoTable({startY:y, head:[cols.map(i => rrTxt(D.entetes[i]))], body:D.lignes.map(l => cols.map(i => rrTxt(l[i]))),
         theme:'grid', styles:{fontSize:police, cellPadding:mat && cols.length > 20 ? 0.9 : 1.6, lineColor:[190, 190, 190], lineWidth:0.15, textColor:20, valign:'middle', overflow:'linebreak'},
         headStyles:{fillColor:[15, 61, 102], textColor:255, fontStyle:'bold', halign:'center', fontSize:police}, columnStyles:cs, margin:{left:8, right:8, top:12, bottom:12},
-        didParseCell:(d) => { if(d.section !== 'body') return; const i = cols[d.column.index], c = couleur(d.row.index, i, d.cell.raw); if(c){ d.cell.styles.fillColor = c; d.cell.styles.fontStyle = 'bold'; }
-          if(mat && i >= mat.debut && i <= mat.fin && D.jours && !getSlotsForDate(D.jours[i - mat.debut]).length) d.cell.styles.fillColor = [238, 238, 238]; },
+        didParseCell:(d) => { const i = cols[d.column.index], jr = mat && D.jours && i >= mat.debut && i <= mat.fin ? D.jours[i - mat.debut] : null, dim = jr && rhEstDimanche(jr);
+          if(d.section === 'head'){ if(dim) d.cell.styles.fillColor = rrRgb(RR_DIM_ENTETE); return; }
+          if(d.section !== 'body') return; const c = couleur(d.row.index, i, d.cell.raw); if(c){ d.cell.styles.fillColor = c; d.cell.styles.fontStyle = 'bold'; }
+          else if(dim) d.cell.styles.fillColor = rrRgb(RR_DIM_FOND);
+          else if(jr && !getSlotsForDate(jr).length) d.cell.styles.fillColor = [238, 238, 238]; },
         didDrawPage:() => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120); doc.text(titre, 8, H - 5); doc.text('Page ' + doc.internal.getNumberOfPages(), W - 8, H - 5, {align:'right'}); }});
       y = doc.lastAutoTable.finalY + 6;
     };
@@ -227,7 +273,7 @@ window.rrPdf = async function(type, debut, fin, empId){
     if(mat){
       const nJ = mat.fin - mat.debut + 1;
       tableau(tous.filter(i => i <= mat.fin), nJ > 31 ? 5.5 : 7.5, 'Présence jour par jour');
-      tableau(tous.filter(i => i < fixes || i > mat.fin), 9, D.paie ? 'Totaux pour la paie' : 'Totaux');
+      tableau(tous.filter(i => i < fixes || i > mat.fin), D.paie ? 7.5 : 9, D.paie ? 'Totaux pour la paie' : 'Totaux');
     } else tableau(tous, D.entetes.length > 14 ? 8 : 9.5, '');
     if(mat || D.colCode != null){ if(y > H - 16){ doc.addPage(); y = 14; } doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(90);
       doc.text(doc.splitTextToSize('Légende : ' + Object.entries(RR_CODES).map(([k, v]) => k + ' ' + rrTxt(v)).join(' · '), W - 16), 8, y); }
@@ -243,7 +289,7 @@ function rrPdfImpression(D){
   }).join('') + '</tr>').join('');
   const dense = D.entetes.length > 18;
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc('TEK-TREND_' + D.fichier) + '</title><style>@media screen{html{background:#d9dee5}body{width:277mm;margin:18px auto !important;padding:10mm !important;background:#fff;box-shadow:0 4px 22px rgba(0,0,0,.18)}}@media screen and (min-width:1150px){body{zoom:1.25}}@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:' + (dense ? 8 : 10) + 'px Arial,sans-serif;color:#111;margin:0}h1{font-size:15px;color:#0F3D66;margin:0 0 4px}.s{color:#555;margin:0 0 8px;font-size:10px}table{border-collapse:collapse;width:100%}th{background:#0F3D66;color:#fff;padding:3px 4px;font-size:' + (dense ? 7 : 9) + 'px;-webkit-print-color-adjust:exact;print-color-adjust:exact}td{border:1px solid #bbb;padding:2px 4px;white-space:nowrap}td.c{text-align:center;font-weight:700}td.n{text-align:center}thead{display:table-header-group}tr{page-break-inside:avoid}'
-    + '.k-P{background:#d1f5e0}.k-R{background:#ffe3b3}.k-S{background:#fff2b3}.k-A,.k-ANJ{background:#fad0cf}.k-C{background:#d6e4ff}.k-M{background:#e9d5ff}.k-AA{background:#ffe3b3}.k-X{background:#eee}td.c{-webkit-print-color-adjust:exact;print-color-adjust:exact}.l{margin-top:8px;font-size:8px;color:#555}</style></head><body>'
+    + '.k-P{background:#d1f5e0}.k-R{background:#ffe3b3}.k-S{background:#fff2b3}.k-A,.k-ANJ{background:#fad0cf}.k-C{background:#d6e4ff}.k-M{background:#e9d5ff}.k-D{background:#dccbf7}.k-AA{background:#ffe3b3}.k-X{background:#eee}td.c{-webkit-print-color-adjust:exact;print-color-adjust:exact}.l{margin-top:8px;font-size:8px;color:#555}</style></head><body>'
     + (typeof logoDocHTML === 'function' ? logoDocHTML('tek', 12) : '') + '<h1>TEK-TREND — ' + esc(D.titre) + '</h1><p class="s">' + D.resume.map(r => esc(r[0]) + ' : <b>' + esc(String(r[1])) + '</b>').join(' · ') + ' · Édité le ' + new Date().toLocaleDateString('fr-FR') + '</p>'
     + '<table><thead><tr>' + D.entetes.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' + tr + '</tbody></table>'
     + ((mat || D.colCode != null) ? '<div class="l">' + Object.entries(RR_CODES).map(([k, v]) => '<b>' + k + '</b> ' + v).join(' · ') + '</div>' : '')
@@ -272,11 +318,12 @@ function renderRHRapports(container){
   if(!rrDeb || !rrFin) [rrDeb, rrFin] = rrPeriodePreset('mois');
   if(rrFin < rrDeb) rrFin = rrDeb;
   const D = rrDonnees(rrType, rrDeb, rrFin);
+  const dimCol = (i) => !!(D.matrice && D.jours && i >= D.matrice.debut && i <= D.matrice.fin && rhEstDimanche(D.jours[i - D.matrice.debut]));
   const cellule = (v, i, k) => {
     const dansM = D.matrice && i >= D.matrice.debut && i <= D.matrice.fin, ligneJ = !!D.dates;
     const code = D.codes && dansM ? (D.codes[k][i - D.matrice.debut] === '—' ? null : D.codes[k][i - D.matrice.debut]) : (D.colCode === i || dansM) && v ? v : null;
     const clic = dansM ? ` onclick="rrCorriger('${D.ids[k]}','${D.jours[i - D.matrice.debut]}')" style="cursor:pointer;"` : '';
-    return `<td class="${code ? 'rr-c rr-k-' + String(code).replace('?', 'q') : ''}${dansM ? ' rr-cl' : ''}"${clic}>${v === null || v === undefined ? '' : esc(String(v))}</td>`;
+    return `<td class="${code ? 'rr-c rr-k-' + String(code).replace('?', 'q') : ''}${dansM ? ' rr-cl' : ''}${dimCol(i) && !code ? ' rr-dimc' : ''}"${clic}>${v === null || v === undefined ? '' : esc(String(v))}</td>`;
   };
   const aide = (D.dates || D.matrice) ? `<div style="font-size:11.5px;color:var(--ink-soft);margin-top:8px;">👆 Touchez ${D.dates ? 'une ligne' : 'une case'} pour corriger l'état d'un jour, même passé.</div>` : '';
   const args = `'${rrType}','${rrDeb}','${rrFin}'`;
@@ -291,10 +338,10 @@ function renderRHRapports(container){
         <button class="btn btn-primary" onclick="rrPdf(${args})">PDF</button>
       </div>
       <div style="font-size:12px;color:var(--ink-soft);margin-top:8px;">${esc(D.titre)}</div>
-      <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">${D.resume.map(r => esc(r[0]) + ' : <b>' + esc(String(r[1])) + '</b>').join(' · ')}</div>${aide}
+      <div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">${D.resume.map(r => esc(r[0]) + ' : <b>' + esc(String(r[1])) + '</b>').join(' · ')}</div>${D.paie && D.mois && currentUser && currentUser.role === 'admin' ? `<button class="btn ${D.baseDefinie ? 'btn-ghost' : 'btn-primary'}" style="margin-top:8px;padding:7px 12px;font-size:12px;" onclick="rrBase('${D.mois}')">${D.baseDefinie ? 'Modifier' : 'Définir'} la base mensuelle</button>` : ''}${aide}
     </div>
     <div id="rh-modal-zone"></div>
-    <div class="card" style="padding:8px;"><div class="rr-scroll"><table class="rr-t${D.paie ? ' rr-paie' : ''}"><thead><tr>${D.entetes.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+    <div class="card" style="padding:8px;"><div class="rr-scroll"><table class="rr-t${D.paie ? ' rr-paie' : ''}"><thead><tr>${D.entetes.map((h, i) => D.matrice && i >= D.matrice.debut && i <= D.matrice.fin ? `<th class="rr-j${dimCol(i) ? ' rr-dimh' : ''}">${esc(h).replace(' ', '<br>')}</th>` : `<th>${esc(h)}</th>`).join('')}</tr></thead>
       <tbody>${D.lignes.length ? D.lignes.map((l, k) => `<tr${D.dates ? ` class="rr-lg" onclick="rrCorriger('${D.ids[k]}','${D.dates[k]}')"` : ''}>${l.map((v, i) => cellule(v, i, k)).join('')}</tr>`).join('') : `<tr><td colspan="${D.entetes.length}" style="padding:20px;text-align:center;color:var(--ink-soft);">Aucune donnée</td></tr>`}</tbody></table></div>
       ${(D.matrice || D.colCode != null) ? `<div style="font-size:10.5px;color:var(--ink-soft);padding:8px 4px 2px;">${Object.entries(RR_CODES).map(([k, v]) => `<b>${k}</b> ${v}`).join(' · ')}</div>` : ''}</div>`;
 }
@@ -329,7 +376,9 @@ rrCss.textContent = `
 .rr-paie td:nth-child(2),.rr-paie th:nth-child(2){position:sticky;left:0;z-index:2;background:var(--surface);min-width:130px;box-shadow:inset -1px 0 0 var(--border);} .rr-paie th:nth-child(2){background:#0F3D66;z-index:3;} .rr-t{border-collapse:collapse;font-size:12px;width:100%;} .rr-t th{position:sticky;top:0;background:#0F3D66;color:#fff;padding:6px 7px;font-size:11px;white-space:nowrap;z-index:1;}
 .rr-t td{border:1px solid var(--border);padding:5px 7px;white-space:nowrap;} .rr-c{text-align:center;font-weight:800;} .rr-cl:hover{outline:2px solid #0F3D66;outline-offset:-2px;} .rr-lg{cursor:pointer;} .rr-lg:hover td{background:rgba(15,61,102,.07);}
 .rr-k-P{background:#d1f5e0;color:#0a5c36;} .rr-k-R{background:#ffe3b3;color:#8a5200;} .rr-k-S{background:#fff2b3;color:#7a6200;} .rr-k-A,.rr-k-ANJ{background:#fad0cf;color:#9b1c1c;}
+.rr-k-D{background:#dccbf7;color:#4c1d95;} html main table.rr-t th.rr-j{line-height:1.15;text-align:center;text-transform:none;letter-spacing:0;}
+html main table.rr-t th.rr-dimh{background:#6D28D9 !important;color:#fff !important;} html main table.rr-t td.rr-dimc{background:#F3EEFF !important;} html main table.rr-paie th:not(.rr-j){white-space:normal;min-width:74px;max-width:120px;line-height:1.2;vertical-align:bottom;}
 .rr-k-C{background:#d6e4ff;color:#1e429f;} .rr-k-M{background:#e9d5ff;color:#6b21a8;} .rr-k-AA{background:#ffe3b3;color:#8a5200;} .rr-k-X{background:#eee;color:#444;}
-:root[data-theme="dark"] .rr-k-P,:root[data-theme="dark"] .rr-k-R,:root[data-theme="dark"] .rr-k-S,:root[data-theme="dark"] .rr-k-A,:root[data-theme="dark"] .rr-k-ANJ,:root[data-theme="dark"] .rr-k-C,:root[data-theme="dark"] .rr-k-M,:root[data-theme="dark"] .rr-k-AA,:root[data-theme="dark"] .rr-k-X{filter:brightness(.85);}
+:root[data-theme="dark"] .rr-dimc{background:rgba(109,40,217,.16);} :root[data-theme="dark"] .rr-k-D,:root[data-theme="dark"] .rr-k-P,:root[data-theme="dark"] .rr-k-R,:root[data-theme="dark"] .rr-k-S,:root[data-theme="dark"] .rr-k-A,:root[data-theme="dark"] .rr-k-ANJ,:root[data-theme="dark"] .rr-k-C,:root[data-theme="dark"] .rr-k-M,:root[data-theme="dark"] .rr-k-AA,:root[data-theme="dark"] .rr-k-X{filter:brightness(.85);}
 `;
 document.head.appendChild(rrCss);
