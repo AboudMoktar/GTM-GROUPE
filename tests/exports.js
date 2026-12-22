@@ -124,8 +124,8 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   const ec = await p.evaluate(() => { const e = S.exports[0], g = pkExports.etatCommandeGrid(e, 'PK202610'), v = (r) => g.rows[r].cells.map(x => x ? x.v : '');
     const iS = g.rows.findIndex(r => r.cells[2] && r.cells[2].v === 'S'), iT = g.rows.length - 1;
     return {t0: v(0).join('|'), t1: v(1).join('|'), head: v(2).join('|'), s: v(iS).slice(1).join('|'), tot: v(iT).slice(3).join('|'), f: g.rows[iS].cells[g.rows[2].cells.map(x => x ? x.v : '').lastIndexOf('Reste')].f, gB: pkExports.etatCommandeGrid(e, 'PK202612'), noms: pkExports.feuillesDoc(e, 'etat').map(x => x.name).join('|')}; });
-  r.push(['état des commandes au format de la commande', /^Commande: (NOVEMBRE|OCTOBRE)\|\|LOT\|ANNEE/.test(ec.t0) && /\|PK202610\|2026\|/.test(ec.t1) && ec.head === 'Model|LIBELLE|Taille|NEOLYS|Total|Total|Export prévu le 07/11\nNEOLYS|Reste']);   /* Statut, Emballés et clients sans quantité (ALLOGA, FLÉCHÉS, VESTIAIRES) : masqués */
-    r.push(['état : quantités, exporté, reste (formule)', ec.s === 'LYNE PRO homme gris|S|20|20|30|12|8' && ec.tot === '30|30|30|22|8' && /^MAX\(0,E\d+-SUM\(G\d+:G\d+\)\)$/.test(ec.f)]);
+  r.push(['état des commandes au format de la commande', /^Commande: (NOVEMBRE|OCTOBRE)\|\|LOT\|ANNEE/.test(ec.t0) && /\|PK202610\|2026\|/.test(ec.t1) && ec.head === 'Model|LIBELLE|Taille|NEOLYS|Total|Total|Export prévu le 07/11\nNEOLYS|Total\nexporté|Reste' || ec.head]);   /* Statut, Emballés et clients sans quantité (ALLOGA, FLÉCHÉS, VESTIAIRES) : masqués */
+    r.push(['état : quantités, exporté, reste (formule)', ec.s === 'LYNE PRO homme gris|S|20|20|30|12|12|8' && ec.tot === '30|30|30|22|22|8' && /^MAX\(0,E\d+-H\d+\)$/.test(ec.f) || JSON.stringify([ec.s, ec.tot, ec.f])]);
   const sur = await p.evaluate(() => { S.lines.push({id:'Z1', lot:'PKZ', year:2026, client:'NEOLYS', model:'M', lib:'LYNE PRO homme gris', size:'S', qty:50, cc:0}, {id:'Z2', lot:'PKZ', year:2026, client:'NEOLYS', model:'M', lib:'LYNE PRO homme gris', size:'M', qty:100, cc:0});
     ['cp','gadh','asm','ret','conf','ctl','emb'].forEach((st, k) => S.moves.push({id:'MZ' + k, date:'2026-11-02', lineId:'Z1', stage:st, qty:55, nc:0, note:''}));
     const g = pkExports.etatCommandeGrid(null, 'PKZ'), h = g.rows[2].cells.map(x => x ? x.v : ''), iR = h.lastIndexOf('Reste'), rs = g.rows.slice(3, -1).map(x => x.cells[iR].v), t = g.rows[g.rows.length - 1].cells[iR];
@@ -166,9 +166,16 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['Archive : liste des exports expédiés', await p.evaluate(() => ui.tab === 'arch') && await p.locator('.xp-li.fini').count() === 1]);
   await p.locator('.xp-li.fini').click(); await p.waitForTimeout(150);
   const ec2 = await p.evaluate(() => pkExports.etatCommandeGrid(null, 'PK202610').rows[2].cells.map(x => x ? x.v : '').join('|'));
-  r.push(['état de commande (tout le lot) depuis le suivi', ec2 === 'Model|LIBELLE|Taille|NEOLYS|Total|Total|Exporté 07/11\nNEOLYS|Reste']);
+  r.push(['état de commande (tout le lot) depuis le suivi', ec2 === 'Model|LIBELLE|Taille|NEOLYS|Total|Total|Exporté 07/11\nNEOLYS|Total\nexporté|Reste' || ec2]);
+  // colonne « Total exporté » par taille (22/12/2026) : expédié hors export + exports, reste = total − total exporté
+  const tx = await p.evaluate(() => { const l = S.lines.find(x => x.lot === 'PK202610' && x.size === 'S'); S.moves.push({id:'MTX', date:'2026-11-03', lineId:l.id, stage:'exp', qty:3, nc:0, note:''});
+    const g = pkExports.etatCommandeGrid(null, 'PK202610'), h = g.rows[2].cells.map(x => x ? x.v : ''), iX = h.indexOf('Total\nexporté'), iR = h.lastIndexOf('Reste'), iS = g.rows.findIndex(r => r.cells[2] && r.cells[2].v === 'S'), cols = h.map((v, i) => /^(Exporté|Expédié)/.test(v) ? i : -1).filter(i => i >= 0);
+    const lig = g.rows[iS].cells, somme = cols.reduce((a, i) => a + (+lig[i].v || 0), 0), T = g.rows[g.rows.length - 1].cells;
+    S.moves = S.moves.filter(m => m.id !== 'MTX');
+    return {iX, avantReste: iX === iR - 1, v: lig[iX].v, somme, f: lig[iX].f, fR: lig[iR].f, tot: T[iX].v, totExp: cols.reduce((a, i) => a + (+T[i].v || 0), 0), nb: cols.length}; });
+  r.push(['état de commande : colonne « Total exporté » par taille (expédié + exports), avant le reste', tx.nb === 2 && tx.avantReste && tx.v === tx.somme && tx.v === 15 && /^SUM\(G\d+:H\d+\)$/.test(tx.f) && /^MAX\(0,E\d+-I\d+\)$/.test(tx.fR) && tx.tot === tx.totExp || JSON.stringify(tx)]);
   const ec3 = await p.evaluate(() => { S.lots.PK202610.statuts = {'LYNE PRO homme gris':'En contrôle'}; const g = pkExports.etatCommandeGrid(null, 'PK202610'); delete S.lots.PK202610.statuts; return g.rows[2].cells.map(x => x ? x.v : '').join('|'); });
-  r.push(['état de commande : colonne Statut affichée dès qu\'un statut est saisi', /\|Total\|Statut\|Exporté 07\/11\nNEOLYS\|Reste$/.test(ec3)]);
+  r.push(['état de commande : colonne Statut affichée dès qu\'un statut est saisi', /\|Total\|Statut\|Exporté 07\/11\nNEOLYS\|Total\nexporté\|Reste$/.test(ec3) || ec3]);
   await p.evaluate(() => { ui.tab = 'suivi'; ui.lot = 'PK202610'; ui.smode = 'q'; render(); }); await p.waitForTimeout(150);
   r.push(['boutons « État de commande » dans le suivi', await p.locator('.xp-etat').count() === 1 && await p.locator('.xp-etat button', {hasText: 'PDF'}).count() === 1]);
   await p.evaluate(() => { ui.tab = 'arch'; ui.amodeX = 'exp'; ui.xpa = {id: S.exports[0].id}; render(); }); await p.waitForTimeout(150);
