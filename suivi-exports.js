@@ -1265,9 +1265,11 @@ function etatCommandeGrid(e, lot, opt){
   /* colonnes */
   /* colonnes Statut et « Emballés, prêts à expédier » masquées quand elles sont vides (25/11/2026) */
   var hSt = !CM && refs.some(function(x){ return statuts[x.lib]; }), hEmb = !CM && refs.some(function(x){ return SV.chiffres(x.lib, x.size, x.tot).emballe > 0; });
-  var cC = 3, cT = cC + cls.length, cTL = cT + 1, cSt = hSt ? cTL + 1 : -1, cE = cTL + 1 + (hSt ? 1 : 0), cEmb = hEmb ? cE + cols.length : -1, cR = cE + cols.length + (hEmb ? 1 : 0), L = colName;
+  /* colonne « Total exporté » par taille (22/12/2026) : somme des colonnes d'export (et d'expédition hors export), juste après elles */
+  var hTX = !CM && cols.length > 0;
+  var cC = 3, cT = cC + cls.length, cTL = cT + 1, cSt = hSt ? cTL + 1 : -1, cE = cTL + 1 + (hSt ? 1 : 0), cTX = hTX ? cE + cols.length : -1, cEmb = hEmb ? cE + cols.length + (hTX ? 1 : 0) : -1, cR = cE + cols.length + (hTX ? 1 : 0) + (hEmb ? 1 : 0), L = colName;
   var cS0 = hSt ? cSt : cE;   /* première colonne du SUIVI */
-  var g = {cols:[22, 34, 11].concat(cls.map(function(){ return 9; })).concat([9, 9]).concat(hSt ? [14] : []).concat(cols.map(function(){ return 12; })).concat(CM ? [] : (hEmb ? [15, 9] : [9])), rows:[], merges:[], plein:true, onePage:true};
+  var g = {cols:[22, 34, 11].concat(cls.map(function(){ return 9; })).concat([9, 9]).concat(hSt ? [14] : []).concat(cols.map(function(){ return 12; })).concat(hTX ? [11] : []).concat(CM ? [] : (hEmb ? [15, 9] : [9])), rows:[], merges:[], plein:true, onePage:true};
   var Tt = {b:1, sz:11, al:"c", bd:"m", bg:"DDEBF7"}, H = {b:1, sz:10, al:"c", bd:"m", bg:"1F3864", fg:"FFFFFF", wrap:1};
   var dRef = e ? e.d : today(), lm = lotMonth(lot), mois = MOIS[lm ? lm.m - 1 : +dRef.slice(5, 7) - 1], annee = opt.annee || (lignes[0] || {}).year || (lm ? lm.y : dRef.slice(0, 4));
   gset(g, 0, 0, "Commande: " + (typeof libelleCommande === "function" && libelleCommande(lot) ? libelleCommande(lot) : mois), Tt); gset(g, 0, 1, "", Tt); gset(g, 1, 0, "", Tt); gset(g, 1, 1, "", Tt); gmerge(g, 0, 0, 1, 1);
@@ -1278,7 +1280,7 @@ function etatCommandeGrid(e, lot, opt){
     gmerge(g, 0, cS0, 1, cR); }
   g.rows[0].h = 18; g.rows[1].h = 16;
   ["Model", "LIBELLE", "Taille"].concat(cls).concat(["Total", "Total"]).concat(hSt ? ["Statut"] : [])
-    .concat(cols.map(function(c){ return SV.titreCol(c); })).concat(CM ? [] : (hEmb ? [SV.titreEmb, "Reste"] : ["Reste"]))
+    .concat(cols.map(function(c){ return SV.titreCol(c); })).concat(hTX ? ["Total\nexporté"] : []).concat(CM ? [] : (hEmb ? [SV.titreEmb, "Reste"] : ["Reste"]))
     .forEach(function(h, i){ gset(g, 2, i, h, H); });
   g.rows[2].h = CM ? 28 : 40;
   var r = 3, deb = 4, pm = null, tm = {}, pl = null, tl = {}, mt = 3, lt = 3, C = {sz:10, al:"c", bd:"t"}, tCtl = 0, ctlNote = [];
@@ -1295,13 +1297,15 @@ function etatCommandeGrid(e, lot, opt){
     if (!CM){
       var ch = SV.chiffres(x.lib, x.size, x.tot), rx = SV.R[x.lib + "|" + x.size] || {ex:{}, av:0};
       if (hSt) gset(g, r, cSt, "", {b:1, sz:10, al:"c", bd:"t", wrap:1});
-      cols.forEach(function(c, i){ var v = rx.ex[c.id] || 0; gset(g, r, cE + i, v || "", c.av ? C : {b:1, sz:10, al:"c", bd:"t"}); });
+      var sTX = 0;
+      cols.forEach(function(c, i){ var v = rx.ex[c.id] || 0; sTX += v; gset(g, r, cE + i, v || "", c.av ? C : {b:1, sz:10, al:"c", bd:"t"}); });
+      if (hTX){ gset(g, r, cTX, sTX || "", {b:1, sz:10, al:"c", bd:"t", bg:"E2EFDA"}); g.rows[r].cells[cTX].f = "SUM(" + L(cE) + rr + ":" + L(cTX - 1) + rr + ")"; }
       if (hEmb) gset(g, r, cEmb, ch.emballe || "", {b:1, sz:10, al:"c", bd:"t"});
-      var s1 = cE; tCtl += ch.controle; if (ch.controle) ctlNote.push({lib:x.lib, size:x.size, q:ch.controle});
+      tCtl += ch.controle; if (ch.controle) ctlNote.push({lib:x.lib, size:x.size, q:ch.controle});
       /* les pièces contrôlées (pas encore emballées) n'ont pas de colonne : elles sont retirées du reste (16/11/2026) */
       gset(g, r, cR, ch.reste, {b:1, sz:10, al:"c", bd:"t"});
-      var cFin = cR - 1;   /* dernière colonne déduite (expéditions, puis emballés s'ils sont affichés) */
-      g.rows[r].cells[cR].f = "MAX(0," + L(cT) + rr + (cFin >= s1 ? "-SUM(" + L(s1) + rr + ":" + L(cFin) + rr + ")" : "") + (ch.controle ? "-" + ch.controle : "") + ")";
+      /* reste = total − total exporté − emballés (le « Total exporté » remplace la somme des colonnes d'export) */
+      g.rows[r].cells[cR].f = "MAX(0," + L(cT) + rr + (hTX ? "-" + L(cTX) + rr : "") + (hEmb ? "-" + L(cEmb) + rr : "") + (ch.controle ? "-" + ch.controle : "") + ")";
     }
     g.rows[r].h = 15; r++;
   });
@@ -1314,7 +1318,7 @@ function etatCommandeGrid(e, lot, opt){
   for (k = cC; k <= (CM ? cTL : cR); k++){
     if (!CM && k === cSt){ gset(g, r, k, "", TT); continue; }
     var sv = 0; for (var i2 = 3; i2 < fin; i2++){ var cv = g.rows[i2].cells[k]; if (cv && typeof cv.v === "number") sv += cv.v; }
-    gset(g, r, k, sv, k === cR || (CM && k === cTL) ? {b:1, sz:11, al:"c", bd:"m", bg:"EEEEEE", fg:"C00000"} : TT); g.rows[r].cells[k].f = "SUM(" + L(k) + deb + ":" + L(k) + fin + ")";
+    gset(g, r, k, sv, k === cR || (CM && k === cTL) ? {b:1, sz:11, al:"c", bd:"m", bg:"EEEEEE", fg:"C00000"} : k === cTX ? {b:1, sz:11, al:"c", bd:"m", bg:"C6E0B4"} : TT); g.rows[r].cells[k].f = "SUM(" + L(k) + deb + ":" + L(k) + fin + ")";
   }
   /* TOTAL du reste = somme des restes des lignes (23/11/2026) : les pièces en trop sur une taille
      (ex. 59 expédiées pour 55 commandées) ne diminuent plus le reste des autres tailles. */

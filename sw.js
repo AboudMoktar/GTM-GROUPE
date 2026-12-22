@@ -1,6 +1,6 @@
 // GTM Groupe — Service Worker
 // Version : change à chaque publication (outil : node outils/version-fichiers.js --version).
-const CACHE_NAME = 'groupe-v443';
+const CACHE_NAME = 'groupe-v444';
 
 // Fichiers de l'application et leur empreinte (contenu), tenues à jour par outils/version-fichiers.js
 // (un test vérifie qu'elles correspondent aux fichiers). Tous mis en cache à l'installation, pour que
@@ -35,7 +35,7 @@ const FICHIERS = {
   './firebase-config.js': '5e046b2302ea',
   './roles-config.js': '495c4dc6f07f',
   './affichage-module.js': '5126d322ee44',
-  './suivi-exports.js': 'df013516e672',
+  './suivi-exports.js': 'a6f59bf208ea',
   './suivi-pilotage.js': '106c3735d42a',
   './stock-tek.js': '80e481443559',
   './stock-tek.css': '762d2b19df4a',
