@@ -184,7 +184,7 @@ function ordreMat(a, b){ return stkCats().indexOf(art(a).fam) - stkCats().indexO
    ===================================================================== */
 function etatPerckoDonnees(lot, visiblesSeuls){
   var cp = coefsParPiece(lot), prod = {}, ordre = [];
-  S.lines.forEach(function(l){ if (l.lot !== lot) return; var k = l.lib + "|" + l.size; if (!prod[k]){ prod[k] = {lib:l.lib, size:l.size, qty:0, cut:0}; ordre.push(k); } prod[k].qty += +l.qty || 0; prod[k].cut += cutQty(l.qty, l.model); });
+  S.lines.forEach(function(l){ if (l.lot !== lot) return; var k = l.lib + "|" + l.size; if (!prod[k]){ prod[k] = {lib:l.lib, size:l.size, qty:0, cut:0}; ordre.push(k); } prod[k].qty += +l.qty || 0; prod[k].cut += cutQty(l.qty, l.model, l.lot); });
   var lignes = [], tot = {};
   ordre.forEach(function(k){ var p = prod[k], m = cp[k] || {};
     Object.keys(m).sort(ordreMat).forEach(function(ref){

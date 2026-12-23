@@ -63,6 +63,9 @@ function refP(lib,size){ return cleanTxt(lib).replace(/ /g,"-") + "_" + normSize
 function sizeIdx(s){ var i = SZ.indexOf(s); return i < 0 ? 99 : i; }
 function num(v){ var n = parseInt(v,10); return isNaN(n) ? 0 : n; }
 function r2(x){ return Math.round(x*100)/100; }
+/* stock (23/12/2026) : calculs gardés à 4 décimales, arrondi final selon l'unité (kg, litre : 3 ; autres : 2) */
+function r4(x){ return Math.round((+x || 0)*10000)/10000; }
+function rU(ref, q){ return /^(kg|kilo|l$|litre)/i.test(artUnite(ref)) ? Math.round((+q || 0)*1000)/1000 : r2(+q || 0); }
 /* formateurs de nombres réutilisés (en créer un à chaque appel ralentit les grands tableaux) */
 var FMT_NF = {};
 function fmtNF(d){ d = d || 0; return FMT_NF[d] || (FMT_NF[d] = new Intl.NumberFormat("fr-FR", {minimumFractionDigits:d, maximumFractionDigits:d})); }
@@ -121,10 +124,13 @@ function libOrder(){
   Object.keys(vus).forEach(function(lib){ m[lib] = rangLibelle(lib) * 1000 + vus[lib]; }); return m; }
 function modelOf(lib){ lib = libBase(lib); for (var i = 0; i < S.nomen.length; i++) if (S.nomen[i].lib === lib) return S.nomen[i].model; return ""; }
 function libList(){ var seen = {}, out = []; S.nomen.forEach(function(n){ if (!seen[n.lib]){ seen[n.lib] = {lib:n.lib, model:n.model, sizes:[]}; out.push(seen[n.lib]); } seen[n.lib].sizes.push(n.size); }); return out; }
-function cutQty(q, model){
-  var r = null, i;
-  for (i = 0; i < S.rules.length; i++) if (S.rules[i].model.toLowerCase() === String(model).toLowerCase()){ r = S.rules[i]; break; }
-  if (!r) for (i = 0; i < S.rules.length; i++) if (S.rules[i].model === "*") r = S.rules[i];
+/* quantité à couper = commande + marge. 0 pièce commandée : rien à couper, donc pas de marge (23/12/2026).
+   Avec un lot validé, les marges figées à la validation sont utilisées. */
+function cutQty(q, model, lot){
+  if (!(+q > 0)) return 0;
+  var r = null, i, c = lot && typeof coefFige === "function" ? coefFige(lot) : null, R = c && c.rules && c.rules.length ? c.rules : S.rules;
+  for (i = 0; i < R.length; i++) if (String(R[i].model).toLowerCase() === String(model).toLowerCase()){ r = R[i]; break; }
+  if (!r) for (i = 0; i < R.length; i++) if (R[i].model === "*") r = R[i];
   if (!r) return q;
   if (q < r.s1) return q + r.m1;
   if (q < r.s2) return q + r.m2;
@@ -218,13 +224,13 @@ function libellesExo(lot){
 }
 /* pièces à couper (avec marges) de chaque centre pour un lot, dans l'ordre PROGES, MMGT, TEK-TREND */
 function ordreParCentre(lot){
-  var o = {}; S.lines.forEach(function(l){ if (l.lot !== lot) return; var c = centreCoupe(l.model || modelOf(l.lib)); o[c] = (o[c] || 0) + cutQty(l.qty, l.model); });
+  var o = {}; S.lines.forEach(function(l){ if (l.lot !== lot) return; var c = centreCoupe(l.model || modelOf(l.lib)); o[c] = (o[c] || 0) + cutQty(l.qty, l.model, l.lot); });
   return CENTRES_COUPE.filter(function(c){ return o[c]; }).map(function(c){ return [c, o[c]]; });
 }
 /* ordre de coupe total du lot (quantités + marges), et ce qui a déjà été envoyé au centre de coupe */
 /* ordre envoyé au centre de coupe : sans les exosquelettes, coupés chez TEK-TREND (24/11/2026 : ils faisaient croire
    à un « complément à envoyer au centre de coupe ») */
-function ordreLot(lot){ var t = 0; S.lines.forEach(function(l){ if (l.lot === lot && !estExo(l)) t += cutQty(l.qty, l.model); }); return t; }
+function ordreLot(lot){ var t = 0; S.lines.forEach(function(l){ if (l.lot === lot && !estExo(l)) t += cutQty(l.qty, l.model, l.lot); }); return t; }
 function premiereCoupe(lot){ var d = ""; S.moves.forEach(function(m){ if (m.stage !== "cp") return; var l = lineById(m.lineId); if (l && l.lot === lot && (!d || m.date < d)) d = m.date; }); return d; }
 /* commandes déjà coupées avant cette étape : l'envoi est déduit de la première coupe */
 function envoisCoupe(lot){
@@ -265,11 +271,36 @@ window.addEventListener("pagehide", flushNow);
 window.addEventListener("beforeunload", flushNow);
 document.addEventListener("visibilitychange", function(){ if (document.visibilityState === "hidden") flushNow(); });
 function persist(){ try { normaliserAssemblage(); } catch (e) { console.error(e); } dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(function(){ saving = saving.then(flush).then(function(){ dirty = false; }).catch(function(e){ toast("Enregistrement impossible : " + (e && e.message || e)); }); }, 500); }
+/* fusion à trois : base = dernière version lue ici, moi = version de cet écran, srv = version actuelle. Seuls les
+   éléments modifiés ici remplacent ceux du serveur ; les listes dont chaque élément a un « id » sont fusionnées par élément. */
+function fusion3(base, moi, srv, prof){
+  var J = JSON.stringify, carte = function(x){ return x && typeof x === "object" && !Array.isArray(x); };
+  if (J(moi) === J(base)) return srv;
+  if (J(srv) === J(base) || prof < 0) return moi;
+  if (carte(moi) && carte(srv)){
+    var b = carte(base) ? base : {}, o = {};
+    sortedUnique(Object.keys(srv).concat(Object.keys(moi))).forEach(function(k){ var v = fusion3(b[k], moi[k], srv[k], prof - 1); if (v !== undefined) o[k] = v; });
+    return o;
+  }
+  var ids = function(l){ return Array.isArray(l) && l.every(function(x){ return x && typeof x === "object" && x.id; }); };
+  if (ids(moi) && ids(srv) && (base === undefined || ids(base))){
+    var idx = function(l){ var m = {}; (l || []).forEach(function(x){ m[x.id] = x; }); return m; }, B = idx(base), M = idx(moi), R = idx(srv), out = [];
+    moi.concat(srv.filter(function(x){ return !M[x.id]; })).forEach(function(x){ var v = fusion3(B[x.id], M[x.id], R[x.id], prof - 1); if (v !== undefined) out.push(v); });
+    return out;
+  }
+  return moi;
+}
 function flush(){
   var want = desiredDocs(), ops = [];
   if (HOST){
-    var ch = {}, n = 0;
-    Object.keys(want).forEach(function(id){ var js = JSON.stringify(want[id]); if (lastSaved[id] !== js){ ch[id] = want[id]; lastSaved[id] = js; n++; } });
+    var ch = {}, n = 0, srv = null, fusionne = false;
+    Object.keys(want).forEach(function(id){ var js = JSON.stringify(want[id]); if (lastSaved[id] === js) return;
+      if (id === "cfg" && VUE === "gadh" && lastSaved.cfg) return;   /* la GADH n'écrit jamais les articles, nomenclatures et commandes de TEK-TREND */
+      /* données plus récentes reçues d'un autre appareil depuis l'ouverture : on n'écrase que ce qui a été changé ici (23/12/2026) */
+      srv = srv || HOST.lireDocs(); var sj = srv[id] ? JSON.stringify(srv[id]) : "";
+      if (lastSaved[id] && sj && sj !== lastSaved[id]){ want[id] = fusion3(JSON.parse(lastSaved[id]), JSON.parse(js), JSON.parse(sj), 3); js = JSON.stringify(want[id]); fusionne = true; }
+      ch[id] = want[id]; lastSaved[id] = js; n++; });
+    if (fusionne) setTimeout(function(){ if (!dirty && !ui.pend){ loadHost(); render(true); } }, 0);
     Object.keys(lastSaved).forEach(function(id){ if (!(id in want)){ ch[id] = null; delete lastSaved[id]; n++; } });
     if (n){ HOST.ecrireDocs(ch); if (typeof synchroFacturesExports === "function") synchroFacturesExports(); }
     return Promise.resolve();
@@ -349,7 +380,8 @@ function cfgOptions(d){
   S.ajouts = JSON.parse(JSON.stringify(d.ajouts || {}));
 }
 function loadHost(){
-  var docs = HOST.lireDocs();
+  var docs = Object.assign({}, HOST.lireDocs());
+  if (docs.cfg) docs.cfg = JSON.parse(JSON.stringify(docs.cfg));   /* copie : l'écran ne modifie jamais directement les données reçues du serveur */
   lastSaved = {}; Object.keys(docs).forEach(function(id){ lastSaved[id] = JSON.stringify(docs[id]); });
   defaults(); if (Object.keys(docs).length) applyDocs(docs); if (!docs.cfg) defaults();
   chargerStock();
@@ -360,6 +392,7 @@ function loadHost(){
   try { if (majBrassiere()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { if (giletRenewCult()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { if (figerCoefsExistants()) setTimeout(persist, 0); } catch (e) { console.error(e); }
+  try { if (figerMargesExistantes()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { conditionnementsFils(); } catch (e) {}
   /* facture d'export toujours à jour, y compris après une modification faite sur un autre appareil (19/11/2026) */
   if (typeof synchroFacturesExports === "function") synchroFacturesExports();
@@ -537,7 +570,7 @@ function ccCoupe(lib, size, n){
 function conso(lot, client){
   var nom = nomIndex(lot), rows = [], fab = {}, colle = 0;
   filtered(lot, client).forEach(function(l){
-    var cut = cutQty(l.qty, l.model), n = nom[refP(l.lib, l.size)];
+    var cut = cutQty(l.qty, l.model, l.lot), n = nom[refP(l.lib, l.size)];
     if (n && horsGadh(l)) n = Object.assign({}, n, {ca:0, ca2:0, cc:ccCoupe(l.lib, l.size, n), ccBom:!n.cc});   /* pas d'assemblage GADH */
     var r = {client:l.client, model:l.model, lib:l.lib, size:l.size, qty:l.qty, cut:cut, known:!!n, t1:"", t2:"", cc:0, ca:0, ca2:0, needC:0, needA:0, needA2:0, needColle:0};
     if (n){
@@ -560,7 +593,7 @@ function suivi(lot, client){
   return filtered(lot, client).map(function(l){
     var s = {}; STAGES.forEach(function(st){ s[st[0]] = (tot[l.id] || {})[st[0]] || 0; }); var n = ncT[l.id] || {};
     var fr = qteCmd(l, c2);
-    return {id:l.id, lot:l.lot, client:l.client, model:l.model, lib:l.lib, size:l.size, fr:fr, ch2:c2[l.id] || 0, cut:cutQty(l.qty, l.model), cutE:l.cc ? (s.cp + (n.cp || 0)) : cutQty(l.qty, l.model), s:s, n:n, rest:Math.max(0, fr - s.exp)};
+    return {id:l.id, lot:l.lot, client:l.client, model:l.model, lib:l.lib, size:l.size, fr:fr, ch2:c2[l.id] || 0, cut:cutQty(l.qty, l.model, l.lot), cutE:l.cc ? (s.cp + (n.cp || 0)) : cutQty(l.qty, l.model, l.lot), s:s, n:n, rest:Math.max(0, fr - s.exp)};
   });
 }
 /* Règle : seule la coupe peut dépasser la commande ; chaque étape suivante ne dépasse pas l'étape précédente,
@@ -1897,7 +1930,7 @@ function refTissu(nom, strict){
 function art(ref){ var m = (S.mat || {})[ref]; return m ? {ref:ref, des:m[0], fam:m[1], u:m[2]} : {ref:ref, des:ref, fam:"?", u:""}; }
 function artNom(ref){ return art(ref).des; }
 function artUnite(ref){ return art(ref).u; }
-function artDec(ref, q){ var u = artUnite(ref); return /^(pi[eè]ce|pc|u|unit|carton|rouleau|bo[iî]te)/i.test(u) || (q % 1 === 0) ? 0 : (Math.abs(q * 10 % 1) > 0.001 ? 2 : 1); }
+function artDec(ref, q){ var u = artUnite(ref); if (/^(pi[eè]ce|pc|u|unit|carton|rouleau|bo[iî]te)/i.test(u) || (q % 1 === 0)) return 0; if (/^(kg|kilo|l$|litre)/i.test(u)) return Math.abs(q * 100 % 1) > 0.001 && Math.abs(q * 100 % 1) < 0.999 ? 3 : 2; return Math.abs(q * 10 % 1) > 0.001 ? 2 : 1; }
 function fq(ref, q){ return fmt(q, artDec(ref, q)) + " " + artUnite(ref); }
 /* coefficients figés par commande (29/11/2026) : à la validation, la nomenclature des articles de la commande est recopiée dans S.lots[lot].coef ;
    les besoins, l'état PERCKO et la fiche douane de cette commande les utilisent, même si la nomenclature change ensuite. */
@@ -1906,11 +1939,11 @@ function coefInstantane(lot){
   var libs = {}; S.lines.forEach(function(l){ if (l.lot === lot) libs[l.lib] = 1; });
   var nomen = S.nomen.filter(function(n){ return libs[n.lib]; }).map(function(n){ return [n.model, n.lib, n.size, n.t1, n.t2, n.cc, n.ca, n.ca2, n.colle || 0]; }), bom = {};
   Object.keys(libs).forEach(function(lib){ if ((S.bom || {})[lib]) bom[lib] = S.bom[lib].map(function(b){ return b.slice(); }); });
-  return {d:today(), u:typeof utilisateur === "function" ? utilisateur() : "", nomen:nomen, bom:bom};
+  return {d:today(), u:typeof utilisateur === "function" ? utilisateur() : "", nomen:nomen, bom:bom, rules:JSON.parse(JSON.stringify(S.rules || []))};
 }
 function coefFiger(lot, motif){
   ensureLot(lot); var anc = S.lots[lot].coef, c = coefInstantane(lot);
-  c.hist = ((anc && anc.hist) || []).concat(anc ? [{d:anc.d, u:anc.u, motif:motif || ""}] : []).slice(-20);
+  c.hist = ((anc && anc.hist) || []).concat(anc ? [{d:anc.d, u:anc.u, motif:motif || "", nomen:anc.nomen, bom:anc.bom, rules:anc.rules || null}] : []).slice(-10);   /* anciennes valeurs gardées */
   S.lots[lot].coef = c;
 }
 /* commandes validées avant le 29/11/2026 : coefficients figés une seule fois, avec la nomenclature du jour */
@@ -1918,6 +1951,18 @@ function figerCoefsExistants(){
   if (VUE === "gadh" || lectureSeule() || (S.ajouts || {}).coefs20261129) return false;
   sortedUnique(S.lines.map(function(l){ return l.lot; })).forEach(function(lot){ if (lotReady(lot) && !coefFige(lot)) coefFiger(lot); });
   S.ajouts = S.ajouts || {}; S.ajouts.coefs20261129 = today(); return true;
+}
+/* marges de coupe des commandes validées avant le 23/12/2026 : figées une seule fois, avec les marges du jour */
+function figerMargesExistantes(){
+  if (VUE === "gadh" || lectureSeule() || (S.ajouts || {}).marges20261223) return false;
+  Object.keys(S.lots || {}).forEach(function(lot){ var c = coefFige(lot); if (c && !c.rules) c.rules = JSON.parse(JSON.stringify(S.rules || [])); });
+  S.ajouts = S.ajouts || {}; S.ajouts.marges20261223 = today(); return true;
+}
+/* tailles commandées absentes de la nomenclature : leurs tissus ne peuvent pas être calculés */
+function taillesInconnues(lot){
+  var nom = nomIndex(lot), o = [], vus = {};
+  S.lines.forEach(function(l){ if (l.lot !== lot || !(l.qty > 0) || nom[refP(l.lib, l.size)]) return; var k = l.lib + " " + l.size; if (!vus[k]){ vus[k] = 1; o.push(k); } });
+  return o;
 }
 function bomLignes(lib, size, lot){ var c = coefFige(lot), src = c && c.bom[lib] ? c.bom[lib] : (S.bom || {})[lib]; return (src || []).filter(function(b){ return b[1] === "*" || normSize(b[1]) === size; }).map(function(b){ return {ref:b[0], sz:b[1], q:+b[2] || 0, et:b[3], lien:b[4] || ""}; }); }
 
@@ -1937,14 +1982,14 @@ function besoinsMatieres(lot){
     /* brassière : 0,6 m de tissu au total par pièce, dont la coupe MMGT (22/11/2026) */
     if (estBra(r) && refT && r.cut * BRA_TISSU_PC > tis) add(refT, "AUTRE", r.cut * BRA_TISSU_PC - tis);
   });
-  Object.keys(o).forEach(function(k){ var x = o[k]; Object.keys(x).forEach(function(e){ x[e] = r2(x[e]); }); });
+  Object.keys(o).forEach(function(k){ var x = o[k]; Object.keys(x).forEach(function(e){ x[e] = rU(k, x[e]); }); });
   return o;
 }
 
 /* détail des besoins d'une commande (29/11/2026) : {ref: {étape: [{lib, size, cut, cu, q}]}} — mêmes règles que besoinsMatieres */
 function besoinsDetail(lot){
   var c = conso(lot, "*"), o = {}, nom0 = nomIndex(lot);
-  function add(ref, et, lib, size, cut, cu){ if (!cut || !cu) return; var x = o[ref] || (o[ref] = {}), a = x[et] || (x[et] = []); a.push({lib:lib, size:size, cut:cut, cu:cu, q:r2(cut * cu)}); }
+  function add(ref, et, lib, size, cut, cu){ if (!cut || !cu) return; var x = o[ref] || (o[ref] = {}), a = x[et] || (x[et] = []); a.push({lib:lib, size:size, cut:cut, cu:cu, q:r4(cut * cu)}); }
   c.rows.forEach(function(r){
     if (r.known && r.t1){
       var n0 = nom0[refP(r.lib, r.size)];
@@ -2030,21 +2075,57 @@ function conditionnementsFils(){
 }
 
 /* ---------- données de stock ---------- */
-S.mv = {}; S.cf = {}; S.sp = {}; S.scfg = {};
+S.mv = {}; S.cf = {}; S.sp = {}; S.scfg = {}; S.hi = {};
 function stockHote(){ try { return (window.parent && window.parent !== window && window.parent.grpStockStore) || null; } catch (e) { return null; } }
 var STK = stockHote();
 function stockDispo(){ return VUE !== "gadh" && (!STK || STK.dispo()); }
 function lectureSeule(){ try { return !!(HOST && HOST.lectureSeule && HOST.lectureSeule()); } catch (e) { return false; } }
 function chargerStock(){
   if (VUE === "gadh") return;
-  if (STK){ var d = STK.lire(); S.mv = d.mv || {}; S.cf = d.cf || {}; S.sp = d.sp || {}; S.scfg = d.scfg || {}; }
-  else { try { var x = JSON.parse(localStorage.getItem("percko_stk") || "{}"); S.mv = x.mv || {}; S.cf = x.cf || {}; S.sp = x.sp || {}; S.scfg = x.scfg || {}; } catch (e) {} }
+  if (STK){ var d = STK.lire(); S.mv = d.mv || {}; S.cf = d.cf || {}; S.sp = d.sp || {}; S.scfg = d.scfg || {}; S.hi = d.hi || {}; }
+  else { try { var x = JSON.parse(localStorage.getItem("percko_stk") || "{}"); S.mv = x.mv || {}; S.cf = x.cf || {}; S.sp = x.sp || {}; S.scfg = x.scfg || {}; S.hi = x.hi || {}; } catch (e) {} }
 }
 function stkEcrire(coll, id, rec){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil ne permet pas de modifier le stock.");
+  /* chaque mouvement garde tout ce qui l'identifie, figé à sa création : propriétaire, désignation, unité, auteur (23/12/2026) */
+  if (coll === "mv" && rec){
+    if (rec.pr !== "PERCKO" && rec.pr !== "TEK-TREND") rec.pr = propDe(rec.ref);
+    if (!rec.des) rec.des = artNom(rec.ref); if (!rec.un) rec.un = artUnite(rec.ref);
+    if (!rec.u) rec.u = utilisateur(); if (!rec.ts) rec.ts = Date.now();
+    if (!rec.h && rec.d === today()) rec.h = new Date().toTimeString().slice(0, 5);
+  }
+  var spAvant = coll === "sp" ? S.sp[id] : null, motifH = coll === "sp" ? stkEcrire.motif : "";
   if (STK){ if (!STK.ecrire(coll, id, rec)) throw new Error("Enregistrement impossible (données pas encore chargées ou droits insuffisants)."); }
   if (rec === null) delete S[coll][id]; else S[coll][id] = rec;
-  if (!STK) try { localStorage.setItem("percko_stk", JSON.stringify({mv:S.mv, cf:S.cf, sp:S.sp, scfg:S.scfg})); } catch (e) {}
+  if (coll === "sp") histArticle(id, histDiff(HIST_SP, spAvant || {}, rec || {}), motifH);
+  if (!STK) try { localStorage.setItem("percko_stk", JSON.stringify({mv:S.mv, cf:S.cf, sp:S.sp, scfg:S.scfg, hi:S.hi})); } catch (e) {}
+}
+/* historique des fiches articles (stk_hist) : ancienne valeur, nouvelle valeur, date, auteur, motif */
+var HIST_SP = {prop:"Propriétaire", seuil:"Stock minimum", smax:"Stock maximum", prix:"Prix d'achat", cond:"Conditionnement", fourn:"Fournisseur", refF:"Référence fournisseur", cb:"Code-barres", empl:"Emplacement", delai:"Délai", inactif:"Article inactif", clientVisible:"Visible client", pfam:"Familles produit"};
+function histDiff(champs, a, n){ var o = [], t = function(v){ return v === undefined || v === null || v === "" || v === false ? "" : v === true ? "oui" : Array.isArray(v) ? v.join(", ") : String(v); }; Object.keys(champs).forEach(function(k){ var x = t(a[k]), y = t(n[k]); if (x !== y) o.push({c:champs[k], a:x, n:y}); }); return o; }
+function histArticle(ref, ch, motif){ if (!ch.length) return; var id = nid("H"); try { stkEcrire("hi", id, {id:id, ref:ref, d:today(), ts:Date.now(), u:utilisateur(), ch:ch, motif:motif || ""}); } catch (e) { console.error(e); } }
+/* seule façon d'écrire la désignation, la catégorie et l'unité d'un article : la modification est tracée */
+function matEcrire(ref, rec, motif){
+  var a = S.mat[ref]; S.mat[ref] = rec;
+  histArticle(ref, a ? histDiff({0:"Désignation", 1:"Catégorie", 2:"Unité"}, a, rec) : [{c:"Création", a:"", n:rec[0] + " · " + rec[2]}], motif);
+}
+/* fiche enregistrée avec un motif (changement de propriétaire, import) */
+function spEcrire(ref, sp, motif){ stkEcrire.motif = motif || ""; try { stkEcrire("sp", ref, sp); } finally { stkEcrire.motif = ""; } }
+/* changement de propriétaire : refusé tant qu'il reste du stock, une réservation ou des sorties en cours chez l'ancien ;
+   les anciens mouvements gardent toujours leur propriétaire. Renvoie les champs à ajouter à la fiche. */
+function changementProp(ref, nv, motif){
+  var sp = S.sp[ref] || {}, anc = propDe(ref), defini = sp.prop === "PERCKO" || sp.prop === "TEK-TREND";
+  if (PROPRIETAIRES.indexOf(nv) < 0) throw new Error("Choisissez le propriétaire : PERCKO ou TEK-TREND.");
+  if (defini && nv === anc) return {};
+  var ms = mvListe().filter(function(m){ return m.ref === ref; }); if (!ms.length) return {};
+  var sans = ms.some(function(m){ return !m.pr; });
+  if (nv === anc) return {};
+  if (!cleanTxt(motif)) throw new Error("Changement de propriétaire de " + artNom(ref) + " : le motif est obligatoire.");
+  var pp = physParProp()[ref] || {}, reste = 0;
+  if (defini) reste = pp[anc] || 0; else ms.forEach(function(m){ if (m.pr === anc) reste = r4(reste + mvEffet(m)); });
+  if (reste) throw new Error(artNom(ref) + " : il reste " + fq(ref, reste) + " chez " + anc + ". Aucun stock ne change de propriétaire : créez un article séparé pour " + nv + ".");
+  if (lotsActifs().some(function(lot){ return reservesLot(lot)[ref] || ((sortiesLot(lot)[ref] || {}).tot || 0) > 0 && lotStockOuvert(lot); })) throw new Error(artNom(ref) + " : une commande en cours utilise cet article. Clôturez-la d'abord ou créez un article séparé.");
+  return defini && sans && !sp.prop0 ? {prop0:anc} : {};
 }
 function utilisateur(){ try { return (STK && STK.utilisateur()) || ""; } catch (e) { return ""; } }
 /* enlèvements saisis avant la mise en place du stock (onglet Stock, première version) : repris une seule fois */
@@ -2063,17 +2144,27 @@ function reprendreAnciensMouvements(){
 /* ---------- calculs ---------- */
 function mvListe(){ return Object.keys(S.mv).map(function(k){ return S.mv[k]; }); }
 function mvEffet(m){ return m.t === "E" || m.t === "R" || m.t === "A" ? m.q : (m.t === "S" || m.t === "P") ? -m.q : 0; }
-function physiques(){ var o = {}; mvListe().forEach(function(m){ o[m.ref] = r2((o[m.ref] || 0) + mvEffet(m)); }); return o; }
+function physiques(){ var o = {}; mvListe().forEach(function(m){ o[m.ref] = r4((o[m.ref] || 0) + mvEffet(m)); }); return o; }
+/* stock physique, quarantaine et utilisable du propriétaire de l'article (jamais les deux propriétaires additionnés) */
+function physProprio(){ var pp = physParProp(), o = {}; Object.keys(pp).forEach(function(r){ o[r] = pp[r][propDe(r)] || 0; }); return o; }
+function quarProprio(){ var q = indispoParProp(), o = {}; Object.keys(q).forEach(function(r){ o[r] = Math.max(0, q[r][propDe(r)] || 0); }); return o; }
+/* disponible pour une commande : physique − quarantaine − réservations des AUTRES commandes */
+function dispoPourLot(lot){
+  var p = physProprio(), q = quarProprio(), rt = reservesTotales(), rl = lot ? reservesLot(lot) : {}, o = {};
+  Object.keys(p).forEach(function(r){ o[r] = r4(p[r] - (q[r] || 0) - ((rt[r] || 0) - (rl[r] || 0))); }); return o;
+}
 /* sorties nettes (sorties − retours) d'une commande : {ref: {tot, PROGES, GADH, …}} */
 function sortiesLot(lot){
   var o = {};
   mvListe().forEach(function(m){
     if (m.lot !== lot || (m.t !== "S" && m.t !== "R")) return;
-    var q = m.t === "S" ? m.q : -m.q, x = o[m.ref] || (o[m.ref] = {tot:0});
-    x.tot = r2(x.tot + q); if (m.et) x[m.et] = r2((x[m.et] || 0) + q);
+    var q = m.t === "S" ? m.q : -m.q, x = o[m.ref] || (o[m.ref] = {tot:0}), e = m.et || "?";   /* « ? » : ancienne sortie saisie sans étape */
+    x.tot = r4(x.tot + q); x[e] = r4((x[e] || 0) + q);
   });
   return o;
 }
+/* reste théorique à sortir pour une étape : jamais plus que le reste de la commande, même si une ancienne sortie n'a pas d'étape */
+function resteEtape(b, s, et){ b = b || {}; s = s || {}; return Math.max(0, r4(Math.min((b[et] || 0) - (s[et] || 0), (b.tot || 0) - (s.tot || 0)))); }
 /* quantité envoyée vers un centre pour une commande : {ref: q} */
 function envoyeLot(lot, dest){ var s = sortiesLot(lot), o = {}; Object.keys(s).forEach(function(r){ if (s[r][dest]) o[r] = s[r][dest]; }); return o; }
 /* même chose par nom de tissu (fiches PROGES / GADH) */
@@ -2087,7 +2178,7 @@ function lotsActifs(){
   return sortedUnique(S.lines.map(function(l){ return l.lot; })).filter(function(lot){ var L = S.lots[lot] || {}; return lotReady(lot) && !L.closed; })
     .sort(function(a, b){ var la = (S.lots[a] || {}).livraison || "9999", lb = (S.lots[b] || {}).livraison || "9999"; return la < lb ? -1 : la > lb ? 1 : a < b ? -1 : a > b ? 1 : 0; });
 }
-function cfRecu(cf){ var o = {}; mvListe().forEach(function(m){ if (m.t === "E" && m.cf === cf.id) o[m.ref] = r2((o[m.ref] || 0) + m.q); }); return o; }
+function cfRecu(cf){ var o = {}; mvListe().forEach(function(m){ if (m.t === "E" && m.cf === cf.id) o[m.ref] = r4((o[m.ref] || 0) + m.q); }); return o; }
 function cfReliquats(cf){ var r = cfRecu(cf), o = {}; (cf.lignes || []).forEach(function(l){ var x = r2(Math.max(0, l.q - (r[l.ref] || 0))); if (x > 0) o[l.ref] = (o[l.ref] || 0) + x; }); return o; }
 function cfListe(){ return Object.keys(S.cf).map(function(k){ return S.cf[k]; }).sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; }); }
 /* état complet : par article, par commande */
@@ -2096,20 +2187,33 @@ function cfListe(){ return Object.keys(S.cf).map(function(k){ return S.cf[k]; })
 function lotStockOuvert(lot){ var L = S.lots[lot] || {}; return lotReady(lot) && !L.closed && !L.stkClos; }
 function reservesLot(lot){
   var v = {}, o = {}; if (!lotStockOuvert(lot)) return o;
-  mvListe().forEach(function(m){ if (m.t === "V" && m.lot === lot) v[m.ref] = r2((v[m.ref] || 0) + m.q); });
-  var s = sortiesLot(lot); Object.keys(v).forEach(function(ref){ var r = r2(v[ref] - Math.max(0, (s[ref] || {}).tot || 0)); if (r > 0) o[ref] = r; });
+  mvListe().forEach(function(m){ if (m.t === "V" && m.lot === lot) v[m.ref] = r4((v[m.ref] || 0) + m.q); });
+  if (!Object.keys(v).length) return o;
+  /* jamais plus que ce que la commande doit encore sortir : une commande réduite libère d'elle-même le surplus (23/12/2026) */
+  var s = sortiesLot(lot), b = besoinsMatieres(lot);
+  Object.keys(v).forEach(function(ref){ var so = Math.max(0, (s[ref] || {}).tot || 0), r = r4(Math.min(v[ref] - so, ((b[ref] || {}).tot || 0) - so)); if (r > 0) o[ref] = r; });
   return o;
+}
+/* réservations inscrites au-delà du besoin restant (commande réduite) : à libérer dans l'historique */
+function surplusReserve(lot){
+  var v = {}, o = {}, s = sortiesLot(lot), rl = reservesLot(lot); if (!lotStockOuvert(lot)) return o;
+  mvListe().forEach(function(m){ if (m.t === "V" && m.lot === lot) v[m.ref] = r4((v[m.ref] || 0) + m.q); });
+  Object.keys(v).forEach(function(ref){ var x = r4(v[ref] - Math.max(0, (s[ref] || {}).tot || 0) - (rl[ref] || 0)); if (x > 0.005 && v[ref] > 0) o[ref] = x; }); return o;
+}
+function ajusterReservations(lot, jeton){
+  var x = surplusReserve(lot), refs = Object.keys(x); if (!refs.length) throw new Error("Les réservations correspondent déjà au besoin.");
+  refs.forEach(function(ref, i){ var id = jeton + "-" + i; if (!S.mv[id]) stkEcrire("mv", id, {id:id, d:today(), t:"V", ref:ref, q:-x[ref], lot:lot, motif:"réservation ajustée au besoin de la commande"}); });
 }
 function reservesTotales(){ var o = {}; lotsActifs().forEach(function(lot){ var r = reservesLot(lot); Object.keys(r).forEach(function(ref){ o[ref] = r2((o[ref] || 0) + r[ref]); }); }); return o; }
 /* réserver ce qui manque encore à la commande, dans la limite du stock libre ; libérer : tout ce qui reste réservé */
 function reserverLot(lot, jeton, liberer){
   if (!lotStockOuvert(lot)) throw new Error("Commande non validée ou clôturée.");
   var rl = reservesLot(lot), ops = [];
-  if (liberer) Object.keys(rl).forEach(function(ref){ ops.push({ref:ref, q:-rl[ref]}); });
+  if (liberer){ var sx = surplusReserve(lot); sortedUnique(Object.keys(rl).concat(Object.keys(sx))).forEach(function(ref){ ops.push({ref:ref, q:-r4((rl[ref] || 0) + (sx[ref] || 0))}); }); }
   else {
-    var b = besoinsMatieres(lot), s = sortiesLot(lot), phys = physiques(), rt = reservesTotales();
+    var b = besoinsMatieres(lot), s = sortiesLot(lot), phys = physProprio(), qr = quarProprio(), rt = reservesTotales();
     Object.keys(b).forEach(function(ref){
-      var reste = r2(Math.max(0, b[ref].tot - Math.max(0, (s[ref] || {}).tot || 0)) - (rl[ref] || 0)), libre = r2(Math.max(0, (phys[ref] || 0) - (rt[ref] || 0))), q = r2(Math.min(reste, libre));
+      var reste = r4(Math.max(0, b[ref].tot - Math.max(0, (s[ref] || {}).tot || 0)) - (rl[ref] || 0)), libre = r4(Math.max(0, (phys[ref] || 0) - (qr[ref] || 0) - (rt[ref] || 0))), q = rU(ref, Math.min(reste, libre));
       if (q > 0) ops.push({ref:ref, q:q});
     });
   }
@@ -2122,36 +2226,44 @@ function reserverLot(lot, jeton, liberer){
    Le stock physique ne change pas (chaque sortie et chaque retour sont déjà saisis). */
 function consoReelleLot(lot){
   var b = besoinsMatieres(lot), o = {};
-  mvListe().forEach(function(m){ if (m.lot !== lot || (m.t !== "S" && m.t !== "R")) return; var x = o[m.ref] || (o[m.ref] = {sorti:0, ret:0}); if (m.t === "S") x.sorti = r2(x.sorti + m.q); else x.ret = r2(x.ret + m.q); });
+  mvListe().forEach(function(m){ if (m.lot !== lot || (m.t !== "S" && m.t !== "R")) return; var x = o[m.ref] || (o[m.ref] = {sorti:0, ret:0}); if (m.t === "S") x.sorti = r4(x.sorti + m.q); else x.ret = r4(x.ret + m.q); });
   Object.keys(b).forEach(function(ref){ o[ref] = o[ref] || {sorti:0, ret:0}; });
-  Object.keys(o).forEach(function(ref){ var x = o[ref]; x.th = r2((b[ref] || {}).tot || 0); x.conso = r2(x.sorti - x.ret); x.ecart = r2(x.conso - x.th); });
+  Object.keys(o).forEach(function(ref){ var x = o[ref]; x.th = (b[ref] || {}).tot || 0; x.conso = r4(x.sorti - x.ret); x.ecart = r4(x.conso - x.th); });
   return o;
 }
 function cloturerStockLot(lot, ajuster, jeton){
-  var rl = reservesLot(lot); if (Object.keys(rl).length) reserverLot(lot, jeton, true);
-  ensureLot(lot); S.lots[lot].stkClos = {d:today(), u:utilisateur(), ajuste:!!ajuster};
+  if (!lotStockOuvert(lot)) throw new Error("La consommation de " + lot + " est déjà clôturée (ou la commande n'est pas en cours).");
+  var rl = reservesLot(lot); if (Object.keys(rl).length || Object.keys(surplusReserve(lot)).length) reserverLot(lot, jeton, true);
+  ensureLot(lot); S.lots[lot].stkClos = {d:today(), ts:Date.now(), u:utilisateur(), ajuste:!!ajuster};
   if (ajuster) S.lots[lot].stkClos.lignes = consoReelleLot(lot);
 }
+/* réouverture : motif obligatoire ; la clôture annulée reste dans l'historique avec ses valeurs */
+function rouvrirStockLot(lot, motif){
+  var L = S.lots[lot] || {}; if (!L.stkClos) throw new Error("La consommation de " + lot + " n'est pas clôturée.");
+  if (!cleanTxt(motif)) throw new Error("Le motif de réouverture est obligatoire.");
+  (L.stkClosHist = L.stkClosHist || []).push(Object.assign({}, L.stkClos, {rouvert:{d:today(), ts:Date.now(), u:utilisateur(), motif:cleanTxt(motif)}})); delete L.stkClos;
+}
+function refusLot(lot){ var L = S.lots[lot] || {}; return !lot || !lotReady(lot) ? "La commande " + (lot || "") + " n'est pas validée." : L.stkClos ? "La consommation de " + lot + " est clôturée : rouvrez-la d'abord (Stock production), avec un motif." : L.closed ? "La commande " + lot + " est clôturée." : ""; }
 function etatStock(){
-  var phys = physiques(), res = reservesTotales(), parLot = {}, att = {}, besoinTot = {}, besoinRest = {}, lots = lotsActifs();
+  var phys = physProprio(), quar = quarProprio(), res = reservesTotales(), parLot = {}, att = {}, besoinTot = {}, besoinRest = {}, lots = lotsActifs().filter(lotStockOuvert);
   lots.forEach(function(lot){
     var b = besoinsMatieres(lot), s = sortiesLot(lot), o = parLot[lot] = {};
-    Object.keys(b).forEach(function(ref){ var r = r2(Math.max(0, b[ref].tot - ((s[ref] || {}).tot || 0))); besoinTot[ref] = r2((besoinTot[ref] || 0) + b[ref].tot); if (r > 0){ o[ref] = r; besoinRest[ref] = r2((besoinRest[ref] || 0) + r); } });
+    Object.keys(b).forEach(function(ref){ var r = r4(Math.max(0, b[ref].tot - Math.max(0, (s[ref] || {}).tot || 0))); besoinTot[ref] = r4((besoinTot[ref] || 0) + b[ref].tot); if (r > 0){ o[ref] = r; besoinRest[ref] = r4((besoinRest[ref] || 0) + r); } });
   });
-  cfListe().forEach(function(cf){ if (cf.st !== "commandee") return; var r = cfReliquats(cf); Object.keys(r).forEach(function(ref){ att[ref] = r2((att[ref] || 0) + r[ref]); }); });
+  cfListe().forEach(function(cf){ if (cf.st !== "commandee") return; var r = cfReliquats(cf); Object.keys(r).forEach(function(ref){ if (cf.pr && cf.pr !== propDe(ref)) return; att[ref] = r4((att[ref] || 0) + r[ref]); }); });
   var refs = sortedUnique(Object.keys(S.mat).concat(Object.keys(phys), Object.keys(res), Object.keys(att), Object.keys(besoinRest)));
   var arts = refs.map(function(ref){
-    var a = art(ref), p = phys[ref] || 0, rs = res[ref] || 0, at = att[ref] || 0, sp = S.sp[ref] || {}, seuil = +sp.seuil || 0;
+    var a = art(ref), p = phys[ref] || 0, iv = quar[ref] || 0, util = r4(p - iv), rs = res[ref] || 0, at = att[ref] || 0, sp = S.sp[ref] || {}, seuil = +sp.seuil || 0;
     var br = besoinRest[ref] || 0;
-    return {ref:ref, des:a.des, fam:a.fam, u:a.u, phys:p, res:rs, dispo:r2(p - rs), att:at, manque:r2(Math.max(0, br - p)), prev:r2(p + at - br), besoin:besoinTot[ref] || 0, besoinRest:br,
-      seuil:seuil, sousSeuil:seuil > 0 && p <= seuil, rupture:p <= 0 && (br > 0 || seuil > 0), fourn:sp.fourn || "", delai:+sp.delai || 0};
+    return {ref:ref, des:a.des, fam:a.fam, u:a.u, pr:propDe(ref), phys:p, ind:iv, util:util, res:rs, dispo:r4(util - rs), att:at, manque:r4(Math.max(0, br - util)), prev:r4(util + at - br), besoin:besoinTot[ref] || 0, besoinRest:br,
+      seuil:seuil, sousSeuil:seuil > 0 && util <= seuil, rupture:p <= 0 && (br > 0 || seuil > 0), fourn:sp.fourn || "", delai:+sp.delai || 0};
   });
   /* commandes : d'abord leurs réservations, puis le stock libre servi dans l'ordre de livraison */
-  var reste = {}; Object.keys(phys).forEach(function(r){ reste[r] = Math.max(0, phys[r] - (res[r] || 0)); });
+  var reste = {}; Object.keys(phys).forEach(function(r){ reste[r] = Math.max(0, phys[r] - (quar[r] || 0) - (res[r] || 0)); });
   var cmd = lots.map(function(lot){
     var o = parLot[lot], manq = [], rl = reservesLot(lot);
-    Object.keys(o).forEach(function(ref){ var besoin = Math.max(0, o[ref] - (rl[ref] || 0)), dsp = reste[ref] || 0; if (dsp + 1e-9 < besoin) manq.push({ref:ref, q:r2(besoin - dsp)}); reste[ref] = Math.max(0, dsp - besoin); });
-    return {lot:lot, liv:(S.lots[lot] || {}).livraison || "", besoins:o, manque:manq, ok:!manq.length, rien:!Object.keys(o).length};
+    Object.keys(o).forEach(function(ref){ var besoin = Math.max(0, o[ref] - (rl[ref] || 0)), dsp = reste[ref] || 0; if (dsp + 1e-6 < besoin) manq.push({ref:ref, q:rU(ref, besoin - dsp)}); reste[ref] = Math.max(0, dsp - besoin); });
+    return {lot:lot, liv:(S.lots[lot] || {}).livraison || "", besoins:o, manque:manq, ok:!manq.length, rien:!Object.keys(o).length, inconnues:taillesInconnues(lot)};
   });
   return {arts:arts, cmd:cmd, phys:phys};
 }
@@ -2160,26 +2272,44 @@ function etatStock(){
 function nouveauJeton(){ ui.stTok = nid("K"); return ui.stTok; }
 /* sortie ou retour de matières pour une commande ; qs = {ref: quantité} ; jeton = protection contre le double envoi */
 function enregistrerSortie(t, lot, et, date, doc, motif, qs, forcer, jeton){
-  var phys = physiques(), sor = sortiesLot(lot), ops = [], errs = [];
+  var ref0 = refusLot(lot); if (ref0) throw new Error(ref0);
+  if (!et) throw new Error("Choisissez l'étape de la commande.");
+  var dispo = dispoPourLot(lot), sor = sortiesLot(lot), bes = besoinsMatieres(lot), ops = [], errs = [];
   Object.keys(qs).forEach(function(ref, i){
-    var q = r2(qs[ref]); if (!q) return;
+    var q = rU(ref, qs[ref]), pr = propDe(ref); if (!q) return;
     if (q < 0){ errs.push(artNom(ref) + " : quantité négative (pour corriger, utilisez « Annuler » dans Mouvements)"); return; }
-    if (t === "S" && !forcer && (phys[ref] || 0) < q) errs.push(artNom(ref) + " : stock " + fq(ref, phys[ref] || 0) + " < " + fq(ref, q));
-    if (t === "R"){ var deja = ((sor[ref] || {})[et]) || 0; if (q > deja + 1e-9) errs.push(artNom(ref) + " : retour (" + fq(ref, q) + ") supérieur à la quantité sortie vers " + etapeNom(et) + " (" + fq(ref, deja) + ")"); }
-    ops.push({ref:ref, q:q, id:(jeton || nid("K")) + "-" + i});
+    if (t === "S"){
+      if (q > (dispo[ref] || 0) + 1e-6) errs.push(artNom(ref) + " (" + pr + ") : " + fq(ref, q) + " demandé, " + fq(ref, Math.max(0, dispo[ref] || 0)) + " disponible (hors quarantaine et réservations des autres commandes). Saisissez d'abord la réception ou l'inventaire");
+      var reste = r4(Math.max(0, ((bes[ref] || {}).tot || 0) - Math.max(0, (sor[ref] || {}).tot || 0)));
+      if (q > reste + 0.011 && !cleanTxt(motif)) errs.push(artNom(ref) + " : " + fq(ref, q) + " dépasse le besoin restant de la commande (" + fq(ref, reste) + "). Si c'est voulu, indiquez le motif");
+    }
+    if (t === "R"){
+      var so = sor[ref] || {}, deja = Math.min(Math.max(0, so.tot || 0), Math.max(0, so[et] || 0) + Math.max(0, so["?"] || 0));
+      if (q > deja + 1e-6) errs.push(artNom(ref) + " : retour (" + fq(ref, q) + ") supérieur à la quantité sortie vers " + etapeNom(et) + " et pas encore retournée (" + fq(ref, deja) + ")");
+      pr = propSortie(ref, lot);   /* le retour revient au propriétaire de la sortie d'origine */
+    }
+    ops.push({ref:ref, q:q, pr:pr, id:(jeton || nid("K")) + "-" + i});
   });
-  if (errs.length) throw new Error(errs[0] + (errs.length > 1 ? " (+" + (errs.length - 1) + " autre(s))" : "") + (t === "S" && !forcer && /stock/.test(errs[0]) ? ". Cochez « autoriser » si la réception n'est pas encore saisie." : ""));
+  if (errs.length) throw new Error(errs[0] + (errs.length > 1 ? " (+" + (errs.length - 1) + " autre(s))" : "") + ".");
   if (!ops.length) throw new Error("Aucune quantité saisie.");
   var n = 0;
-  ops.forEach(function(o){ if (S.mv[o.id]) return; stkEcrire("mv", o.id, {id:o.id, d:date || today(), t:t, ref:o.ref, q:o.q, lot:lot, et:et, doc:doc || "", motif:motif || (forcer && t === "S" ? "stock non saisi (autorisé)" : ""), u:utilisateur(), ts:Date.now()}); n++; });
+  ops.forEach(function(o){ if (S.mv[o.id]) return; stkEcrire("mv", o.id, {id:o.id, d:date || today(), t:t, ref:o.ref, q:o.q, pr:o.pr, lot:lot, et:et, doc:doc || "", motif:motif || ""}); n++; });
   if (!n) throw new Error("Déjà enregistré.");
   return n;
 }
+/* propriétaire des sorties (nettes) d'un article : pour une commande, ou hors commande (lot vide) */
+function propSortie(ref, lot){ var o = {}; mvListe().forEach(function(m){ if (m.ref !== ref || (m.lot || "") !== (lot || "") || (m.t !== "S" && m.t !== "R")) return; var p = mvProp(m); o[p] = r4((o[p] || 0) + (m.t === "S" ? m.q : -m.q)); }); return (o.PERCKO || 0) > (o["TEK-TREND"] || 0) ? "PERCKO" : (o["TEK-TREND"] || 0) > 0 ? "TEK-TREND" : propDe(ref); }
+/* sorties hors commande pas encore retournées, par propriétaire */
+function sortiesLibres(ref, pr){ return Math.max(0, mvListe().reduce(function(s, m){ return m.ref !== ref || m.lot || mvProp(m) !== pr ? s : r4(s + (m.t === "S" ? m.q : m.t === "R" ? -m.q : 0)); }, 0)); }
+/* même entrée déjà enregistrée (et pas annulée) : même bon, ou même jour sans numéro de bon */
+function entreeDejaSaisie(ref, q, d, doc){ return mvListe().some(function(m){ return m.t === "E" && !m.corr && m.st !== "init" && m.ref === ref && Math.abs(m.q - q) < 1e-6 && !mvAnnule(m.id) && (cleanTxt(doc) ? cleanTxt(m.doc).toUpperCase() === cleanTxt(doc).toUpperCase() : !m.doc && m.d === d); }); }
 function enregistrerReception(cfId, date, doc, qs, jeton){
   var cf = cfId ? S.cf[cfId] : null, rel = cf ? cfReliquats(cf) : null, ops = [], errs = [];
   Object.keys(qs).forEach(function(ref, i){
-    var q = r2(qs[ref]); if (!q) return;
+    var q = rU(ref, qs[ref]); if (!q) return;
     if (q < 0){ errs.push(artNom(ref) + " : quantité négative"); return; }
+    if (cf && cf.pr && cf.pr !== propDe(ref)) errs.push(artNom(ref) + " appartient à " + propDe(ref) + ", la commande fournisseur est pour " + cf.pr);
+    if (!S.mv[(jeton || "") + "-" + i] && entreeDejaSaisie(ref, q, date || today(), doc)) errs.push(artNom(ref) + " : cette réception est déjà enregistrée. S'il s'agit d'une autre livraison, indiquez son numéro de bon");
     if (cf && q > (rel[ref] || 0) + 1e-9) errs.push(artNom(ref) + " : reçu (" + fq(ref, q) + ") supérieur au reliquat de la commande (" + fq(ref, rel[ref] || 0) + ")");
     ops.push({ref:ref, q:q, id:(jeton || nid("K")) + "-" + i});
   });
@@ -2195,20 +2325,41 @@ function enregistrerReception(cfId, date, doc, qs, jeton){
 function enregistrerAjustement(type, ref, q, date, motif){
   if (!S.mat[ref]) throw new Error("Choisissez l'article.");
   if (!cleanTxt(motif)) throw new Error("Le motif est obligatoire.");
-  var p = physiques()[ref] || 0, id = nid("K"), t, qq;
-  if (type === "P"){ if (!(q > 0)) throw new Error("Quantité perdue manquante."); t = "P"; qq = r2(q); }
-  else if (type === "I"){ if (!(q >= 0)) throw new Error("Quantité comptée manquante."); t = "A"; qq = r2(q - p); if (!qq) throw new Error("Aucun écart : le stock est déjà de " + fq(ref, p) + "."); motif = "Inventaire (compté " + fq(ref, q) + ") — " + motif; }
-  else { if (!q) throw new Error("Quantité manquante (+ ou −)."); t = "A"; qq = r2(q); }
-  stkEcrire("mv", id, {id:id, d:date || today(), t:t, ref:ref, q:qq, doc:"", motif:motif, u:utilisateur(), ts:Date.now()});
+  var pr = propDe(ref), p = physProprio()[ref] || 0, iv = quarProprio()[ref] || 0, lib = dispoPourLot("")[ref] || 0, id = nid("K"), t, qq, st = "";
+  if (type === "P"){ if (!(q > 0)) throw new Error("Quantité perdue manquante."); t = "P"; qq = rU(ref, q); if (qq > lib + 1e-6) throw new Error("Quantité supérieure au disponible de " + pr + " (" + fq(ref, Math.max(0, lib)) + ")."); }
+  else if (type === "I"){ if (!(q >= 0)) throw new Error("Quantité comptée manquante."); if (q < iv) throw new Error("Le compté est inférieur à la quarantaine (" + fq(ref, iv) + ") : libérez-la d'abord."); t = "A"; st = "inventaire"; qq = rU(ref, q - p); if (!qq) throw new Error("Aucun écart : le stock " + pr + " est déjà de " + fq(ref, p) + "."); motif = "Inventaire (compté " + fq(ref, q) + ", théorique " + fq(ref, p) + ") — " + motif; }
+  else { if (!q) throw new Error("Quantité manquante (+ ou −)."); t = "A"; st = "correction"; qq = rU(ref, q); if (qq < 0 && -qq > p - iv + 1e-6) throw new Error("L'ajustement rendrait le stock " + pr + " négatif (" + fq(ref, p - iv) + " utilisable)."); }
+  stkEcrire("mv", id, {id:id, d:date || today(), t:t, st:st, ref:ref, q:qq, pr:pr, doc:"", motif:motif});
 }
 /* écriture corrective : le mouvement d'origine reste, une écriture inverse l'annule */
 function mvAnnule(id){ return mvListe().some(function(m){ return m.corr === id; }); }
+/* contrôles (23/12/2026) : une annulation ne crée jamais de stock et ne le rend jamais négatif */
+function refusAnnulation(m){
+  if (!m) return "Mouvement introuvable.";
+  if (m.corr) return "Une écriture corrective ne s'annule pas.";
+  if (mvAnnule(m.id)) return "Mouvement déjà annulé.";
+  if (m.t === "V") return "Une réservation ne s'annule pas ici : utilisez « Réserver » ou « Libérer » dans Stock production.";
+  var pr = mvProp(m), ref = m.ref, L = m.lot ? S.lots[m.lot] || {} : {};
+  if (m.lot && (m.t === "S" || m.t === "R") && (L.stkClos || L.closed)) return refusLot(m.lot);
+  var phys = (physParProp()[ref] || {})[pr] || 0, iv = Math.max(0, (indispoParProp()[ref] || {})[pr] || 0), res = pr === propDe(ref) ? reservesTotales()[ref] || 0 : 0;
+  if (m.t === "S"){
+    /* une sortie déjà retournée (en tout ou partie) : le retour s'annule d'abord */
+    var net = mvListe().reduce(function(s, x){ return x.ref !== ref || (x.lot || "") !== (m.lot || "") || (x.et || "") !== (m.et || "") || mvProp(x) !== pr ? s : r4(s + (x.t === "S" ? x.q : x.t === "R" ? -x.q : 0)); }, 0);
+    if (m.q > net + 1e-6) return "Une partie de cette sortie est déjà revenue au magasin : annulez d'abord le retour, puis la sortie.";
+  }
+  if (m.t === "E" || m.t === "R" || (m.t === "A" && m.q > 0)){
+    if (m.q > phys - iv + 1e-6) return "Impossible : " + fq(ref, m.q) + " à retirer, mais il ne reste que " + fq(ref, Math.max(0, phys - iv)) + " utilisable chez " + pr + ". Annulez d'abord les sorties faites depuis.";
+    if (m.q > phys - iv - res + 1e-6) return "Impossible : cette quantité est réservée à une commande. Libérez d'abord la réservation.";
+  }
+  if (m.t === "Q" && m.q > 0 && m.q > iv + 1e-6) return "Cette quarantaine a déjà été libérée.";
+  if (m.t === "Q" && m.q < 0 && -m.q > phys - iv - res + 1e-6) return "La quantité libérée a déjà été utilisée ou réservée.";
+  return "";
+}
 function annulerMouvement(id, motif){
-  var m = S.mv[id]; if (!m) throw new Error("Mouvement introuvable.");
-  if (m.corr) throw new Error("Une écriture corrective ne s'annule pas.");
-  if (mvAnnule(id)) throw new Error("Mouvement déjà annulé.");
+  var m = S.mv[id], ref = refusAnnulation(m); if (ref) throw new Error(ref);
+  if (!cleanTxt(motif)) throw new Error("Le motif de l'annulation est obligatoire.");
   if (m.t === "E" && m.cf){ var r = cfRecu({id:m.cf})[m.ref] || 0; if (r < m.q) throw new Error("Incohérence de réception."); }
-  var nid2 = id + "-X", c = JSON.parse(JSON.stringify(m)); c.id = nid2; c.q = -m.q; c.corr = id; c.d = today(); c.motif = "Annulation : " + (cleanTxt(motif) || "erreur de saisie"); c.u = utilisateur(); c.ts = Date.now();
+  var nid2 = id + "-X", c = JSON.parse(JSON.stringify(m)); c.id = nid2; c.q = -m.q; c.corr = id; c.pr = mvProp(m); c.d = today(); delete c.h; c.motif = "Annulation : " + cleanTxt(motif); c.u = utilisateur(); c.ts = Date.now();
   stkEcrire("mv", nid2, c);
   if (m.t === "E" && m.cf && S.cf[m.cf] && S.cf[m.cf].st === "soldee" && S.cf[m.cf].solde){ var c2 = JSON.parse(JSON.stringify(S.cf[m.cf])); if (Object.keys(cfReliquats(c2)).length){ c2.st = "commandee"; delete c2.solde; stkEcrire("cf", c2.id, c2); } }
 }
@@ -2522,13 +2673,17 @@ function excelBonCommande(cf){
   gset(g, r, 0, "Pour " + e.nom + " — signature et cachet", {sz:9, al:"l"}); gmerge(g, r, 0, r, 2); gset(g, r, 3, "Bon pour accord du fournisseur — signature et cachet", {sz:9, al:"l"}); gmerge(g, r, 3, r, 5);
   saveFile(nomFichier("Bon_de_commande_" + cf.num + "_" + cf.fourn) + ".xlsx", xlsxBuild([{name:"Bon de commande", grid:g, first:1}]));
 }
+/* besoin d'achat, par article donc par propriétaire (23/12/2026) :
+   besoins de production restant à sortir + stock minimum − stock utilisable (physique − quarantaine) − déjà commandé.
+   Les réservations ne sont pas déduites : elles couvrent les mêmes besoins. Rien n'est commandé automatiquement. */
 function propositionsAchat(E){
   var o = {};
   E.arts.forEach(function(a){
-    var q = r2(a.res + a.seuil - a.phys - a.att); if (q <= 0) return;
-    var f = a.fourn || "Fournisseur à préciser", cond = +((S.sp[a.ref] || {}).cond) || 0;
+    if (!S.mat[a.ref] || (S.sp[a.ref] || {}).inactif) return;
+    var brut = r4(a.besoinRest + a.seuil - a.util - a.att), q = rU(a.ref, brut); if (q <= 0) return;
+    var f = a.fourn || "Fournisseur à préciser", cond = +((S.sp[a.ref] || {}).cond) || 0, k = a.pr + "|" + f;
     if (cond > 0) q = r2(Math.ceil(q / cond - 1e-9) * cond);
-    (o[f] = o[f] || []).push({ref:a.ref, q:q, manque:a.manque});
+    (o[k] = o[k] || []).push({ref:a.ref, pr:a.pr, fourn:f, q:q, net:rU(a.ref, brut), manque:a.manque, besoin:a.besoinRest, seuil:a.seuil, util:a.util, att:a.att});
   });
   return o;
 }
@@ -3177,7 +3332,7 @@ var EXO_FICHE = [
 function ficheExoDonnees(lot){
   var lignes = S.lines.filter(function(l){ return l.lot === lot && estExo(l); }), cmd = 0, prod = 0, cons = {}, besoin = {};   /* sans les brassières (15/12/2026) */
   lignes.forEach(function(l){
-    var c = cutQty(l.qty, l.model); cmd += l.qty; prod += c;
+    var c = cutQty(l.qty, l.model, l.lot); cmd += l.qty; prod += c;
     bomLignes(l.lib, l.size).forEach(function(b){ if (!(b.ref in cons)) cons[b.ref] = b.q; besoin[b.ref] = (besoin[b.ref] || 0) + c * b.q; });
   });
   var reel = stockDispo() ? sortiesLot(lot) : null, vus = {}, groupes = EXO_FICHE.map(function(G){
@@ -3242,7 +3397,7 @@ function majBrassiere(){
 function ficheBraDonnees(lot){
   var lignes = S.lines.filter(function(l){ return l.lot === lot && estBra(l); }), cmd = 0, prod = 0, parMod = {}, besoin = {}, ordre = [];
   lignes.forEach(function(l){
-    var c = cutQty(l.qty, l.model), m = String(l.lib).replace(/^BRASSI[EÈ]RE\s*/i, "") || l.lib; cmd += l.qty; prod += c;
+    var c = cutQty(l.qty, l.model, l.lot), m = String(l.lib).replace(/^BRASSI[EÈ]RE\s*/i, "") || l.lib; cmd += l.qty; prod += c;
     var pm = parMod[m] || (parMod[m] = {cmd:0, prod:0}); pm.cmd += l.qty; pm.prod += c;
     var tis = 0;
     bomLignes(l.lib, l.size).forEach(function(b){ var q = c * b.q; if (b.ref === BRA_TISSU) tis += q; if (!(b.ref in besoin)) ordre.push(b.ref); besoin[b.ref] = (besoin[b.ref] || 0) + q; });
@@ -3425,7 +3580,7 @@ function corrigerPassages(v, lot, rows, stage, prevS, names){
   var tot = stageTotals(), ncT = ncTotals(), F = ui.fcv || (ui.fcv = {}), pl = "", tb = el("tbody"), inputs = [];
   function lire(){ var vals = {}; Object.keys(F).forEach(function(k){ var id = k.slice(0, -1), c = k.slice(-1); (vals[id] = vals[id] || {})[c] = F[k]; }); return vals; }
   rows.forEach(function(l){
-    var t = tot[l.id] || {}, n = ncT[l.id] || {}, base = prevS ? (t[prevS] || 0) : cutQty(l.qty, l.model), dq = t[stage] || 0, dn = n[stage] || 0;
+    var t = tot[l.id] || {}, n = ncT[l.id] || {}, base = prevS ? (t[prevS] || 0) : cutQty(l.qty, l.model, l.lot), dq = t[stage] || 0, dn = n[stage] || 0;
     if (!base && !dq && !dn) return;   /* rien d'arrivé ni de passé : rien à corriger */
     var lk = l.lib + "|" + l.client; if (lk !== pl){ pl = lk; tb.appendChild(el("tr", {class:"gh"}, el("td", {colspan:"4", text:l.lib + " · " + l.client}))); }
     function champ(c, val0){
@@ -3669,7 +3824,7 @@ function stagePrev(stage){ var i = STG_KEYS.indexOf(stage); return i > 0 ? STG_K
 function sumStates(lines, tot){
   var ncT = ncTotals(), c2 = ch2Totals(), A = {q:0, cut:0, ord:0, rest:0, restProd:0, ch2:0, t:{}, sv:[], nc:{}, ncTot:0}, i; STG_KEYS.forEach(function(k){ A.t[k] = 0; A.nc[k] = 0; }); for (i = 0; i <= STG_KEYS.length; i++) A.sv.push(0);
   lines.forEach(function(l){
-    var t = tot[l.id] || {}, n = ncT[l.id] || {}, ord = cutQty(l.qty, l.model), eff = l.cc ? (t.cp || 0) + (n.cp || 0) : ord;
+    var t = tot[l.id] || {}, n = ncT[l.id] || {}, ord = cutQty(l.qty, l.model, l.lot), eff = l.cc ? (t.cp || 0) + (n.cp || 0) : ord;
     var qc = qteCmd(l, c2); A.q += qc; A.ch2 += c2[l.id] || 0; A.ord += ord; A.cut += eff; A.rest += Math.max(0, qc - (t.exp || 0));
     /* reste à produire (règle du 16/11/2026, comme l'état de commande) : commandée − (contrôlée, emballée ou expédiée) */
     A.restProd += Math.max(0, qc - Math.max(t.ctl || 0, t.emb || 0, t.exp || 0));
@@ -3774,7 +3929,7 @@ function vFlux(v){
   var ncT = ncTotals(), inputs = [], pl = "", tb = el("tbody"), items = [], capped = stage !== "cp";
   var XR = VUE === "gadh" && stage === "ret";   /* fiche retours GADH : on voit aussi la commande et la coupe (06/12/2026) */
   rows.forEach(function(l){
-    var t = tot[l.id] || {}, n = ncT[l.id] || {}, base = prevS ? (t[prevS] || 0) : cutQty(l.qty, l.model), done = (t[stage] || 0) + (n[stage] || 0);
+    var t = tot[l.id] || {}, n = ncT[l.id] || {}, base = prevS ? (t[prevS] || 0) : cutQty(l.qty, l.model, l.lot), done = (t[stage] || 0) + (n[stage] || 0);
     items.push({l:l, base:base, done:done, disp:(!prevS && l.cc) ? 0 : Math.max(0, base - done), cmd:l.qty || 0, cp:t.cp || 0});
   });
   /* Tableau façon Excel : ligne de titres figée, une ligne de total par modèle (mise à jour pendant la saisie),
@@ -5537,7 +5692,7 @@ function sxItems(stage, rows){
   var tot = stageTotals(), ncT = ncTotals(), prev = SX_PREV[stage], auto = SX_AUTO[stage];
   return rows.map(function(l){
     var t = tot[l.id] || {}, n = ncT[l.id] || {};
-    var base = prev ? (t[prev] || 0) - (auto ? (n[auto] || 0) : 0) : cutQty(l.qty, l.model), done = (t[stage] || 0) + (n[stage] || 0);
+    var base = prev ? (t[prev] || 0) - (auto ? (n[auto] || 0) : 0) : cutQty(l.qty, l.model, l.lot), done = (t[stage] || 0) + (n[stage] || 0);
     return {l:l, base:base, done:done, fait:t[stage] || 0, disp:(!prev && l.cc) ? 0 : Math.max(0, base - done), key:l.id + stage};
   });
 }
@@ -5920,7 +6075,7 @@ function sxModifCard(v, lot, rows, st){
     el("p", {class:"mut", style:"margin:0 0 8px", text:"Changez la quantité validée (pièces bonnes) taille par taille, puis enregistrez. Une étape ne peut pas descendre sous l'étape suivante : corrigez d'abord l'étape suivante si besoin." + (st === "ret" ? " La confection suit automatiquement." : "")}));
   var fmm = {}; FM.forEach(function(m){ fmm[m[0]] = m; });
   var gk = {}, groups = [];
-  rows.forEach(function(l){ var t = tot[l.id] || {}; if (!t[st] && !(st === "cp" ? cutQty(l.qty, l.model) : 0) && !(SX_PREV[st] && t[SX_PREV[st]])) return; var k = l.lib + "|" + l.client; if (!gk[k]){ gk[k] = {l:l, ls:[]}; groups.push(gk[k]); } gk[k].ls.push(l); });
+  rows.forEach(function(l){ var t = tot[l.id] || {}; if (!t[st] && !(st === "cp" ? cutQty(l.qty, l.model, l.lot) : 0) && !(SX_PREV[st] && t[SX_PREV[st]])) return; var k = l.lib + "|" + l.client; if (!gk[k]){ gk[k] = {l:l, ls:[]}; groups.push(gk[k]); } gk[k].ls.push(l); });
   var ins = {};
   groups.forEach(function(gr){
     var m = fmm[gr.l.lib], card = el("div", {class:"sx-art"});

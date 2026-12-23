@@ -295,7 +295,7 @@ function s2Fiche(v, ref0){
         var ref = neuf ? slugRef(iRef.value) : ref0;
         if (!ref) throw new Error("Code article obligatoire.");
         if (neuf && S.mat[ref]) throw new Error("Le code " + ref + " existe déjà.");
-        var des = cleanTxt(iDes.value), u = cleanTxt(iU.value);
+        var des = cleanTxt(iDes.value).toLocaleUpperCase("fr-FR"), u = cleanTxt(iU.value);   /* désignations en MAJUSCULES (23/12/2026) */
         if (!des) throw new Error("Désignation obligatoire."); if (!u) throw new Error("Unité obligatoire.");
         if (nbMv && u !== S.mat[ref][2]) throw new Error("Unité figée (mouvements existants).");
         var mn = numStk(iMin.value), mx = numStk(iMax.value); if (mx && mn && mx < mn) throw new Error("Le stock maximum est inférieur au minimum.");
@@ -308,6 +308,7 @@ function s2Fiche(v, ref0){
         Object.keys(sp).forEach(function(k){ var x = sp[k]; if (!x || (Array.isArray(x) && !x.length) || (typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)) delete sp[k]; });
         if (JSON.stringify(sp) !== JSON.stringify(S.sp[ref] || {})) stkEcrire("sp", ref, Object.keys(sp).length ? sp : null);
         var old = S.mat[ref] || [], rec = [des, iCat.value, u]; if (old[3]) rec.push(old[3]);
+        else if (old[1] === "Tissu" && old[0] && old[0] !== des && old[0].toLocaleUpperCase("fr-FR") === des) rec.push(old[0]);   /* passage en majuscules : le nom de coupe reste lié */
         S.mat[ref] = rec; ui.stEdit = null; ui.s2Voir = ref;
       }, "Article enregistré");
     }})));
@@ -487,7 +488,7 @@ function s2Production(v){
   c.appendChild(el("div", {class:"s2-cmd-etat"}, E.cmd.map(function(x){ return el("button", {class:"s2-pill " + (x.ok ? "ok" : "bad") + (x.lot === lot ? " on" : ""), text:x.lot + (x.ok ? " ✓" : " · " + x.manque.length + " manque"), onclick:function(){ ui.s2Lot = x.lot; render(true); }}); })));
   /* état de la commande : coefficients, quantités, clôture */
   var cf = coefFige(lot), npc = S.lines.filter(function(l){ return l.lot === lot; }).reduce(function(t, l){ return t + (+l.qty || 0); }, 0);
-  var ncut = S.lines.filter(function(l){ return l.lot === lot; }).reduce(function(t, l){ return t + cutQty(l.qty, l.model); }, 0);
+  var ncut = S.lines.filter(function(l){ return l.lot === lot; }).reduce(function(t, l){ return t + cutQty(l.qty, l.model, l.lot); }, 0);
   c.appendChild(el("div", {class:"s2-info"}, el("b", {text:lot}), " · " + fmt(npc, 0) + " pièces commandées · " + fmt(ncut, 0) + " à couper (marge comprise) · validée le " + dmy(L.ready || "") +
     (cf ? " · coefficients figés le " + dmy(cf.d) : " · coefficients : nomenclature actuelle") + (L.stkClos ? " · consommation clôturée le " + dmy(L.stkClos.d) : L.closed ? " · commande clôturée" : "")));
   var B = besoinsCommande(lot);
