@@ -1,6 +1,6 @@
 // GTM Groupe — Service Worker
 // Version : change à chaque publication (outil : node outils/version-fichiers.js --version).
-const CACHE_NAME = 'groupe-v448';
+const CACHE_NAME = 'groupe-v449';
 
 // Fichiers de l'application et leur empreinte (contenu), tenues à jour par outils/version-fichiers.js
 // (un test vérifie qu'elles correspondent aux fichiers). Tous mis en cache à l'installation, pour que
@@ -15,7 +15,7 @@ const FICHIERS = {
   './mgt-pdf-jspdf.js': 'abf9c35c118f',
   './mgt-pdf-autotable.js': '9b2afafc7bb0',
   './liste-choix.js': '8875f7a94ec6',
-  './suivi-commandes.html': 'b0e259c96b00',
+  './suivi-commandes.html': '91ed4d02e981',
   './vendor/xlsx.full.min.js': 'cc015130aa85',
   './icon-192.png': 'b65bab5d7045',
   './icon-512.png': '50236579953f',
@@ -37,8 +37,8 @@ const FICHIERS = {
   './affichage-module.js': '5126d322ee44',
   './suivi-exports.js': 'c024bcc8f118',
   './suivi-pilotage.js': '106c3735d42a',
-  './stock-tek.js': '831f25970919',
-  './stock-tek.css': 'dcc452f970e5',
+  './stock-tek.js': 'dcde949cb1f8',
+  './stock-tek.css': '8ac3eba1d4f7',
   './stock-docs.js': '82d1fc21ce9c',
   './logo-tek.jpg': '2e940329f287',
   './ordre-modeles.js': '55ec6e55c7cf',
@@ -51,7 +51,7 @@ const FICHIERS = {
   './prod-module.js': '2144a06eec61',
   './commandes-module.js': '7466d1f56028',
   './groupe-module.js': '1c55cbc61db4',
-  './suivi-module.js': '32ceb1e37d27',
+  './suivi-module.js': '51f1bb5f860c',
   './assistant-reponses.js': '63ddd41c96da',
   './assistant-ia-module.js': 'c43c9d42bb4c',
   './pointeuse-module.js': '2798f5b1afb3',
@@ -116,7 +116,7 @@ const FICHIERS = {
   './suivi-refonte.css': 'ec89f85dec91',
   './app/principal-01.js': '9e13a61908f1',
   './suivi-cmd/suivi-01.js': 'a10b4b67667a',
-  './suivi-cmd/suivi-02.js': 'a4aaeb41d6d6',
+  './suivi-cmd/suivi-02.js': '01a04a2fc676',
   './mgt-crm/mgt-v471-a7-tete.js': 'c4ebbbfa38e8',
   './mgt-crm/crm-02.js': 'dfc8e954c89a',
   './mgt-crm/crm-03.js': 'b76949feec5f',
@@ -196,8 +196,9 @@ const FICHIERS = {
   './mgt-crm/mgt-v471-a4-js.js': '145fd9425dc4',
   './mgt-crm/mgt-v471-a3-js.js': 'd8df6383dcfa',
   './mgt-crm/mgt-v471-a6-js.js': '9f099ee9da7e',
-  './stock-inventaire.js': 'b54e5c906e8c',
-  './fusion-donnees.js': 'a7a30829b210'
+  './stock-inventaire.js': 'a81b77e5bca3',
+  './fusion-donnees.js': 'a7a30829b210',
+  './stock-tableau.js': '2a8633e7cfff'
 };
 const APP_SHELL = Object.keys(FICHIERS);
 const MANIFESTE = './__fichiers-installes.json';

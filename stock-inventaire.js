@@ -433,7 +433,7 @@ function invExcelComparaison(I){
 function invLignesComptage(f){
   f = f || {};
   return stockLignes().filter(function(l){ return l.actif && (!f.cat || l.cat === f.cat) && (!f.pr || l.pr === f.pr) && (!f.empl || l.empl === f.empl); })
-    .sort(function(a, b){ return stkCats().indexOf(a.cat) - stkCats().indexOf(b.cat) || (a.des < b.des ? -1 : 1) || (a.pr < b.pr ? -1 : 1); });
+    .sort(function(a, b){ var o = function(l){ return TB_FAM[l.pr].findIndex(function(x){ return x[0] === tbFamille(l.ref, l.pr); }); }; return (a.pr < b.pr ? -1 : a.pr > b.pr ? 1 : 0) || o(a) - o(b) || (a.des < b.des ? -1 : 1); });   /* même ordre que l'état du stock */
 }
 /* une feuille par propriétaire : TEK-TREND et PERCKO ne sont jamais mélangés (23/12/2026) */
 function invGrilleComptage(L, pr, f){
@@ -461,12 +461,12 @@ function invCompter(v){
   c.appendChild(row);
   var L = invLignesComptage(f), cle = function(l){ return l.ref + "|" + l.pr; }, saisis = Object.keys(B).filter(function(k){ return B[k] !== "" && B[k] !== null; });
   c.appendChild(el("p", {class:"mut", text:L.length + " article(s) · " + saisis.length + " compté(s) en cours sur cet appareil. Saisissez la quantité réellement comptée ; laissez vide ce qui n'est pas compté."}));
-  c.appendChild(L.length ? tableS2([["Article"], ["Propriétaire"], ["Emplacement"], ["Théorique", "n"], ["Compté", "n"], ["Écart", "n"]], L.map(function(l){
+  c.appendChild(L.length ? tbTable([["Réf. article", ""], ["Désignation", ""], ["Unité", ""], ["Théorique", "n"], ["Compté", "n"], ["Écart", "n"]], tbRanger(L), function(l){
     var k = cle(l), i = el("input", {type:"number", inputmode:"decimal", step:"any", min:"0", value:B[k] == null ? "" : B[k], class:"s2-inv-q"}), ec = el("span");
     var maj = function(){ var q = invNum(i.value); ec.textContent = q === null || isNaN(q) ? "" : (r2(q - l.phys) > 0 ? "+" : "") + fmt(r2(q - l.phys), 2); ec.className = q !== null && r2(q - l.phys) ? "b" : ""; };
     i.addEventListener("input", function(){ var b = invBrouillon(); if (i.value === "") delete b[k]; else b[k] = i.value; invBrouillonEcrire(b); maj(); }); maj();
-    return el("tr", null, tdS2(el("span", null, el("b", {text:l.des}), el("small", {text:l.ref}))), tdS2(propBadge(l.pr)), tdS2(l.empl), tdS2(qS2(l.ref, l.phys), "n"), tdS2(i, "n"), tdS2(ec, "n"));
-  }), "s2-inv") : videS2("Aucun article pour ces filtres."));
+    return el("tr", {"data-q":l.ref + " " + l.des}, tdS2(l.ref, "code"), tdS2(el("b", {text:l.des})), tdS2(l.u), tdS2(qS2(l.ref, l.phys), "n"), tdS2(i, "n"), tdS2(ec, "n"));
+  }, null, "tbx-cpt") : videS2("Aucun article pour ces filtres."));
   if (!lectureSeule()) c.appendChild(el("div", {class:"actions s2-pied-f"}, el("button", {class:"btn sec", text:"Effacer la saisie", onclick:function(){ invBrouillonEcrire({}); render(true); }}),
     el("button", {class:"btn", text:"Valider le comptage…", onclick:function(){
       var b = invBrouillon(), Ls = stockLignes(), lignes = [];
