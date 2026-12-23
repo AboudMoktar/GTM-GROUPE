@@ -297,7 +297,7 @@ function s2Fiche(v, ref0){
   var iDes = el("input", {type:"text", value:m0[0]});
   var iCat = sel(stkCats().map(function(x){ return [x, x]; }), m0[1] || "Accessoire");
   var iSf = el("input", {type:"text", value:sp0.sfam || "", list:"s2-dl-sf"});
-  var iProp = sel(PROPRIETAIRES.map(function(x){ return [x, x]; }), sp0.prop === "PERCKO" ? "PERCKO" : "TEK-TREND");
+  var iProp = sel((!neuf && propDefini(ref0) ? [] : [["", "— à choisir —"]]).concat(PROPRIETAIRES.map(function(x){ return [x, x]; })), !neuf && propDefini(ref0) ? sp0.prop : "");   /* jamais choisi d'office (23/12/2026) */
   var iU = el("input", {type:"text", value:m0[2], list:"s2-dl-u"}); if (nbMv){ iU.disabled = true; iU.title = "Unité figée : l'article a déjà des mouvements"; }
   var iRF = el("input", {type:"text", value:sp0.refF || ""}), iF = el("input", {type:"text", value:sp0.fourn || ""}), iCb = el("input", {type:"text", value:sp0.cb || "", placeholder:"facultatif"});
   var iMin = el("input", {type:"number", inputmode:"decimal", step:"0.01", value:sp0.seuil || ""}), iMax = el("input", {type:"number", inputmode:"decimal", step:"0.01", value:sp0.smax || "", placeholder:"facultatif"});
@@ -311,7 +311,7 @@ function s2Fiche(v, ref0){
   function majCar(){ gCar.innerHTML = ""; (CAR_PAR_CAT[iCat.value] || []).forEach(function(k){ iCar[k] = iCar[k] || el("input", {type:"text", value:car0[k] || ""}); gCar.appendChild(champ(CAR_LIB[k], iCar[k])); }); gCar.hidden = !gCar.children.length; }
   iCat.addEventListener("change", majCar);
   var iMP = el("input", {type:"text", placeholder:"obligatoire"}), wMP = champ("Motif du changement de propriétaire", iMP, "aucun stock n'est transféré ; les anciens mouvements gardent leur propriétaire");
-  function majPrix(){ wPrix.hidden = iProp.value !== "TEK-TREND"; wMP.hidden = neuf || iProp.value === propDe(ref0); }
+  function majPrix(){ wPrix.hidden = iProp.value !== "TEK-TREND"; wMP.hidden = neuf || !iProp.value || iProp.value === propDe(ref0) || (!nbMv && !propDefini(ref0)); }
   var wPrix = champ("Prix d'achat (par unité)", iP, "articles TEK-TREND seulement"); iProp.addEventListener("change", majPrix);
   c.appendChild(liste("s2-dl-sf", sortedUnique(Object.keys(S.sp).map(function(r){ return (S.sp[r] || {}).sfam; }).filter(Boolean)))); c.appendChild(liste("s2-dl-u", stkUnites())); c.appendChild(liste("s2-dl-e", stkEmps()));
   c.appendChild(el("h4", {class:"s2-sous", text:"Identification"}));
@@ -325,7 +325,8 @@ function s2Fiche(v, ref0){
   majCar(); majPrix();
   c.appendChild(el("div", {class:"actions s2-pied-f"}, el("button", {class:"btn sec", text:"Annuler", onclick:function(){ ui.stEdit = null; render(); }}),
     el("button", {class:"btn", text:"✔ Enregistrer l'article", onclick:function(){
-      commit(function(){
+      ui.gardeForm = true;   /* en cas d'erreur, la saisie reste à l'écran */
+      try { commit(function(){
         var ref = neuf ? slugRef(iRef.value) : ref0;
         if (!ref) throw new Error("Code article obligatoire.");
         if (neuf && S.mat[ref]) throw new Error("Le code " + ref + " existe déjà.");
@@ -337,17 +338,18 @@ function s2Fiche(v, ref0){
         /* on GARDE les autres réglages de l'article (familles produit, conditionnement, délai…) */
         var sp = JSON.parse(JSON.stringify(S.sp[ref] || {}));
         Object.assign(sp, {prop:iProp.value, sfam:cleanTxt(iSf.value), fourn:cleanTxt(iF.value), refF:cleanTxt(iRF.value), cb:cleanTxt(iCb.value), seuil:mn || 0, smax:mx || 0, empl:cleanTxt(iE.value),
-          prix:iProp.value === "TEK-TREND" ? numStk(iP.value) || 0 : 0, car:car, docs:cleanTxt(iDocs.value), inactif:!iAct.checked,
+          prix:iProp.value === "TEK-TREND" ? numStk(iP.value) || 0 : iProp.value ? 0 : sp0.prix || 0, car:car, docs:cleanTxt(iDocs.value), inactif:!iAct.checked,
           cond:numStk(iCond.value) || 0, delai:Math.round(numStk(iDel.value)) || 0, clientVisible:!!iCv.checked, pfam:pfamArr(ref).filter(function(f){ return PERCKO_FAMILLES.indexOf(f) < 0; }).concat(famCheckboxesValeurs(idF, "s2-fam-"))});
         Object.keys(sp).forEach(function(k){ var x = sp[k]; if (!x || (Array.isArray(x) && !x.length) || (typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)) delete sp[k]; });
-        var mp = cleanTxt(iMP.value); if (!neuf && (S.sp[ref] || {}).prop !== iProp.value) Object.assign(sp, changementProp(ref, iProp.value, mp));
+        var mp = cleanTxt(iMP.value); if (neuf && !iProp.value) throw new Error("Choisissez le propriétaire : PERCKO ou TEK-TREND.");
+        if (!neuf && iProp.value && (S.sp[ref] || {}).prop !== iProp.value) Object.assign(sp, changementProp(ref, iProp.value, mp));
         if (neuf && Object.keys(S.mat).some(function(r){ return S.mat[r][0].toLocaleUpperCase("fr-FR") === des && propDe(r) === iProp.value; })) throw new Error("Un article " + iProp.value + " porte déjà la désignation « " + des + " ».");
         var old = S.mat[ref] || [], rec = [des, iCat.value, u]; if (old[3]) rec.push(old[3]);
         else if (old[1] === "Tissu" && old[0] && old[0] !== des && old[0].toLocaleUpperCase("fr-FR") === des) rec.push(old[0]);   /* passage en majuscules : le nom de coupe reste lié */
         matEcrire(ref, rec, mp);
         if (JSON.stringify(sp) !== JSON.stringify(S.sp[ref] || {})) spEcrire(ref, Object.keys(sp).length ? sp : null, mp);
         ui.stEdit = null; ui.s2Voir = ref;
-      }, "Article enregistré");
+      }, "Article enregistré"); } finally { ui.gardeForm = false; }
     }})));
   v.appendChild(c);
 }
