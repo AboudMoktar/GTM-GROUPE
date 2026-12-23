@@ -272,6 +272,7 @@ function validerExport(e){
   checkMoves(nm, anciensDe(e.id));
   S.moves = S.moves.filter(function(m){ return m.ct !== e.id; }).concat(nm);
   e.st = "fini"; e.dv = today();
+  if (typeof douaneAValider === "function") douaneAValider(e);   /* fiche de consommation douane figée à la validation (23/12/2026) */
 }
 /* Validation sans blocage (12/12/2026, demande de l'utilisateur) : des pièces bien présentes dans les cartons mais
    que le suivi ne compte plus « emballées » (ex. reliquat d'un lot précédent déjà soldé, export du 21/11 au-delà

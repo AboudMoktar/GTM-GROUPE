@@ -271,34 +271,17 @@ window.addEventListener("pagehide", flushNow);
 window.addEventListener("beforeunload", flushNow);
 document.addEventListener("visibilitychange", function(){ if (document.visibilityState === "hidden") flushNow(); });
 function persist(){ try { normaliserAssemblage(); } catch (e) { console.error(e); } dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(function(){ saving = saving.then(flush).then(function(){ dirty = false; }).catch(function(e){ toast("Enregistrement impossible : " + (e && e.message || e)); }); }, 500); }
-/* fusion à trois : base = dernière version lue ici, moi = version de cet écran, srv = version actuelle. Seuls les
-   éléments modifiés ici remplacent ceux du serveur ; les listes dont chaque élément a un « id » sont fusionnées par élément. */
-function fusion3(base, moi, srv, prof){
-  var J = JSON.stringify, carte = function(x){ return x && typeof x === "object" && !Array.isArray(x); };
-  if (J(moi) === J(base)) return srv;
-  if (J(srv) === J(base) || prof < 0) return moi;
-  if (carte(moi) && carte(srv)){
-    var b = carte(base) ? base : {}, o = {};
-    sortedUnique(Object.keys(srv).concat(Object.keys(moi))).forEach(function(k){ var v = fusion3(b[k], moi[k], srv[k], prof - 1); if (v !== undefined) o[k] = v; });
-    return o;
-  }
-  var ids = function(l){ return Array.isArray(l) && l.every(function(x){ return x && typeof x === "object" && x.id; }); };
-  if (ids(moi) && ids(srv) && (base === undefined || ids(base))){
-    var idx = function(l){ var m = {}; (l || []).forEach(function(x){ m[x.id] = x; }); return m; }, B = idx(base), M = idx(moi), R = idx(srv), out = [];
-    moi.concat(srv.filter(function(x){ return !M[x.id]; })).forEach(function(x){ var v = fusion3(B[x.id], M[x.id], R[x.id], prof - 1); if (v !== undefined) out.push(v); });
-    return out;
-  }
-  return moi;
-}
 function flush(){
   var want = desiredDocs(), ops = [];
   if (HOST){
     var ch = {}, n = 0, srv = null, fusionne = false;
     Object.keys(want).forEach(function(id){ var js = JSON.stringify(want[id]); if (lastSaved[id] === js) return;
       if (id === "cfg" && VUE === "gadh" && lastSaved.cfg) return;   /* la GADH n'écrit jamais les articles, nomenclatures et commandes de TEK-TREND */
-      /* données plus récentes reçues d'un autre appareil depuis l'ouverture : on n'écrase que ce qui a été changé ici (23/12/2026) */
-      srv = srv || HOST.lireDocs(); var sj = srv[id] ? JSON.stringify(srv[id]) : "";
-      if (lastSaved[id] && sj && sj !== lastSaved[id]){ want[id] = fusion3(JSON.parse(lastSaved[id]), JSON.parse(js), JSON.parse(sj), 3); js = JSON.stringify(want[id]); fusionne = true; }
+      /* articles, nomenclatures, commandes : si un autre appareil les a changés depuis, seuls les éléments changés ici sont repris (fusion-donnees.js, 23/12/2026) */
+      if (id === "cfg" && lastSaved.cfg){
+        srv = HOST.lireDocs().cfg; var b0 = JSON.parse(lastSaved.cfg);
+        if (srv && !gtmMemeDonnee(srv, b0)){ want.cfg = gtmFusion3(b0, JSON.parse(js), srv); js = JSON.stringify(want.cfg); fusionne = true; }
+      }
       ch[id] = want[id]; lastSaved[id] = js; n++; });
     if (fusionne) setTimeout(function(){ if (!dirty && !ui.pend){ loadHost(); render(true); } }, 0);
     Object.keys(lastSaved).forEach(function(id){ if (!(id in want)){ ch[id] = null; delete lastSaved[id]; n++; } });
@@ -380,8 +363,7 @@ function cfgOptions(d){
   S.ajouts = JSON.parse(JSON.stringify(d.ajouts || {}));
 }
 function loadHost(){
-  var docs = Object.assign({}, HOST.lireDocs());
-  if (docs.cfg) docs.cfg = JSON.parse(JSON.stringify(docs.cfg));   /* copie : l'écran ne modifie jamais directement les données reçues du serveur */
+  var docs = HOST.lireDocs();
   lastSaved = {}; Object.keys(docs).forEach(function(id){ lastSaved[id] = JSON.stringify(docs[id]); });
   defaults(); if (Object.keys(docs).length) applyDocs(docs); if (!docs.cfg) defaults();
   chargerStock();
@@ -1350,8 +1332,16 @@ function rattacherExports(){
   if (r.n) persist();
   return (r.n ? " · " + fmt(r.n) + " pièce(s) d'export rattachée(s)" : "") + (r.err.length ? " · à rattacher à la main : " + r.err.join(", ") : "");
 }
+/* avant chaque enregistrement : relire les données les plus récentes connues de GTM (mouvements, fiches ; dans la Gestion de
+   stock, aussi les articles et les commandes). Les contrôles de stock portent ainsi toujours sur l'état actuel. */
+function docsChanges(){ var docs = HOST.lireDocs(), ids = Object.keys(docs); return !(ids.length === Object.keys(lastSaved).length && ids.every(function(id){ return lastSaved[id] === JSON.stringify(docs[id]); })); }
+function actualiserAvantEcriture(){
+  if (!HOST || VUE === "gadh") return;
+  if (typeof STOCK_VUE !== "undefined" && STOCK_VUE && !dirty && docsChanges()) loadHost(); else chargerStock();
+}
 function commit(fn, okMsg){
   if (lectureSeule()){ toast("Lecture seule : votre profil permet de consulter, pas de modifier."); return false; }
+  try { actualiserAvantEcriture(); } catch (e) { console.error(e); }
   try { fn(); } catch (e) { toast(e.message); var m = document.getElementById("view"); render(true); return false; }
   persist(); if (okMsg) toast(okMsg); render(true); return true;
 }
@@ -2256,7 +2246,7 @@ function etatStock(){
     var a = art(ref), p = phys[ref] || 0, iv = quar[ref] || 0, util = r4(p - iv), rs = res[ref] || 0, at = att[ref] || 0, sp = S.sp[ref] || {}, seuil = +sp.seuil || 0;
     var br = besoinRest[ref] || 0;
     return {ref:ref, des:a.des, fam:a.fam, u:a.u, pr:propDe(ref), phys:p, ind:iv, util:util, res:rs, dispo:r4(util - rs), att:at, manque:r4(Math.max(0, br - util)), prev:r4(util + at - br), besoin:besoinTot[ref] || 0, besoinRest:br,
-      seuil:seuil, sousSeuil:seuil > 0 && util <= seuil, rupture:p <= 0 && (br > 0 || seuil > 0), fourn:sp.fourn || "", delai:+sp.delai || 0};
+      seuil:seuil, sousSeuil:seuil > 0 && r4(util - rs) <= seuil, rupture:p <= 0 && (br > 0 || seuil > 0), fourn:sp.fourn || "", delai:+sp.delai || 0};
   });
   /* commandes : d'abord leurs réservations, puis le stock libre servi dans l'ordre de livraison */
   var reste = {}; Object.keys(phys).forEach(function(r){ reste[r] = Math.max(0, phys[r] - (quar[r] || 0) - (res[r] || 0)); });
@@ -2492,23 +2482,22 @@ function ficheStockImporter(sheets, nomFichierSrc){
   return {importes:importes, inchanges:inchanges, erreurs:erreurs, nonTrouves:ap.nonTrouves};
 }
 
-/* ---------- Stock complet : export de tous les articles pour modification hors-ligne, puis rechargement ----------
-   Contrairement à l'import ci-dessus (réservé aux articles PERCKO, apparié par nom exact), celui-ci couvre
-   TOUS les articles de la nomenclature et s'apparie par Référence (déjà une clé unique et stable) : Propriétaire,
-   Famille(s) produit, Visible client, Fournisseur, Seuil et Stock physique compté sont mis à jour si la colonne
-   est reconnue ; une référence absente de la nomenclature est seulement signalée, jamais créée ou devinée.
-   Désignation / Famille (matière) / Unité restent en lecture seule : ce fichier ne renomme jamais un article. */
-var STOCK_COMPLET_COLS = ["Référence", "Désignation", "Famille matière", "Unité", "Propriétaire", "Famille(s) produit", "Visible client", "Fournisseur", "Seuil", "Stock physique compté", "Conditionnement"];
-function exportStockComplet(){
-  var phys = physiques();
-  var rows = [STOCK_COMPLET_COLS.slice()];
+/* ---------- Stock complet : export de tous les articles, puis rechargement CONTRÔLÉ (refait le 23/12/2026) ----------
+   Le fichier rechargé est d'abord analysé : chaque ligne est reconnue, nouvelle, ambiguë, en double, non reconnue ou en
+   erreur, avec les anciennes et les nouvelles valeurs. Rien n'est écrit avant la validation. Une cellule vide ne change rien.
+   Aucune quantité n'est cochée d'office ; une quantité vide, en texte ou invalide n'est jamais lue comme 0.
+   Chaque import garde les valeurs d'avant (stk_cfg « xls-… ») et peut être restauré. */
+var STOCK_COMPLET_COLS = ["Référence", "Désignation", "Famille matière", "Unité", "Propriétaire", "Famille(s) produit", "Visible client", "Fournisseur", "Seuil", "Stock physique compté", "Conditionnement", "Stock théorique (information)", "Exporté le"];
+function horodatage(){ var d = new Date(), p = function(x){ return String(x).padStart(2, "0"); }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); }
+function stockCompletGrid(){
+  var phys = physProprio(), h = horodatage(), rows = [STOCK_COMPLET_COLS.slice()];
   Object.keys(S.mat).sort(function(a, b){ return artNom(a) < artNom(b) ? -1 : 1; }).forEach(function(ref){
     var m = S.mat[ref], sp = S.sp[ref] || {};
-    rows.push([ref, m[0], m[1], m[2], sp.prop || "", pfamArr(ref).join(", "), sp.clientVisible ? "OUI" : "NON", sp.fourn || "", sp.seuil || "", phys[ref] || 0, sp.cond || ""]);
+    rows.push([ref, m[0], m[1], m[2], sp.prop || "", pfamArr(ref).join(", "), sp.clientVisible ? "OUI" : "NON", sp.fourn || "", sp.seuil || "", "", sp.cond || "", phys[ref] || 0, h]);
   });
-  var g = grilleSimple(rows, [22, 34, 14, 7, 12, 26, 10, 16, 8, 16, 16]); g.landscape = true;
-  saveFile("Stock_complet_" + today().replace(/-/g, "") + ".xlsx", xlsxBuild([{name:"Stock complet", grid:g, first:true}]));
+  var g = grilleSimple(rows, [22, 34, 14, 7, 12, 26, 10, 16, 8, 16, 16, 16, 19]); g.landscape = true; return g;
 }
+function exportStockComplet(){ saveFile("Stock_complet_" + today().replace(/-/g, "") + ".xlsx", xlsxBuild([{name:"Stock complet", grid:stockCompletGrid(), first:true}])); }
 function stockCompletEntete(rows){
   for (var ri = 0; ri < Math.min(5, rows.length); ri++){
     var row = rows[ri] || [], idx = {};
@@ -2519,88 +2508,151 @@ function stockCompletEntete(rows){
   }
   return null;
 }
-function stockCompletImporter(sheets, nomFichierSrc){
-  if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
+var XLS_ST = {ok:["Reconnu", "ok"], identique:["Reconnu, sans changement", "gris"], nouveau:["Nouveau", "info"], ambigu:["Ambigu", "warn"], doublon:["Doublon", "bad"], inconnu:["Non reconnu", "bad"], erreur:["Erreur", "bad"]};
+function stockCompletAnalyser(sheets, nomFichierSrc){
   var feuille = sheets[0]; if (!feuille || !feuille.rows.length) throw new Error("Fichier vide.");
-  var ent = stockCompletEntete(feuille.rows);
-  if (!ent) throw new Error("Colonne « Référence » introuvable dans le fichier.");
-  var idx = ent.idx, motif = "Mise à jour stock complet" + (nomFichierSrc ? " (" + nomFichierSrc + ")" : "");
-  var majFiche = 0, majQte = 0, inchanges = 0, crees = 0, nonReconnus = [], erreurs = [];
-  /* conditionnement : colonne « Conditionnement », ou à défaut une colonne sans titre placée juste après les colonnes connues
-     (ex. « 5000 m / cone ») : le premier nombre est retenu (quantité par rouleau / cône / carton) */
-  var iCond = idx["Conditionnement"];
+  var ent = stockCompletEntete(feuille.rows); if (!ent) throw new Error("Colonne « Référence » introuvable dans le fichier.");
+  var idx = ent.idx, phys = physProprio(), lignes = [], vus = {}, dates = {}, avert = [];
+  var iCond = idx["Conditionnement"];   /* à défaut, colonne sans titre placée juste après les colonnes connues (« 5000 m / cone ») */
   if (iCond === undefined){
     var maxI = -1; Object.keys(idx).forEach(function(k){ if (idx[k] > maxI) maxI = idx[k]; });
-    var entete = feuille.rows[ent.hi] || [], cand = maxI + 1;
-    if (!cleanTxt(entete[cand]) && feuille.rows.slice(ent.hi + 1).some(function(r){ return /\d/.test(String(r[cand] == null ? "" : r[cand])); })) iCond = cand;
+    var cand = maxI + 1; if (!cleanTxt((feuille.rows[ent.hi] || [])[cand]) && feuille.rows.slice(ent.hi + 1).some(function(r){ return /\d/.test(String(r[cand] == null ? "" : r[cand])); })) iCond = cand;
   }
-  feuille.rows.slice(ent.hi + 1).forEach(function(row){
-    var ref = cleanTxt(row[idx["Référence"]]); if (!ref) return;
-    if (!S.mat[ref]){
-      /* article absent de l'application : créé à partir du fichier (Désignation, Famille matière, Unité obligatoires) */
-      var des = idx["Désignation"] !== undefined ? cleanTxt(row[idx["Désignation"]]) : "", famT = idx["Famille matière"] !== undefined ? cleanTxt(row[idx["Famille matière"]]) : "";
-      var fam = FAMILLES.filter(function(x){ return x.toUpperCase() === famT.toUpperCase(); })[0], un = idx["Unité"] !== undefined ? cleanTxt(row[idx["Unité"]]) : "";
-      var refN = /^[A-Za-z0-9_-]+$/.test(ref) ? ref : slugRef(ref);
-      if (des && fam && un && refN && !S.mat[refN]){ S.mat[refN] = [des, fam, un]; ref = refN; crees++; }
-      else { if (nonReconnus.indexOf(ref) < 0) nonReconnus.push(ref); if (des && !fam) erreurs.push(ref + " : famille matière « " + famT + " » non reconnue (" + FAMILLES.join(", ") + ")"); return; }
+  var parDes = {}; Object.keys(S.mat).forEach(function(r){ var k = cleanTxt(S.mat[r][0]).toUpperCase(); (parDes[k] = parDes[k] || []).push(r); });
+  feuille.rows.slice(ent.hi + 1).forEach(function(row, j){
+    var c = function(k){ return idx[k] === undefined ? "" : cleanTxt(row[idx[k]]); }, brut = function(k){ return idx[k] === undefined ? "" : row[idx[k]]; };
+    var ref = c("Référence"); if (!ref){ if (row.some(function(x){ return cleanTxt(x); })) lignes.push({n:ent.hi + 2 + j, ref:"", des:c("Désignation"), st:"inconnu", msgs:["référence vide"], ch:[], okF:false, okQ:false}); return; }
+    var L = {n:ent.hi + 2 + j, ref:ref, des:c("Désignation"), msgs:[], ch:[], sp:null, q:null, okF:false, okQ:false, st:"ok"}; lignes.push(L);
+    if (vus[ref.toUpperCase()]){ L.st = "doublon"; L.msgs.push("même référence que la ligne " + vus[ref.toUpperCase()].n); vus[ref.toUpperCase()].dbl = 1; return; }
+    vus[ref.toUpperCase()] = L;
+    var neuf = !S.mat[ref];
+    if (neuf){
+      var famT = c("Famille matière"), fam = FAMILLES.concat(typeof stkCats === "function" ? stkCats() : []).filter(function(x){ return x.toUpperCase() === famT.toUpperCase(); })[0], un = c("Unité"), memes = parDes[L.des.toUpperCase()] || [];
+      var pch = Object.keys(S.mat).filter(function(r){ return r.toUpperCase() === ref.toUpperCase(); });
+      if (pch.length || (L.des && memes.length)){ L.st = "ambigu"; L.msgs.push("correspondance incertaine avec " + pch.concat(memes).join(", ") + " : corrigez la référence dans le fichier"); return; }
+      if (!/^[A-Za-z0-9_.\-]+$/.test(ref) || !L.des || !fam || !un){ L.st = "inconnu"; L.msgs.push(!L.des || !un ? "référence inconnue (désignation, famille et unité nécessaires pour créer l'article)" : !fam ? "famille matière « " + famT + " » non reconnue" : "référence invalide"); return; }
+      L.st = "nouveau"; L.mat = [L.des.toLocaleUpperCase("fr-FR"), fam, un];
     }
-    var sp0 = S.sp[ref] || {}, sp = Object.assign({}, sp0);
-    if (idx["Propriétaire"] !== undefined){
-      var pv = cleanTxt(row[idx["Propriétaire"]]);
-      if (pv){ var mP = PROPRIETAIRES.filter(function(x){ return x.toUpperCase() === pv.toUpperCase(); })[0]; if (mP) sp.prop = mP; else erreurs.push(ref + " : propriétaire « " + pv + " » non reconnu"); }
-      else sp.prop = "";
+    var sp0 = S.sp[ref] || {}, sp = Object.assign({}, sp0), v;
+    v = c("Propriétaire"); if (v){ var mP = PROPRIETAIRES.filter(function(x){ return x.toUpperCase() === v.toUpperCase(); })[0]; if (!mP){ L.st = "erreur"; L.msgs.push("propriétaire « " + v + " » non reconnu"); } else if (mP !== (sp0.prop || "")){ sp.prop = mP; if (!neuf) try { Object.assign(sp, changementProp(ref, mP, "contrôle")); if (sp0.prop) L.prop = true; } catch (e) { L.st = "erreur"; L.msgs.push(e.message); } } }
+    else if (neuf){ L.st = "erreur"; L.msgs.push("propriétaire obligatoire pour un nouvel article"); }
+    v = c("Famille(s) produit"); if (v){
+      var fams = [], bad = [];
+      v.split(/[,;\/]+/).map(cleanTxt).filter(Boolean).forEach(function(t){ var mF = PERCKO_FAMILLES.filter(function(x){ return x.toUpperCase() === t.toUpperCase(); })[0] || (PFAM_ALIAS[t] && PERCKO_FAMILLES.indexOf(PFAM_ALIAS[t]) >= 0 ? PFAM_ALIAS[t] : null); if (mF){ if (fams.indexOf(mF) < 0) fams.push(mF); } else bad.push(t); });
+      if (bad.length) L.msgs.push("famille(s) produit non reconnue(s) « " + bad.join(", ") + " » : ignorée(s)"); else if (JSON.stringify(fams) !== JSON.stringify(pfamArr(ref))) sp.pfam = fams;
     }
-    if (idx["Famille(s) produit"] !== undefined){
-      var fv = cleanTxt(row[idx["Famille(s) produit"]]);
-      if (fv){
-        var fams = [], bad = [];
-        fv.split(/[,;\/]+/).map(cleanTxt).filter(Boolean).forEach(function(t){
-          var mF = PERCKO_FAMILLES.filter(function(x){ return x.toUpperCase() === t.toUpperCase(); })[0] || (PFAM_ALIAS[t] && PERCKO_FAMILLES.indexOf(PFAM_ALIAS[t]) >= 0 ? PFAM_ALIAS[t] : null);
-          if (mF){ if (fams.indexOf(mF) < 0) fams.push(mF); } else bad.push(t);
-        });
-        if (bad.length) erreurs.push(ref + " : famille(s) non reconnue(s) « " + bad.join(", ") + " »");
-        sp.pfam = fams;
-      } else sp.pfam = [];
+    v = c("Visible client").toUpperCase(); if (v){ if (["OUI", "VRAI", "YES", "1", "X", "TRUE"].indexOf(v) >= 0) sp.clientVisible = true; else if (["NON", "FAUX", "NO", "0", "FALSE"].indexOf(v) >= 0) delete sp.clientVisible; else L.msgs.push("« Visible client » : " + v + " ignoré"); }
+    v = c("Fournisseur"); if (v) sp.fourn = v;
+    var sq = qteStricte(brut("Seuil")); if (sq !== null){ if (isNaN(sq) || sq < 0) L.msgs.push("seuil « " + c("Seuil") + " » illisible : ignoré"); else if (sq !== (+sp0.seuil || 0)) sp.seuil = sq; }
+    if (iCond !== undefined){ var cm = /(\d+(?:[.,]\d+)?)/.exec(String(row[iCond] == null ? "" : row[iCond]).replace(/\s(?=\d{3}\b)/g, "")); if (cm && numStk(cm[1]) !== (+sp0.cond || 0)) sp.cond = numStk(cm[1]); }
+    L.ch = histDiff(HIST_SP, sp0, sp); if (neuf) L.ch.unshift({c:"Création", a:"", n:L.mat.join(" · ")});
+    if (L.ch.length) L.sp = sp;
+    /* quantité comptée */
+    L.av = phys[ref] || 0; var q = qteStricte(brut("Stock physique compté"));
+    if (q !== null && (isNaN(q) || q < 0)) L.msgs.push("quantité « " + c("Stock physique compté") + " » invalide : ignorée (elle ne devient pas 0)");
+    else if (q !== null) L.q = neuf ? q : rU(ref, q);
+    var th = qteStricte(brut("Stock théorique (information)")), ex = brut("Exporté le"); if (typeof ex === "string" && /^\d{4}-\d\d-\d\d/.test(ex)) dates[ex] = 1;
+    if (L.q !== null && !neuf){
+      if (th === null || isNaN(th)){ L.perime = true; L.msgs.push("fichier sans stock théorique d'export : quantité peut-être ancienne"); }
+      else if (Math.abs(th - L.av) > 0.005){ L.perime = true; L.msgs.push("le stock a changé depuis l'export (" + fq(ref, th) + " → " + fq(ref, L.av) + ") : recomptez avant de valider"); }
+      if (Math.abs(L.q - L.av) < 1e-6) L.q0 = true;
     }
-    if (idx["Visible client"] !== undefined) sp.clientVisible = ["OUI", "VRAI", "YES", "1", "X"].indexOf(cleanTxt(row[idx["Visible client"]]).toUpperCase()) >= 0;
-    if (idx["Fournisseur"] !== undefined) sp.fourn = cleanTxt(row[idx["Fournisseur"]]);
-    if (idx["Seuil"] !== undefined) sp.seuil = numStk(row[idx["Seuil"]]) || 0;
-    if (iCond !== undefined){ var cm = /(\d+(?:[.,]\d+)?)/.exec(String(row[iCond] == null ? "" : row[iCond]).replace(/\s(?=\d{3}\b)/g, "")); if (cm) sp.cond = numStk(cm[1]) || 0; else if (idx["Conditionnement"] !== undefined) sp.cond = 0; }
-    Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-    if (JSON.stringify(sp) !== JSON.stringify(sp0)){ stkEcrire("sp", ref, Object.keys(sp).length ? sp : null); S.sp[ref] = sp; majFiche++; }
-    if (idx["Stock physique compté"] !== undefined){
-      var qv = row[idx["Stock physique compté"]];
-      if (qv !== "" && qv !== null && qv !== undefined){
-        try { enregistrerAjustement("I", ref, numStk(qv), today(), motif); majQte++; }
-        catch (e){ if (/Aucun écart/.test(e.message)) inchanges++; else erreurs.push(ref + " : " + e.message); }
-      }
+    if (L.st === "ok" && !L.ch.length && (L.q === null || L.q0)) L.st = "identique";
+    L.okF = L.st === "ok" && L.ch.length > 0;   /* fiche reconnue : cochée ; nouvel article et quantité : à cocher soi-même */
+  });
+  lignes.forEach(function(L){ if (L.dbl){ L.st = "doublon"; L.okF = L.okQ = false; L.sp = null; L.q = null; L.msgs.push("référence présente plusieurs fois : aucune ligne n'est reprise"); } });
+  var ds = Object.keys(dates).sort();
+  if (!ds.length) avert.push("Ce fichier n'indique pas sa date d'export : c'est peut-être un ancien fichier. Exportez un fichier neuf en cas de doute.");
+  else if (ds[0].slice(0, 10) < today()) avert.push("Fichier exporté le " + dmy(ds[0].slice(0, 10)) + " : les quantités peuvent être dépassées.");
+  if (stkDocs2("xls").some(function(d){ return d.fichier === nomFichierSrc && !d.restaure; })) avert.push("Un fichier du même nom a déjà été importé.");
+  return {nom:nomFichierSrc || "", lignes:lignes, avert:avert, exporte:ds[0] || ""};
+}
+function stkDocs2(type){ return Object.keys(S.scfg || {}).filter(function(k){ return S.scfg[k] && S.scfg[k].type === type; }).map(function(k){ return Object.assign({id:k}, S.scfg[k]); }).sort(function(a, b){ return (b.ts || 0) - (a.ts || 0); }); }
+function stockCompletAppliquer(A, motif, jeton){
+  if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
+  if (S.scfg["xls-" + jeton]) throw new Error("Cet import est déjà enregistré.");
+  var L = A.lignes.filter(function(l){ return (l.st === "ok" || l.st === "nouveau") && ((l.okF && l.sp) || (l.okQ && l.q !== null && !l.q0)); });
+  if (!L.length) throw new Error("Aucune ligne cochée.");
+  if (L.some(function(l){ return l.prop && l.okF; }) && !cleanTxt(motif)) throw new Error("Changement de propriétaire : indiquez le motif.");
+  var phys = physProprio(), iv = quarProprio();
+  L.forEach(function(l){   /* tous les contrôles avant la première écriture */
+    if (l.st === "nouveau" && l.okQ && !l.okF) throw new Error("Ligne " + l.n + " : cochez d'abord la création de l'article " + l.ref + ".");
+    if (l.st === "nouveau" && S.mat[l.ref]) throw new Error("L'article " + l.ref + " existe déjà : rechargez le fichier.");
+    if (l.st !== "nouveau" && l.okQ && Math.abs((phys[l.ref] || 0) - l.av) > 1e-6) throw new Error(artNom(l.ref) + " : le stock vient de changer. Rechargez le fichier.");
+    if (l.okQ && l.q < (iv[l.ref] || 0)) throw new Error(artNom(l.ref) + " : quantité inférieure à la quarantaine.");
+    if (l.okF && l.prop) changementProp(l.ref, l.sp.prop, motif);
+  });
+  var T = {type:"xls", ts:Date.now(), d:today(), u:utilisateur(), fichier:A.nom, motif:cleanTxt(motif), fiches:[], mvs:[], crees:[]}, m0 = "Import Excel « " + A.nom + " »" + (cleanTxt(motif) ? " : " + cleanTxt(motif) : "");
+  L.forEach(function(l, i){
+    if (l.okF && l.sp){
+      var av = S.sp[l.ref] ? JSON.stringify(S.sp[l.ref]) : "";
+      if (l.st === "nouveau"){ matEcrire(l.ref, l.mat, m0); T.crees.push(l.ref); }
+      var sp = Object.assign({}, l.sp); Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
+      spEcrire(l.ref, Object.keys(sp).length ? sp : null, m0); T.fiches.push({ref:l.ref, av:av, ap:JSON.stringify(sp)});
+    }
+    if (l.okQ && l.q !== null && !l.q0){
+      var ec = rU(l.ref, l.q - (phys[l.ref] || 0)), id = "XLS-" + jeton + "-" + i; if (!ec) return;
+      stkEcrire("mv", id, {id:id, d:today(), t:"A", st:"inventaire", ref:l.ref, q:ec, pr:propDe(l.ref), doc:"Import Excel " + A.nom, motif:"Inventaire (compté " + fq(l.ref, l.q) + ", théorique " + fq(l.ref, phys[l.ref] || 0) + ")" + (cleanTxt(motif) ? " · " + cleanTxt(motif) : "")}); T.mvs.push({id:id, ref:l.ref, av:phys[l.ref] || 0, ap:l.q});
     }
   });
-  persist();
-  return {majFiche:majFiche, majQte:majQte, inchanges:inchanges, crees:crees, nonReconnus:nonReconnus, erreurs:erreurs};
+  stkEcrire("scfg", "xls-" + jeton, T);
+  return {fiches:T.fiches.length, qte:T.mvs.length, crees:T.crees.length};
+}
+/* restauration des valeurs d'avant un import : fiches remises, quantités annulées par écriture inverse, articles créés rendus
+   inactifs (jamais effacés). Une fiche modifiée depuis n'est pas écrasée : elle est signalée. */
+function stockCompletRestaurer(id, motif){
+  var T = S.scfg[id]; if (!T || T.type !== "xls") throw new Error("Import introuvable."); if (T.restaure) throw new Error("Cet import est déjà restauré.");
+  if (!cleanTxt(motif)) throw new Error("Le motif est obligatoire.");
+  var tri = function(x){ return JSON.stringify(x, Object.keys(x || {}).sort()); }, non = [], n = 0;
+  (T.mvs || []).forEach(function(x){ var r = refusAnnulation(S.mv[x.id]); if (r){ if (!mvAnnule(x.id)) non.push(artNom(x.ref) + " (quantité) : " + r); return; } annulerMouvement(x.id, "restauration de l'import Excel · " + cleanTxt(motif)); n++; });
+  (T.fiches || []).forEach(function(x){
+    if (tri(S.sp[x.ref] || {}) !== tri(JSON.parse(x.ap || "{}"))){ non.push(artNom(x.ref) + " (fiche) : modifiée depuis l'import"); return; }
+    var av = x.av ? JSON.parse(x.av) : {}; if ((T.crees || []).indexOf(x.ref) >= 0) av = Object.assign(JSON.parse(x.ap || "{}"), {inactif:true});
+    else if ((av.prop || "") !== ((S.sp[x.ref] || {}).prop || "") && av.prop) try { changementProp(x.ref, av.prop, motif); } catch (e) { non.push(e.message); return; }
+    spEcrire(x.ref, Object.keys(av).length ? av : null, "Restauration de l'import Excel · " + cleanTxt(motif)); n++;
+  });
+  stkEcrire("scfg", id, Object.assign({}, T, {restaure:{d:today(), ts:Date.now(), u:utilisateur(), motif:cleanTxt(motif), n:n, non:non}}));
+  return {n:n, non:non};
 }
 function stockCompletCard(){
   var c = el("div", {class:"card"}, el("h2", {text:"Stock complet (export / mise à jour)"}),
-    el("p", {class:"mut", style:"margin:0 0 8px", text:"Exportez tous les articles, modifiez Propriétaire, Famille(s) produit, Visible client, Fournisseur, Seuil et Stock physique compté dans Excel, puis rechargez le fichier : les colonnes reconnues sont mises à jour (correspondance par Référence). Une référence absente de l'application est créée (Désignation, Famille matière et Unité obligatoires). Désignation, Famille et Unité d'un article existant ne sont pas modifiées. Colonne Conditionnement (ex. 5000 m par cône) : utilisée pour commander en cônes."}));
-  c.appendChild(el("div", {class:"actions"}, el("button", {class:"btn small sec", text:"📗 Exporter tout le stock", onclick:function(){ exportStockComplet(); }})));
-  var f = el("input", {type:"file", accept:".xlsx", id:"fStockComplet", style:"margin-top:8px"});
-  c.appendChild(f);
-  c.appendChild(el("p", null, el("button", {class:"btn small", text:"Importer", onclick:function(){
-    if (!f.files.length){ toast("Choisissez un fichier .xlsx"); return; }
-    var nomF = f.files[0].name;
-    readWorkbook(f.files[0]).then(function(sh){
-      var res;
-      try { res = stockCompletImporter(sh, nomF); } catch (e){ toast(e.message); return; }
-      ui.stCompletRes = res;
-      toast((res.crees || res.majFiche || res.majQte) ? (res.crees ? res.crees + " article(s) créé(s) · " : "") + res.majFiche + " fiche(s) · " + res.majQte + " quantité(s) mise(s) à jour" : (res.nonReconnus.length ? res.nonReconnus.length + " référence(s) non reconnue(s) : voir le détail" : "Aucun changement : le fichier correspond déjà au stock de l'application"));
-      render();
-    }).catch(function(e){ toast(e.message); });
-  }})));
-  if (ui.stCompletRes){
-    var r = ui.stCompletRes;
-    c.appendChild(el("p", {class:"mut", style:"margin:8px 0 0", text:(r.crees ? r.crees + " article(s) créé(s) · " : "") + r.majFiche + " fiche(s) mise(s) à jour · " + r.majQte + " quantité(s) ajustée(s) · " + r.inchanges + " déjà à jour" + (r.nonReconnus.length ? " · " + r.nonReconnus.length + " référence(s) inconnue(s)" : "") + (r.erreurs.length ? " · " + r.erreurs.length + " erreur(s)" : "")}));
-    if (r.nonReconnus.length) c.appendChild(el("div", {class:"enl-d neg", style:"margin-top:4px", text:"Références inconnues : " + r.nonReconnus.join(", ")}));
-    if (r.erreurs.length) r.erreurs.forEach(function(m){ c.appendChild(el("div", {class:"enl-d neg"}, m)); });
+    el("p", {class:"mut", style:"margin:0 0 8px", text:"Exportez tous les articles, modifiez dans Excel, puis rechargez le fichier. GTM montre d'abord les anciennes et les nouvelles valeurs : rien n'est enregistré avant votre validation. Une cellule vide ne change rien. Les quantités ne sont jamais cochées d'office."}));
+  var f = el("input", {type:"file", accept:".xlsx", id:"fStockComplet"}); f.hidden = true;
+  f.addEventListener("change", function(){ if (!f.files.length) return; var nomF = f.files[0].name; readWorkbook(f.files[0]).then(function(sh){ ui.xls = {A:stockCompletAnalyser(sh, nomF), jeton:nid("X"), f:"", motif:""}; render(true); }).catch(function(e){ toast(e.message); }); });
+  c.appendChild(el("div", {class:"actions"}, el("button", {class:"btn small sec", text:"📗 Exporter tout le stock", onclick:function(){ exportStockComplet(); }}), lectureSeule() ? null : el("button", {class:"btn small", text:"Charger un fichier…", onclick:function(){ f.click(); }}), f));
+  if (ui.xls){
+    var I = ui.xls, A = I.A, nb = function(k){ return A.lignes.filter(function(l){ return l.st === k; }).length; };
+    var bx = el("div", {class:"xls-apercu", style:"margin-top:10px"}, el("h3", {text:"Aperçu · " + A.nom}));
+    A.avert.forEach(function(x){ bx.appendChild(el("div", {class:"msg err", style:"margin:4px 0", text:x})); });
+    var sg = el("div", {class:"seg"}); [["", "Toutes (" + A.lignes.length + ")"]].concat(Object.keys(XLS_ST).filter(nb).map(function(k){ return [k, XLS_ST[k][0] + " (" + nb(k) + ")"]; })).forEach(function(x){ sg.appendChild(el("button", {class:I.f === x[0] ? "on" : "", text:x[1], onclick:function(){ I.f = x[0]; render(true); }})); }); bx.appendChild(sg);
+    var t = el("table", {class:"stk", "data-fus":"1"}), tb = el("tbody"); t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {class:"l", text:"Résultat"}), el("th", {class:"l", text:"Fiche : ancienne → nouvelle valeur"}), el("th", {class:"l", text:"Quantité : actuelle → comptée"}))));
+    var ck = function(l, k, dis){ var i = el("input", {type:"checkbox"}); i.checked = !!l[k]; i.disabled = !!dis; i.addEventListener("change", function(){ l[k] = i.checked; }); return i; };
+    A.lignes.filter(function(l){ return !I.f || l.st === I.f; }).slice(0, 800).forEach(function(l){
+      var ok = l.st === "ok" || l.st === "nouveau";
+      tb.appendChild(el("tr", null, el("td", {class:"l"}, el("b", {text:l.des || (l.ref ? artNom(l.ref) : "—")}), el("div", {class:"enl-d", text:"ligne " + l.n + " · " + (l.ref || "—")})),
+        el("td", {class:"l"}, el("span", {class:"s2-badge " + XLS_ST[l.st][1], text:XLS_ST[l.st][0]}), l.msgs.map(function(m){ return el("div", {class:"enl-d neg", text:m}); })),
+        el("td", {class:"l"}, l.sp && ok ? el("label", {style:"display:flex;gap:6px;align-items:flex-start"}, ck(l, "okF"), el("span", null, l.ch.map(function(x){ return el("div", {class:"enl-d", text:x.c + " : " + (x.a || "vide") + " → " + (x.n || "vide")}); }))) : "—"),
+        el("td", {class:"l"}, l.q !== null && l.q !== undefined && !l.q0 && ok ? el("label", {style:"display:flex;gap:6px"}, ck(l, "okQ"), el("span", {text:fmt(l.av, 2) + " → " + fmt(l.q, 2)})) : l.q0 ? "identique" : "—")));
+    });
+    t.appendChild(tb); bx.appendChild(el("div", {class:"tw"}, t));
+    var sur = A.lignes.filter(function(l){ return l.st === "ok" && l.q !== null && !l.q0 && !l.perime; });
+    var mo = el("input", {type:"text", value:I.motif, placeholder:"obligatoire si un propriétaire change"}); mo.addEventListener("input", function(){ I.motif = mo.value; });
+    bx.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Motif"}, mo)));
+    bx.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, el("button", {class:"btn sec", text:"Abandonner", onclick:function(){ ui.xls = null; render(true); }}),
+      sur.length ? el("button", {class:"btn sec", text:"Cocher les " + sur.length + " quantité(s) à jour", onclick:function(){ sur.forEach(function(l){ l.okQ = true; }); render(true); }}) : null,
+      el("button", {class:"btn", text:"Valider les lignes cochées…", onclick:function(){
+        var nF = A.lignes.filter(function(l){ return l.okF && l.sp; }).length, nQ = A.lignes.filter(function(l){ return l.okQ; }).length, nP = A.lignes.filter(function(l){ return l.okQ && l.perime; }).length;
+        if (!nF && !nQ){ toast("Aucune ligne cochée."); return; }
+        confirmerS2("Valider l'import", [["Fichier", A.nom], ["Fiches modifiées ou créées", String(nF)], ["Quantités ajustées", String(nQ)], ["Quantités peut-être dépassées", nP ? String(nP) : ""]], "Les valeurs d'avant sont gardées : l'import peut être restauré.", function(){ commit(function(){ var r = stockCompletAppliquer(A, I.motif, I.jeton); ui.xls = null; return r; }, "Import enregistré"); });
+      }})));
+    c.appendChild(bx);
+  }
+  var D = stkDocs2("xls");
+  if (D.length){
+    var h = el("div", {style:"margin-top:12px"}, el("h3", {text:"Imports enregistrés"}));
+    D.slice(0, 10).forEach(function(d){ h.appendChild(el("div", {class:"enl-d", style:"padding:6px 0"}, dmy(d.d) + " · " + d.fichier + " · " + (d.fiches || []).length + " fiche(s) · " + (d.mvs || []).length + " quantité(s) · " + (d.u || "") + " ", d.restaure ? el("span", {class:"s2-badge gris", text:"restauré le " + dmy(d.restaure.d) + ((d.restaure.non || []).length ? " · " + d.restaure.non.length + " non restauré(s)" : "")}) :
+      lectureSeule() ? null : el("button", {class:"btn small sec", text:"Restaurer les valeurs d'avant", onclick:function(){ demanderMotif("Restaurer les valeurs d'avant l'import", "Les fiches reprennent leurs anciennes valeurs et les quantités sont annulées par écriture inverse.", function(x){ var r; commit(function(){ r = stockCompletRestaurer(d.id, x); }, "Import restauré"); if (r && r.non.length) toast(r.non.length + " élément(s) non restauré(s) : " + r.non[0]); }); }}))); });
+    c.appendChild(h);
   }
   return c;
 }
@@ -2609,7 +2661,8 @@ function creerCommandeFournisseur(fourn, datePrev, lignes, note){
   fourn = cleanTxt(fourn); if (!fourn) throw new Error("Indiquez le fournisseur.");
   lignes = lignes.filter(function(l){ return l.q > 0 && S.mat[l.ref]; });
   if (!lignes.length) throw new Error("Aucune quantité à commander.");
-  var id = nid("CF"); stkEcrire("cf", id, {id:id, num:prochainNumCf(), fourn:fourn, d:today(), prev:datePrev || "", lignes:lignes.map(function(l){ return {ref:l.ref, q:r2(l.q)}; }), st:"commandee", note:note || "", u:utilisateur(), ts:Date.now()});
+  var prs = sortedUnique(lignes.map(function(l){ return propDe(l.ref); })); if (prs.length > 1) throw new Error("Une commande fournisseur concerne un seul propriétaire : séparez PERCKO et TEK-TREND.");
+  var id = nid("CF"); stkEcrire("cf", id, {id:id, num:prochainNumCf(), fourn:fourn, pr:prs[0], d:today(), prev:datePrev || "", lignes:lignes.map(function(l){ return {ref:l.ref, q:r2(l.q)}; }), st:"commandee", note:note || "", u:utilisateur(), ts:Date.now()});
   return id;
 }
 function changerStatutCf(id, st){
@@ -2754,7 +2807,7 @@ function stkTableau(v, E){
     tuile("Sous le seuil", sous.length, sous.length ? "warn" : ""), tuile("Ruptures", rup.length, rup.length ? "bad" : ""),
     tuile("Besoins non couverts", manq.length, manq.length ? "bad" : ""), tuile("Commandes bloquées", bloq.length, bloq.length ? "bad" : "ok"),
     tuile("Achats en attente", cfs.length, "", function(){ ui.stSec = "ach"; render(); })));
-  if (!lectureSeule()) v.appendChild(ficheStockImportCard());
+  /* « Importer la fiche de stock » (rapprochement par nom) masqué le 23/12/2026 : seul l'import du stock initial est conservé */
   if (!lectureSeule()) v.appendChild(stockCompletCard());
   /* commandes */
   var c1 = el("div", {class:"card"}, el("h2", {text:"Commandes : matières"}));
@@ -2888,6 +2941,8 @@ function stkAffectation(v, E){
   t.appendChild(tb);
   c.appendChild(el("div", {class:"stk-scroll", style:"max-height:520px;overflow:auto"}, t));
   if (!lectureSeule()){
+    var iMo = el("input", {type:"text", id:"aff-motif", placeholder:"obligatoire si un propriétaire change"});
+    c.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Motif du changement de propriétaire"}, iMo)));
     c.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, el("button", {class:"btn", text:"✔ Enregistrer", onclick:function(){
       var n = 0, erreurs = [];
       refs.forEach(function(ref){
@@ -2898,7 +2953,7 @@ function stkAffectation(v, E){
         if ((sp0.prop || "") === prop && memePfam && !!sp0.clientVisible === clientVisible) return;
         var sp = Object.assign({}, sp0, {prop:prop, pfam:pfam, clientVisible:clientVisible});
         Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-        try { stkEcrire("sp", ref, Object.keys(sp).length ? sp : null); S.sp[ref] = sp; n++; }
+        try { if ((sp0.prop || "") !== prop) Object.assign(sp, changementProp(ref, prop, iMo.value)); spEcrire(ref, Object.keys(sp).length ? sp : null, cleanTxt(iMo.value)); n++; }
         catch (e){ erreurs.push(artNom(ref) + " : " + e.message); }
       });
       if (n) persist();
@@ -2936,7 +2991,9 @@ function stkSorties(v, E){
   var sg = el("div", {class:"seg"});
   etapesSortie().forEach(function(d){ sg.appendChild(el("button", {class:ui.stDest === d[0] ? "on" : "", text:d[1], onclick:function(){ ui.stDest = d[0]; ui.stQ = {}; render(true); }})); });
   c1.appendChild(sg);
-  var bes = besoinsMatieres(ui.stLot), sor = sortiesLot(ui.stLot), refs = [], ins = {}, det = besoinsDetail(ui.stLot);
+  var bes = besoinsMatieres(ui.stLot), sor = sortiesLot(ui.stLot), refs = [], ins = {}, det = besoinsDetail(ui.stLot), dsp = dispoPourLot(ui.stLot), refuse = refusLot(ui.stLot), inconnues = taillesInconnues(ui.stLot);
+  if (refuse) c1.appendChild(el("div", {class:"msg err", style:"margin:6px 0", text:refuse}));
+  if (inconnues.length) c1.appendChild(el("div", {class:"msg err", style:"margin:6px 0", text:"Taille(s) absente(s) de la nomenclature : " + inconnues.join(", ") + ". Leurs matières ne sont pas comptées ci-dessous : complétez la nomenclature."}));
   Object.keys(bes).forEach(function(r){ if (bes[r][ui.stDest]) refs.push(r); });
   Object.keys(sor).forEach(function(r){ if (sor[r][ui.stDest] && refs.indexOf(r) < 0) refs.push(r); });
   refs.sort(function(a, b){ var fa = FAMILLES.indexOf(art(a).fam), fb = FAMILLES.indexOf(art(b).fam); return fa - fb || (artNom(a) < artNom(b) ? -1 : 1); });
@@ -2947,14 +3004,14 @@ function stkSorties(v, E){
     if (ui.stT === "S") c1.appendChild(el("p", {class:"mut", style:"margin:6px 0", text:"Quantités proposées = reste théorique de la commande pour cette étape (pièces à couper × consommation unitaire − déjà sorti). Modifiez-les si besoin avant de valider."}));
     t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article · besoin de la commande"}), el("th", {text:ui.stT === "S" ? "À sortir (proposé)" : "Retour"}))));
     refs.forEach(function(ref){
-      var b = (bes[ref] || {})[ui.stDest] || 0, dj = (sor[ref] || {})[ui.stDest] || 0, reste = r2(Math.max(0, b - dj)), st = E.phys[ref] || 0;
+      var b = (bes[ref] || {})[ui.stDest] || 0, dj = (sor[ref] || {})[ui.stDest] || 0, sansEt = (sor[ref] || {})["?"] || 0, reste = rU(ref, resteEtape(bes[ref], sor[ref], ui.stDest)), st = dsp[ref] || 0, ph = E.phys[ref] || 0;
       /* sortie : quantité théorique restante proposée d'office, modifiable (29/11/2026) */
       var inp = el("input", {type:"number", inputmode:"decimal", step:"0.01", min:"0", class:"ed", value:ui.stQ[ref] === undefined ? (ui.stT === "S" && reste ? String(reste) : "") : ui.stQ[ref], placeholder:"0"});
       inp.addEventListener("input", function(){ ui.stQ[ref] = inp.value; });
       ins[ref] = inp;
       tb.appendChild(el("tr", {class:reste || ui.stT === "R" ? "" : "ok"}, el("td", {class:"l"}, el("b", {text:artNom(ref)}),
-          el("div", {class:"enl-d"}, "Besoin " + fq(ref, b) + " · sorti " + fq(ref, dj) + " · ", ui.stT === "S" ? el("b", {class:reste ? "" : "okc", text:reste ? "reste " + fq(ref, reste) : "✔ complet"}) : null),
-          el("div", {class:"enl-d" + (st < 0 ? " neg" : "")}, "En stock : " + fq(ref, st)), consoDetail(ref, (det[ref] || {})[ui.stDest])),
+          el("div", {class:"enl-d"}, "Besoin " + fq(ref, b) + " · sorti " + fq(ref, dj) + (sansEt ? " (+ " + fq(ref, sansEt) + " sans étape)" : "") + " · ", ui.stT === "S" ? el("b", {class:reste ? "" : "okc", text:reste ? "reste " + fq(ref, reste) : "✔ complet"}) : null),
+          el("div", {class:"enl-d" + (st < reste && ui.stT === "S" ? " neg" : "")}, propDe(ref) + " · en stock " + fq(ref, ph) + " · disponible pour cette commande " + fq(ref, Math.max(0, st))), consoDetail(ref, (det[ref] || {})[ui.stDest])),
         el("td", null, inp)));
     });
     t.appendChild(tb); c1.appendChild(el("div", {class:"tw"}, t));
@@ -2969,23 +3026,22 @@ function stkSorties(v, E){
   if (refs.length){
     var dt = el("input", {type:"date", value:ui.stDate || today()}); dt.addEventListener("change", function(){ ui.stDate = dt.value; });
     var nd = el("input", {type:"text", placeholder:"N° bon de sortie… (facultatif)", value:ui.stDoc || ""}); nd.addEventListener("input", function(){ ui.stDoc = nd.value; });
-    var nm = el("input", {type:"text", placeholder:ui.stT === "R" ? "Motif du retour" : "Motif (facultatif)", value:ui.stMotif || ""}); nm.addEventListener("input", function(){ ui.stMotif = nm.value; });
+    var nm = el("input", {type:"text", placeholder:ui.stT === "R" ? "Motif du retour" : "Motif (obligatoire si la sortie dépasse le besoin)", value:ui.stMotif || ""}); nm.addEventListener("input", function(){ ui.stMotif = nm.value; });
     c1.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Date"}, dt), el("label", {text:"Document"}, nd)));
     c1.appendChild(el("div", {class:"row", style:"margin-top:6px"}, el("label", {text:"Motif"}, nm)));
-    var force = el("input", {type:"checkbox"});
-    if (ui.stT === "S") c1.appendChild(el("label", {class:"mut", style:"display:flex;align-items:center;gap:8px;margin:8px 0 0"}, force, "autoriser la sortie même si le stock est insuffisant (réception pas encore saisie)"));
     var bv = el("button", {class:"btn", text:ui.stT === "S" ? "✔ Valider la sortie" : "✔ Valider le retour", onclick:function(){
-      var qs = {}; Object.keys(ins).forEach(function(r){ qs[r] = numStk(ins[r].value); });
+      var qs = {}, faux = ""; Object.keys(ins).forEach(function(r){ if (isNaN(qteStricte(ins[r].value) || 0) || (ins[r].validity && ins[r].validity.badInput)) faux = r; qs[r] = numStk(ins[r].value); });
+      if (faux){ toast(artNom(faux) + " : quantité illisible."); return; }
       var lot = ui.stLot, et = ui.stDest, t2 = ui.stT, jeton = ui.stTok;
       bv.disabled = true;
-      var ok = commit(function(){ enregistrerSortie(t2, lot, et, ui.stDate || today(), ui.stDoc || "", ui.stMotif || "", qs, force.checked, jeton); ui.stQ = {}; ui.stDoc = ""; ui.stMotif = ""; ui.stXtra = null; nouveauJeton(); },
+      var ok = commit(function(){ enregistrerSortie(t2, lot, et, ui.stDate || today(), ui.stDoc || "", ui.stMotif || "", qs, false, jeton); ui.stQ = {}; ui.stDoc = ""; ui.stMotif = ""; ui.stXtra = null; nouveauJeton(); },
         (t2 === "S" ? "Sortie enregistrée (" : "Retour enregistré (") + lot + " → " + etapeNom(et) + ")");
       if (!ok) bv.disabled = false;
     }});
     c1.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, ui.stT === "S" ? el("button", {class:"btn sec", text:"Tout remettre à 0", onclick:function(){
       refs.forEach(function(r){ ui.stQ[r] = ""; ins[r].value = ""; });
     }}) : null, ui.stT === "S" ? el("button", {class:"btn sec", text:"Reproposer le théorique", onclick:function(){
-      refs.forEach(function(r){ var x = r2(Math.max(0, ((bes[r] || {})[ui.stDest] || 0) - ((sor[r] || {})[ui.stDest] || 0))); ui.stQ[r] = x ? String(x) : ""; ins[r].value = ui.stQ[r]; });
+      refs.forEach(function(r){ var x = rU(r, resteEtape(bes[r], sor[r], ui.stDest)); ui.stQ[r] = x ? String(x) : ""; ins[r].value = ui.stQ[r]; });
     }}) : null, bv));
   }
   v.appendChild(c1);
@@ -3000,7 +3056,27 @@ function consoDetail(ref, lignes){
   lignes.slice().sort(function(a, b){ return a.lib < b.lib ? -1 : a.lib > b.lib ? 1 : 0; }).forEach(function(x){ tb.appendChild(el("tr", null, el("td", {class:"l", text:x.lib}), el("td", {text:x.size}), el("td", {text:fmt(x.cut, 0)}), el("td", {text:fmt(x.cu, 3)}), el("td", {text:fq(ref, x.q)}))); });
   t.appendChild(tb); d.appendChild(t); return d;
 }
-function numStk(v){ var x = parseFloat(String(v || "").replace(",", ".")); return isNaN(x) ? 0 : x; }
+function numStk(v){ var x = qteStricte(v); return x === null || isNaN(x) ? 0 : x; }
+/* quantité lue strictement : null si vide, NaN si ce n'est pas un nombre (jamais 0 à la place d'un texte) ; « 1 500 » et « 1 500,5 » acceptés */
+function qteStricte(v){
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return isFinite(v) ? v : NaN;
+  var t = String(v).replace(/[\u00a0\u202f]/g, " ").trim(); if (!t) return null;
+  if (/^[+-]?\d{1,3}( \d{3})+([.,]\d+)?$/.test(t)) t = t.replace(/ /g, "");
+  return /^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t) ? parseFloat(t.replace(",", ".")) : NaN;
+}
+/* fenêtre de motif (annulation, réouverture, dépassement, changement de propriétaire) : le motif est obligatoire */
+function demanderMotif(titre, note, ok){
+  var o = el("div", {class:"s2-modale", role:"dialog"}), b = el("div", {class:"s2-modale-b"}), i = el("input", {type:"text", placeholder:"Motif (obligatoire)", class:"s2-motif"}), fermer = function(){ o.remove(); };
+  b.appendChild(el("h3", {text:titre})); if (note) b.appendChild(el("p", {class:"mut", text:note}));
+  b.appendChild(el("label", {class:"s2-ch"}, el("span", {text:"Motif"}), i));
+  b.appendChild(el("div", {class:"actions"}, el("button", {class:"btn sec", text:"Retour", onclick:fermer}), el("button", {class:"btn", text:"✔ Confirmer", onclick:function(e){ if (!cleanTxt(i.value)){ toast("Le motif est obligatoire."); i.focus(); return; } e.target.disabled = true; fermer(); ok(cleanTxt(i.value)); }})));
+  o.appendChild(b); o.addEventListener("click", function(e){ if (e.target === o) fermer(); }); document.body.appendChild(o); i.focus();
+}
+function demanderAnnulation(m){
+  var r = refusAnnulation(m); if (r){ toast(r); return; }
+  demanderMotif("Annuler ce mouvement", mvLibelle(m) + " · " + artNom(m.ref) + " · " + fq(m.ref, Math.abs(m.q)) + " (" + mvProp(m) + "). Une écriture inverse est ajoutée ; le mouvement d'origine reste dans l'historique.", function(x){ commit(function(){ annulerMouvement(m.id, x); }, "Écriture corrective enregistrée"); });
+}
 function stkEntrees(v, E){
   if (!ui.stTok) nouveauJeton();
   var ouvertes = cfListe().filter(function(c){ return c.st === "commandee"; });
@@ -3052,23 +3128,23 @@ function stkEntrees(v, E){
   c2.appendChild(el("div", {class:"row"}, el("label", {text:"Quantité"}, qa), el("label", {text:"Date"}, da)));
   c2.appendChild(el("div", {class:"row", style:"margin-top:6px"}, el("label", {text:"Motif"}, ma)));
   c2.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, el("button", {class:"btn", text:"✔ Enregistrer", onclick:function(){
-    var type = ui.stAj; commit(function(){ enregistrerAjustement(type, sa2.value, qa.value === "" ? NaN : numStk(qa.value), da.value, ma.value); }, "Enregistré");
+    var type = ui.stAj; commit(function(){ enregistrerAjustement(type, sa2.value, qa.value === "" ? NaN : qteStricte(qa.value), da.value, ma.value); }, "Enregistré");
   }})));
   v.appendChild(c2);
 }
 function stkAchats(v, E){
   var props = propositionsAchat(E), fs = Object.keys(props).sort();
-  var c1 = el("div", {class:"card"}, el("h2", {text:"Propositions d'achat"}), el("p", {class:"mut", style:"margin:0 0 8px", text:"Calcul : réservé + seuil minimum − stock physique − déjà commandé, arrondi au conditionnement. Les fils se commandent et se réceptionnent en cônes (le stock reste compté en mètres). Une proposition ne devient une commande fournisseur qu'après validation."}));
+  var c1 = el("div", {class:"card"}, el("h2", {text:"Propositions d'achat"}), el("p", {class:"mut", style:"margin:0 0 8px", text:"Calcul, article par article et propriétaire par propriétaire : besoins des commandes restant à sortir + stock minimum − stock utilisable (physique − quarantaine) − déjà commandé et pas encore reçu, arrondi au conditionnement. Les réservations ne sont pas comptées deux fois. Les fils se commandent et se réceptionnent en cônes (le stock reste compté en mètres). Une proposition ne devient une commande fournisseur qu'après validation."}));
   if (!fs.length) c1.appendChild(el("p", {class:"mut", text:"Rien à acheter : les besoins sont couverts."}));
   fs.forEach(function(f){
-    var box = el("div", {class:"stk-prop"}, el("h3", {text:f})), ins = {}, tb = el("tbody");
+    var box = el("div", {class:"stk-prop"}, el("h3", {text:props[f][0].fourn + " · " + props[f][0].pr})), ins = {}, tb = el("tbody");
     props[f].forEach(function(p){
       var a = art(p.ref), sp = S.sp[p.ref] || {}, cn = cone(p.ref), i = el("input", {type:"number", inputmode:"decimal", step:cn ? "1" : "0.01", min:"0", class:"ed", value:String(cn ? nbCones(p.ref, p.q) : p.q)}); ins[p.ref] = i;
-      tb.appendChild(el("tr", null, ligneArt(p.ref, (cn ? "en cônes de " + fmt(cn, 0) + " " + uBase(p.ref) + " · soit " + fmt(p.q, 0) + " " + uBase(p.ref) : a.u + (sp.cond ? " · soit " + fmt(p.q / sp.cond, 0) + " × " + fmt(sp.cond, 0) + " " + a.u : "")) + (p.manque ? " · manque " + fmt(p.manque, artDec(p.ref, p.manque)) : "") + (sp.delai ? " · délai " + sp.delai + " j" : "")), el("td", null, i, cn ? el("div", {class:"mut", style:"font-size:12px;text-align:right;font-weight:700", text:"cônes"}) : null)));
+      tb.appendChild(el("tr", null, ligneArt(p.ref, (cn ? "en cônes de " + fmt(cn, 0) + " " + uBase(p.ref) + " · soit " + fmt(p.q, 0) + " " + uBase(p.ref) : a.u + (sp.cond ? " · soit " + fmt(p.q / sp.cond, 0) + " × " + fmt(sp.cond, 0) + " " + a.u : "")) + " · besoins " + fq(p.ref, p.besoin) + " + minimum " + fq(p.ref, p.seuil) + " − utilisable " + fq(p.ref, p.util) + " − déjà commandé " + fq(p.ref, p.att) + " = " + fq(p.ref, p.net) + (sp.delai ? " · délai " + sp.delai + " j" : "")), el("td", null, i, cn ? el("div", {class:"mut", style:"font-size:12px;text-align:right;font-weight:700", text:"cônes"}) : null)));
     });
     var t = el("table", {class:"stk enl"}); t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {text:"À commander"})))); t.appendChild(tb);
     box.appendChild(el("div", {class:"tw"}, t));
-    var fi = el("input", {type:"text", value:f === "Fournisseur à préciser" ? "" : f, placeholder:"Fournisseur"});
+    var fi = el("input", {type:"text", value:props[f][0].fourn === "Fournisseur à préciser" ? "" : props[f][0].fourn, placeholder:"Fournisseur"});
     var dl = Math.max.apply(null, props[f].map(function(p){ return +((S.sp[p.ref] || {}).delai) || 0; }).concat([0]));
     var dp = el("input", {type:"date", value:dl ? isoPlus(today(), dl) : ""});
     box.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Fournisseur"}, fi), el("label", {text:"Réception prévue"}, dp)));
@@ -3086,7 +3162,7 @@ function stkAchats(v, E){
   if (!cfs.length) c2.appendChild(el("p", {class:"mut", text:"Aucune commande fournisseur."}));
   cfs.forEach(function(cf){
     var rec = cfRecu(cf), rel = cfReliquats(cf), st = cf.st === "commandee" ? (Object.keys(rec).length ? "Reçue en partie" : "Commandée") : cf.st === "soldee" ? "Soldée" : "Annulée";
-    var box = el("div", {class:"stk-prop"}, el("h3", null, cf.num + " · " + cf.fourn + " ", el("span", {class:"pill " + (cf.st === "commandee" ? "na" : cf.st === "soldee" ? "ok" : "bad"), text:st})),
+    var box = el("div", {class:"stk-prop"}, el("h3", null, cf.num + " · " + cf.fourn + (cf.pr ? " · " + cf.pr : "") + " ", el("span", {class:"pill " + (cf.st === "commandee" ? "na" : cf.st === "soldee" ? "ok" : "bad"), text:st})),
       el("div", {class:"enl-d", text:"Commandée le " + dmy(cf.d) + (cf.prev ? " · réception prévue " + dmy(cf.prev) : "") + (cf.u ? " · par " + cf.u : "")}));
     var t = el("table", {class:"stk"}), tb = el("tbody");
     t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {text:"Commandé"}), el("th", {text:"Reçu"}), el("th", {text:"Reliquat"}))));
@@ -3155,8 +3231,9 @@ function stkArticles(v, E){
           /* on garde les champs saisis dans Gestion de stock (réf. fournisseur, maximum, prix, caractéristiques…) */
           var sp = Object.assign(JSON.parse(JSON.stringify(S.sp[ref] || {})), {seuil:numStk(iS.value) || 0, fourn:cleanTxt(iF.value), empl:cleanTxt(iE.value), cond:numStk(iC.value) || 0, delai:Math.round(numStk(iD.value)) || 0, prop:iProp.value || "", sfam:cleanTxt(iSf.value), pfam:famCheckboxesValeurs(idEdit, "ed-fam-"), clientVisible:!!iCv.checked});
           Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-          if (JSON.stringify(sp) !== JSON.stringify(S.sp[ref] || {})) stkEcrire("sp", ref, Object.keys(sp).length ? sp : null);
-          S.mat[ref] = rec; ui.stEdit = null;
+          if (!neuf && (sp.prop || "") !== ((S.sp[ref] || {}).prop || "")) throw new Error("Le propriétaire se change dans la fiche article de la Gestion de stock (motif obligatoire).");
+          matEcrire(ref, rec); if (JSON.stringify(sp) !== JSON.stringify(S.sp[ref] || {})) spEcrire(ref, Object.keys(sp).length ? sp : null);
+          ui.stEdit = null;
         }, "Article enregistré");
       }})));
     v.appendChild(f);
@@ -3184,7 +3261,7 @@ function stkMouvements(v, E){
       tb.appendChild(el("tr", {class:ann || m.corr ? "barre" : ""}, el("td", {class:"l"}, el("b", {text:artNom(m.ref)}),
           el("div", {class:"enl-d", text:dmy(m.d) + " · " + mvLibelle(m) + (m.doc ? " · " + m.doc : "") + (m.motif ? " · " + m.motif : "") + (m.u ? " · " + m.u : "") + (ann ? " · annulé" : "")})),
         el("td", {class:"b" + (eff < 0 ? " neg" : ""), text:(eff >= 0 ? "+" : "−") + fq(m.ref, Math.abs(eff))}),
-        el("td", null, ann || m.corr ? null : confirmBtn("Annuler", "sec", function(){ commit(function(){ annulerMouvement(m.id, ""); }, "Écriture corrective enregistrée"); }))));
+        el("td", null, ann || m.corr ? null : el("button", {class:"btn small sec", text:"Annuler", onclick:function(){ demanderAnnulation(m); }}))));
     });
     t.appendChild(tb); c.appendChild(el("div", {class:"tw"}, t));
     if (mv.length > lim) c.appendChild(el("button", {class:"btn small sec", style:"margin-top:8px", text:"Tout afficher (" + mv.length + ")", onclick:function(){ ui.stTout = true; render(true); }}));

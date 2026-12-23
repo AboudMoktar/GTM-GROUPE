@@ -50,7 +50,9 @@
     'gadh.commandes':       {societe:'gadh', module:'Gestion des commandes', libelle:'Catalogue, fournisseurs, tarifs, demandes de prix, offres, commandes clients et fournisseurs, réceptions, stock par lots, livraisons, coûts et rentabilité, journal, sauvegardes de migration', dossier:'gadh', prefixes:['gadh_gc_']},
     // Échanges TEK-TREND ↔ GADH (dossier liaison/)
     'liaison.commandes':    {societe:'liaison', module:'Commandes', libelle:'Commandes PERCKO : commandes, saisies, historique, expéditions, emballage', dossier:'liaison', cles:['cmd_commandes'], prefixes:['cmd_saisies_', 'cmd_historique_', 'cmd_expeditions_', 'cmd_embjournal_']},
-    'liaison.suivi':        {societe:'liaison', module:'Commandes', libelle:'Suivi PERCKO : lots, envois et retours GADH', dossier:'liaison', cles:['suivi_index'], prefixes:['suivi_d_']},
+    'liaison.suivi':        {societe:'liaison', module:'Commandes', libelle:'Suivi PERCKO : lots, envois et retours GADH', dossier:'liaison', cles:['suivi_index'], prefixes:['suivi_d_'],
+      // Articles, nomenclatures, marges et coefficients (23/12/2026) : jamais modifiables par un profil limité (GADH), lecture seulement.
+      ecritureSauf:['suivi_d_cfg']},
     'liaison.references':   {societe:'liaison', module:'Commandes', libelle:'Catalogue des références', dossier:'liaison', cles:['prod_references']},
     // MGT (dossier mgt/ et fichiers joints fichiers/)
     // Le CRM MGT range offres, planning, factures et lettrage DANS chaque fiche client (mgt_crm_clients).

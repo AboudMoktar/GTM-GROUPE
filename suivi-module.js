@@ -79,13 +79,20 @@ window.grpSuiviStore = {
 //  - stk_mv/<id>     : mouvements (entrée, sortie, retour, perte, ajustement) — jamais modifiés,
 //                      une erreur se corrige par une écriture inverse ;
 //  - stk_cf/<id>     : commandes fournisseurs (propositions validées) ;
+//  - stk_hist/<id>   : historique des fiches articles (ancienne valeur, nouvelle valeur, auteur) ;
 //  - stk_params/<ref>: seuil minimum, fournisseur, emplacement, conditionnement, délai.
 // Écrire fiche par fiche évite qu'une saisie faite en même temps sur un autre
 // téléphone en écrase une autre.
-const STK_CLES = {mv:'stk_mv', cf:'stk_cf', sp:'stk_params', scfg:'stk_cfg'};
+const STK_CLES = {mv:'stk_mv', cf:'stk_cf', sp:'stk_params', scfg:'stk_cfg', hi:'stk_hist'};
 window.grpStockStore = {
   dispo: () => !!currentUser && activeModule !== 'gadh' && (typeof userSocietes !== 'function' || userSocietes().indexOf('tek') >= 0),
-  lire: () => ({mv: getJSON('stk_mv', {}) || {}, cf: getJSON('stk_cf', {}) || {}, sp: getJSON('stk_params', {}) || {}, scfg: getJSON('stk_cfg', {}) || {}}),
+  lire: () => ({mv: getJSON('stk_mv', {}) || {}, cf: getJSON('stk_cf', {}) || {}, sp: getJSON('stk_params', {}) || {}, scfg: getJSON('stk_cfg', {}) || {}, hi: getJSON('stk_hist', {}) || {}}),
+  // Opérations pas encore confirmées par le serveur (23/12/2026) : {mv:{id:1}, n, horsLigne}. Affichées « en attente d'envoi ».
+  attente: () => {
+    const o = {mv:{}, n:0, horsLigne: typeof hlConnecte !== 'undefined' && hlConnecte === false};
+    if(typeof hlBoite === 'function') Object.values(hlBoite()).forEach(e => { if(/^stk_/.test(e.cle) || e.cle === 'suivi_d_cfg'){ o.n++; if(e.cle === 'stk_mv' && e.sous) o.mv[e.sous] = 1; } });
+    return o;
+  },
   utilisateur: () => (currentUser && (currentUser.nom || currentUser.username)) || '',
   ecrire: (coll, id, rec) => {
     const cle = STK_CLES[coll]; if(!cle || !id) return false;
@@ -177,7 +184,8 @@ function renderSuiviFrame(main){
 const STOCK_SECTIONS = [
   ['tb', 'Tableau de bord', 'dashboard'], ['art', 'Articles', 'box'], ['etat', 'Stock actuel', 'stats'], ['mv', 'Mouvements', 'historique'],
   ['rec', 'Réceptions', 'export'], ['sor', 'Sorties', 'saisie'], ['inv', 'Inventaires', 'check'], ['prod', 'Stock production', 'prodchain'],
-  ['mach', 'Machines et matériels', 'factory'], ['maint', 'Maintenance', 'wrench'], ['rap', 'Rapports', 'invoice'], ['par', 'Paramètres', 'params']
+  ['mach', 'Machines et matériels', 'factory'],   // « Maintenance » masquée le 23/12/2026 (données et écran conservés)
+  ['rap', 'Rapports', 'invoice'], ['par', 'Paramètres', 'params']
 ];
 function stockNavItems(){
   return STOCK_SECTIONS.map(s => ({tab:'stock-' + s[0], label:s[1], court:s[0] === 'mach' ? 'Machines' : s[0] === 'prod' ? 'Production' : undefined, icon:(typeof ICONS !== 'undefined' && ICONS[s[2]]) || '', show:true}));
@@ -198,6 +206,10 @@ window.ouvrirStockSortie = ouvrirStockSortie; window.stockModuleAccessible = sto
 function stockNotifier(){
   const f = document.getElementById('stock-frame');
   try { if(f && f.contentWindow && typeof f.contentWindow.stockRecharger === 'function') f.contentWindow.stockRecharger(); } catch(e) {}
+}
+function stockAttenteNotifier(){
+  const f = document.getElementById('stock-frame');
+  try { if(f && f.contentWindow && typeof f.contentWindow.stockAttenteMaj === 'function') f.contentWindow.stockAttenteMaj(); } catch(e) {}
 }
 // Appelé à chaque mise à jour Firebase quand le suivi est ouvert.
 function suiviNotifier(){

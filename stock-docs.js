@@ -11,7 +11,7 @@
 
 /* ---------- utilitaires ---------- */
 function normEnt(t){ return String(t == null ? "" : t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
-function nbXls(v){ if (typeof v === "number") return v; var t = String(v == null ? "" : v).replace(/\s/g, "").replace(",", "."); if (t === "") return null; var x = parseFloat(t); return isNaN(x) ? NaN : x; }
+function nbXls(v){ return qteStricte(v); }
 function stkDocs(){ var o = []; Object.keys(S.scfg || {}).forEach(function(k){ var d = S.scfg[k]; if (d && d.type && k !== "cfg") o.push(Object.assign({id:k}, d)); }); return o.sort(function(a, b){ return (b.ts || 0) - (a.ts || 0); }); }
 var LOGO_TEK_JPG = null;
 function logoTekJpg(){
@@ -76,7 +76,8 @@ function analyserImport(sheets){
     }
   });
   if (!best) throw new Error("Colonnes « Code article » et « Quantité physique » introuvables. Utilisez le modèle à télécharger.");
-  var idx = best.idx, lignes = [], vus = {}, cb = {};
+  var idx = best.idx, lignes = [], vus = {}, cb = {}, dejaInit = {};
+  mvListe().forEach(function(m){ if (m.t === "E" && m.st === "init"){ var k = m.ref + "|" + mvProp(m); dejaInit[k] = r4((dejaInit[k] || 0) + m.q); if (!dejaInit[k]) delete dejaInit[k]; } });
   Object.keys(S.sp).forEach(function(r){ var c = (S.sp[r] || {}).cb; if (c) cb[String(c).trim()] = r; });
   best.sh.rows.slice(best.r + 1).forEach(function(row, k){
     function col(c){ return idx[c] === undefined ? "" : row[idx[c]]; }
@@ -93,10 +94,11 @@ function analyserImport(sheets){
       if (L.u && normEnt(L.u) !== normEnt(m[2]) && !(normEnt(L.u) === "piece" && normEnt(m[2]) === "pc")){ L.ok = false; L.msgs.push("unité « " + L.u + " » ≠ unité de l'article « " + m[2] + " »"); }
       if (!L.pr) L.pr = propDe(L.ref);
       else if (PROPRIETAIRES.indexOf(L.pr) < 0){ L.ok = false; L.msgs.push("propriétaire inconnu « " + L.pr + " » (PERCKO ou TEK-TREND)"); }
-      else if (L.pr !== propDe(L.ref)){ L.avert = true; L.msgs.push("propriétaire différent de celui de la fiche (" + propDe(L.ref) + ")"); }
+      else if (L.pr !== propDe(L.ref)){ L.ok = false; L.msgs.push("l'article appartient à " + propDe(L.ref) + " : créez un article séparé pour " + L.pr); }
       if (L.des && normEnt(L.des) !== normEnt(m[0])) { L.avert = true; L.msgs.push("désignation différente de la fiche (« " + m[0] + " »)"); }
       var cle = [L.ref, L.pr, normEnt(L.emp), normEnt(L.lotN)].join("|");
-      if (vus[cle]){ L.ok = false; L.msgs.push("doublon de la ligne " + vus[cle]); } else vus[cle] = n;
+      if (vus[cle]){ L.ok = false; L.msgs.push("doublon de la ligne " + vus[cle].n); vus[cle].avert = true; vus[cle].msgs.push("même article à la ligne " + n + " : vérifiez la bonne quantité"); if (vus[cle].ok) vus[cle].statut = "avert"; } else vus[cle] = L;
+      if (dejaInit[L.ref + "|" + L.pr]){ L.avert = true; L.msgs.push("stock initial déjà enregistré (" + fq(L.ref, dejaInit[L.ref + "|" + L.pr]) + ") : la quantité s'AJOUTERAIT"); }
     }
     if (L.ok && q === 0){ L.avert = true; L.msgs.push("quantité 0 : rien ne sera importé"); }
     L.statut = !L.ok ? "erreur" : L.avert ? "avert" : "ok";
@@ -104,15 +106,17 @@ function analyserImport(sheets){
   });
   return {lignes:lignes, feuille:best.sh.name};
 }
+/* ligne reprise : correcte, ou avec avertissement et cochée par l'utilisateur (une correspondance douteuse n'est jamais validée d'office) */
+function impPrise(l){ return l.ok && l.q > 0 && (l.statut === "ok" || !!l.valide); }
 /* écriture : une entrée « Stock initial » par ligne valide (quantité > 0) ; jeton = numéro d'import */
 function importerStockInitial(A, nomFichier, jeton){
-  var ok = A.lignes.filter(function(l){ return l.ok && l.q > 0; });
+  var ok = A.lignes.filter(impPrise);
   if (!ok.length) throw new Error("Aucune ligne à importer.");
   if (S.scfg["imp-" + jeton]) throw new Error("Cet import est déjà enregistré.");
   var n = 0, d = today(), h = new Date().toTimeString().slice(0, 5);
   ok.forEach(function(l, i){
     var id = "INIT-" + jeton + "-" + i; if (S.mv[id]) return;
-    var rec = {id:id, d:d, h:h, t:"E", st:"init", ref:l.ref, q:r2(l.q), pr:l.pr, emp:l.emp, com:[l.lotN ? "lot " + l.lotN : "", l.com].filter(Boolean).join(" · "), doc:"Import " + nomFichier, motif:"stock initial", u:utilisateur(), ts:Date.now()};
+    var rec = {id:id, d:d, h:h, t:"E", st:"init", ref:l.ref, q:rU(l.ref, l.q), pr:l.pr, emp:l.emp, com:[l.lotN ? "lot " + l.lotN : "", l.com].filter(Boolean).join(" · "), doc:"Import " + nomFichier, motif:"stock initial", u:utilisateur(), ts:Date.now()};
     if (l.lotN) rec.lotN = l.lotN;
     Object.keys(rec).forEach(function(k){ if (rec[k] === "") delete rec[k]; });
     stkEcrire("mv", id, rec); n++;
@@ -132,16 +136,16 @@ function s2Import(v){
   if (deja.length) c.appendChild(el("p", {class:"s2-info", text:"Déjà importé : " + deja.map(function(d){ return dmy(d.d) + " (" + d.lignes + " ligne(s), " + d.fichier + ", " + d.u + ")"; }).join(" · ") + ". Un nouvel import AJOUTE ses quantités au stock existant."}));
   v.appendChild(c);
   var I = ui.s2Imp; if (!I) return;
-  var A = I.A, nb = function(st){ return A.lignes.filter(function(l){ return l.statut === st; }).length; }, aImp = A.lignes.filter(function(l){ return l.ok && l.q > 0; });
+  var A = I.A, nb = function(st){ return A.lignes.filter(function(l){ return l.statut === st; }).length; }, aImp = A.lignes.filter(impPrise);
   var p = carteS2("Aperçu · " + I.nom + " (feuille « " + A.feuille + " »)", "ok");
-  p.appendChild(el("div", {class:"s2-etat s2-etat4"}, [[aImp.length, "à importer", "ok"], [nb("avert"), "avec avertissement", "warn"], [nb("erreur"), "en erreur (non importées)", "bad"], [nb("vide"), "sans quantité (ignorées)", "info"]].map(function(x){ return el("div", {class:"s2-etat-c " + x[2]}, el("b", {text:String(x[0])}), el("span", {text:x[1]})); })));
+  p.appendChild(el("div", {class:"s2-etat s2-etat4"}, [[aImp.length, "à importer", "ok"], [nb("avert"), "à vérifier et cocher", "warn"], [nb("erreur"), "en erreur (non importées)", "bad"], [nb("vide"), "sans quantité (ignorées)", "info"]].map(function(x){ return el("div", {class:"s2-etat-c " + x[2]}, el("b", {text:String(x[0])}), el("span", {text:x[1]})); })));
   var f = ui.s2ImpF || "", sf = sel([["", "Toutes les lignes"], ["erreur", "Erreurs"], ["avert", "Avertissements"], ["ok", "Correctes"], ["vide", "Sans quantité"]], f);
   sf.addEventListener("change", function(){ ui.s2ImpF = sf.value; render(true); }); p.appendChild(el("div", {class:"s2-filtres"}, sf));
   var L = A.lignes.filter(function(l){ return !f || l.statut === f; });
   p.appendChild(tableS2([["Ligne", "n"], ["Code"], ["Article GTM"], ["Propriétaire"], ["Unité"], ["Quantité", "n"], ["Emplacement"], ["Lot"], ["Contrôle"]], L.slice(0, 500).map(function(l){
     var st = l.statut === "ok" ? badgeS2("OK", "ok") : l.statut === "avert" ? badgeS2("Avertissement", "warn") : l.statut === "vide" ? badgeS2("Ignorée", "gris") : badgeS2("Erreur", "bad");
     return el("tr", {class:l.statut === "erreur" ? "s2-alerte" : ""}, tdS2(String(l.n), "n"), tdS2(l.code, "code"), tdS2(l.ref ? artNom(l.ref) : "—"), tdS2(l.pr ? propBadge(l.pr) : "—"), tdS2(l.u || (l.ref ? artUnite(l.ref) : "")),
-      tdS2(l.q === null ? "—" : isNaN(l.q) ? "?" : l.ref ? qS2(l.ref, l.q) : fmt(l.q, 2), "n"), tdS2(l.emp), tdS2(l.lotN), tdS2(el("span", null, st, l.msgs.length ? el("small", {text:l.msgs.join(" · ")}) : null)));
+      tdS2(l.q === null ? "—" : isNaN(l.q) ? "?" : l.ref ? qS2(l.ref, l.q) : fmt(l.q, 2), "n"), tdS2(l.emp), tdS2(l.lotN), tdS2(el("span", null, l.statut === "avert" && l.q > 0 ? (function(){ var i = el("input", {type:"checkbox", title:"Reprendre cette ligne"}); i.checked = !!l.valide; i.addEventListener("change", function(){ l.valide = i.checked; render(true); }); return i; })() : null, st, l.msgs.length ? el("small", {text:l.msgs.join(" · ")}) : null)));
   }), "s2-imp"));
   if (!lectureSeule()) p.appendChild(el("div", {class:"actions s2-pied-f"}, el("button", {class:"btn sec", text:"Abandonner", onclick:function(){ ui.s2Imp = null; render(); }}),
     aImp.length ? el("button", {class:"btn", text:"Importer " + aImp.length + " ligne(s)…", onclick:function(){
@@ -189,13 +193,16 @@ function etatPerckoDonnees(lot, visiblesSeuls){
   ordre.forEach(function(k){ var p = prod[k], m = cp[k] || {};
     Object.keys(m).sort(ordreMat).forEach(function(ref){
       if (visiblesSeuls && !(S.sp[ref] || {}).clientVisible) return;
-      var q = r2(p.cut * m[ref]); lignes.push({lib:p.lib, size:p.size, qty:p.qty, cut:p.cut, ref:ref, cu:m[ref], q:q});
-      tot[ref] = r2((tot[ref] || 0) + q);
+      var q = r4(p.cut * m[ref]); lignes.push({lib:p.lib, size:p.size, qty:p.qty, cut:p.cut, ref:ref, cu:m[ref], q:q});
+      tot[ref] = r4((tot[ref] || 0) + q);
     });
   });
+  arrondirDoc(lignes, tot);
   var L = S.lots[lot] || {}, cf = coefFige(lot);
-  return {lot:lot, date:L.received || L.ready || "", valid:L.ready || "", coef:cf ? cf.d : "", produits:ordre.map(function(k){ return prod[k]; }), lignes:lignes, tot:tot};
+  return {lot:lot, date:L.received || L.ready || "", valid:L.ready || "", coef:cf ? cf.d : "", produits:ordre.map(function(k){ return prod[k]; }), lignes:lignes, tot:tot, inconnues:taillesInconnues(lot)};
 }
+/* arrondi une seule fois, à la fin, selon l'unité (colle, laminette en kg : 3 décimales) */
+function arrondirDoc(lignes, tot){ lignes.forEach(function(x){ x.q = rU(x.ref, x.q); }); Object.keys(tot).forEach(function(r){ tot[r] = rU(r, tot[r]); }); }
 function etatPerckoGrid(D){
   var g = {cols:[26, 9, 10, 10, 26, 34, 12, 11, 8, 13], rows:[], merges:[], landscape:true, pied:"TEK-TREND · État de consommation " + D.lot};
   var r = enteteDoc(g, "État de consommation théorique · Commande " + D.lot, "Client PERCKO · commande reçue le " + dmyL(D.date) + (D.valid ? " · validée le " + dmyL(D.valid) : "") + (D.coef ? " · coefficients figés le " + dmyL(D.coef) : ""), 10);
@@ -205,10 +212,11 @@ function etatPerckoGrid(D){
   D.produits.forEach(function(p){ gset(g, r, 0, refProduit(p.lib, p.size), C); gset(g, r, 1, p.size, C); gset(g, r, 2, p.qty, N); gset(g, r, 3, p.cut, N); gset(g, r, 4, desProduit(p.lib), C); gmerge(g, r, 4, r, 6); r++; });
   r++; gset(g, r, 0, "2. Consommations théoriques par produit (quantité à couper × consommation unitaire)", T); gmerge(g, r, 0, r, 9); r++;
   ["Produit", "Taille", "Qté commandée", "Qté à couper", "Réf. matière", "Désignation matière", "Propriétaire", "Conso unitaire", "Unité", "Quantité théorique"].forEach(function(h, i){ gset(g, r, i, h, H); }); g.printTitles = [r, r]; r++;
-  D.lignes.forEach(function(x){ [desProduit(x.lib), x.size, x.qty, x.cut, x.ref, artNom(x.ref), propDe(x.ref), r2(x.cu * 1000) / 1000, artUnite(x.ref), x.q].forEach(function(v, i){ gset(g, r, i, v, i >= 2 && i !== 4 && i !== 5 && i !== 6 && i !== 8 ? N : C); }); r++; });
+  D.lignes.forEach(function(x){ [desProduit(x.lib), x.size, x.qty, x.cut, x.ref, artNom(x.ref), propDe(x.ref), Math.round(x.cu * 100000) / 100000, artUnite(x.ref), x.q].forEach(function(v, i){ gset(g, r, i, v, i >= 2 && i !== 4 && i !== 5 && i !== 6 && i !== 8 ? N : C); }); r++; });
   r++; gset(g, r, 0, "3. Total par matière", T); gmerge(g, r, 0, r, 9); r++;
   ["Réf. matière", "Désignation matière", "Propriétaire", "Unité", "Quantité théorique totale"].forEach(function(h, i){ gset(g, r, i, h, H); }); r++;
   Object.keys(D.tot).sort(ordreMat).forEach(function(ref){ gset(g, r, 0, ref, C); gset(g, r, 1, artNom(ref), C); gset(g, r, 2, propDe(ref), C); gset(g, r, 3, artUnite(ref), C); gset(g, r, 4, D.tot[ref], B); r++; });
+  if ((D.inconnues || []).length){ r++; gset(g, r, 0, "ATTENTION : taille(s) absente(s) de la nomenclature, matières non comptées : " + D.inconnues.join(", "), {b:1, fg:"C00000", wrap:1}); gmerge(g, r, 0, r, 9); r++; }
   r++; gset(g, r, 0, "Consommations théoriques calculées sur la quantité à couper (marge de coupe comprise) avec les coefficients figés de la commande ; elles ne tiennent pas compte des consommations réelles.", {sz:8, fg:"555555", wrap:1}); gmerge(g, r, 0, r, 9); g.rows[r].h = 24;
   return g;
 }
@@ -228,6 +236,7 @@ function s2EtatPercko(v){
   c.appendChild(el("div", {class:"s2-filtres"}, s, el("label", {class:"s2-coche"}, cv, el("span", {text:"Seulement les articles « visibles client »"}))));
   c.appendChild(el("div", {class:"s2-tete-doc"}, el("span", {class:"s2-info", text:D.produits.length + " produit(s) · " + Object.keys(D.tot).length + " matière(s) · coefficients " + (D.coef ? "figés le " + dmy(D.coef) : "actuels")}),
     boutonsDoc("Etat_consommation_PERCKO_" + lot, "Etat de consommation", function(){ return etatPerckoGrid(D); }, function(k){ archiverDoc("percko", lot, k, D); })));
+  if (D.inconnues.length) c.appendChild(el("p", {class:"msg err", text:"Taille(s) absente(s) de la nomenclature, matières non comptées : " + D.inconnues.join(", ")}));
   c.appendChild(el("h4", {class:"s2-sous", text:"Total par matière"}));
   c.appendChild(tableS2([["Réf. matière"], ["Désignation"], ["Propriétaire"], ["Unité"], ["Quantité théorique", "n"]], Object.keys(D.tot).sort(ordreMat).map(function(ref){ return el("tr", null, tdS2(ref, "code"), tdS2(artNom(ref)), tdS2(propBadge(propDe(ref))), tdS2(artUnite(ref)), tdS2(qS2(ref, D.tot[ref]), "n b")); })));
   c.appendChild(el("h4", {class:"s2-sous", text:"Détail par produit"}));
@@ -249,7 +258,24 @@ function archivesDoc(type, cle, gridFn, nom){
    Consommation douanière = quantité réellement exportée × coefficient unitaire figé de la commande.
    ===================================================================== */
 function exportsListe(){ return (S.exports || []).slice().sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; }); }
-function ficheDouaneDonnees(e){
+/* Fiche d'un export validé : la version FIGÉE la plus récente (23/12/2026). Elle garde les coefficients, désignations, unités et
+   propriétaires du jour de la validation ; rien n'est recalculé ensuite. Une correction crée une nouvelle version, les anciennes restent. */
+function ficheDouaneDonnees(e){ var v = e.st === "fini" ? douVersions(e.id)[0] : null; return v ? Object.assign({}, v.D, {version:v.v, figeLe:v.d}) : ficheDouaneCalcul(e); }
+function douVersions(exportId){ return Object.keys(S.scfg || {}).map(function(k){ return S.scfg[k]; }).filter(function(x){ return x && x.type === "douv" && x.cle === exportId; }).sort(function(a, b){ return b.v - a.v; }); }
+function douMemes(a, b){ var k = function(D){ return JSON.stringify([D.d, D.lots, D.produits.map(function(p){ return [p.lot, p.lib, p.size, p.q]; }), D.lignes.map(function(x){ return [x.lot, x.lib, x.size, x.ref, x.qe, x.cu, x.q]; }), D.sansCoef || []]); }; return k(a) === k(b); }
+/* fige une version ; sans effet si rien n'a changé depuis la dernière */
+function douaneFiger(e, motif){
+  if (e.st !== "fini") throw new Error("L'export N°" + e.n + " n'est pas encore validé.");
+  var vs = douVersions(e.id), D = JSON.parse(JSON.stringify(ficheDouaneCalcul(e))); if (vs.length && douMemes(vs[0].D, D)) return null;
+  D.mat = {}; Object.keys(D.tot).forEach(function(r){ D.mat[r] = [artNom(r), propDe(r), artUnite(r)]; });
+  var n = vs.length ? vs[0].v + 1 : 1, id = "dou-" + String(e.id).replace(/[.#$\/\[\]]/g, "_") + "-v" + n;
+  if (S.scfg[id]) throw new Error("Cette version existe déjà.");
+  stkEcrire("scfg", id, {type:"douv", cle:e.id, v:n, n:e.n, motif:motif || "", d:today(), ts:Date.now(), u:utilisateur(), D:D}); return n;
+}
+/* à la validation d'un export (Suivi › Exports) */
+function douaneAValider(e){ try { if (VUE !== "gadh" && stockDispo() && !lectureSeule()) douaneFiger(e, douVersions(e.id).length ? "export modifié puis validé de nouveau" : "validation de l'export"); } catch (x) { console.error(x); } }
+function dMat(D, ref, i){ return D.mat && D.mat[ref] ? D.mat[ref][i] : [artNom(ref), propDe(ref), artUnite(ref)][i]; }
+function ficheDouaneCalcul(e){
   var prods = {}, ordre = [], cps = {}, lots = {};
   (e.cartons || []).forEach(function(c){ (c.it || []).forEach(function(x){
     var l0 = x[0] ? lineById(x[0]) : null, inf = l0 ? {lot:l0.lot, lib:l0.lib, size:l0.size} : {lot:x[2], lib:x[3], size:x[4]}, q = +x[1] || 0; if (!q || !inf.lib) return;
@@ -259,13 +285,15 @@ function ficheDouaneDonnees(e){
   var lignes = [], tot = {}, sansCoef = [];
   ordre.forEach(function(k){ var p = prods[k], cp = cps[p.lot] || (cps[p.lot] = coefsParPiece(p.lot)), m = cp[p.lib + "|" + p.size];
     if (!m){ sansCoef.push(desProduit(p.lib) + " " + p.size); return; }
-    Object.keys(m).sort(ordreMat).forEach(function(ref){ var q = r2(p.q * m[ref]); lignes.push({lot:p.lot, lib:p.lib, size:p.size, qe:p.q, ref:ref, cu:m[ref], q:q}); tot[ref] = r2((tot[ref] || 0) + q); });
+    Object.keys(m).sort(ordreMat).forEach(function(ref){ var q = r4(p.q * m[ref]); lignes.push({lot:p.lot, lib:p.lib, size:p.size, qe:p.q, ref:ref, cu:m[ref], q:q}); tot[ref] = r4((tot[ref] || 0) + q); });
   });
+  arrondirDoc(lignes, tot);
+  Object.keys(lots).forEach(function(lot){ var inc = taillesInconnues(lot); ordre.forEach(function(k){ var p = prods[k], t = p.lib + " " + p.size, t2 = desProduit(p.lib) + " " + p.size; if (p.lot === lot && inc.indexOf(t) >= 0 && sansCoef.indexOf(t2) < 0) sansCoef.push(t2); }); });
   return {id:e.id, n:e.n, d:e.d, cl:"PERCKO", dest:(e.dest && (e.dest.nom || e.dest.n)) || e.cl || "", fini:e.st === "fini", lots:Object.keys(lots).sort(), produits:ordre.map(function(k){ return prods[k]; }), lignes:lignes, tot:tot, sansCoef:sansCoef};
 }
 function ficheDouaneGrid(D){
   var g = {cols:[24, 26, 9, 12, 24, 32, 13, 11, 8, 14], rows:[], merges:[], landscape:true, pied:"TEK-TREND · Fiche de consommation · export N°" + D.n};
-  var r = enteteDoc(g, "Fiche de consommation des matières · Export N°" + D.n, "Date d'exportation : " + dmyL(D.d) + " · Client : PERCKO" + (D.dest ? " (" + D.dest + ")" : "") + " · Commande(s) : " + D.lots.join(", ") + (D.fini ? "" : " · EXPORT NON VALIDÉ (provisoire)"), 10);
+  var r = enteteDoc(g, "Fiche de consommation des matières · Export N°" + D.n, "Date d'exportation : " + dmyL(D.d) + " · Client : PERCKO" + (D.dest ? " (" + D.dest + ")" : "") + " · Commande(s) : " + D.lots.join(", ") + (D.fini ? (D.version ? " · version " + D.version + " figée le " + dmyL(D.figeLe) : "") : " · EXPORT NON VALIDÉ (provisoire)"), 10);
   var H = {b:1, bg:"0B2C4D", fg:"FFFFFF", al:"c", bd:"t", wrap:1}, T = {b:1, sz:11, fg:"0B2C4D"}, C = {bd:"t"}, N = {bd:"t", al:"r"}, B = {bd:"t", al:"r", b:1};
   gset(g, r, 0, "1. Produits réellement exportés", T); gmerge(g, r, 0, r, 9); r++;
   ["Commande", "Référence produit", "Taille", "Qté exportée"].forEach(function(h, i){ gset(g, r, i, h, H); }); gset(g, r, 4, "Désignation", H); gmerge(g, r, 4, r, 6); r++;
@@ -273,10 +301,11 @@ function ficheDouaneGrid(D){
   gset(g, r, 2, "Total", {b:1, bd:"t"}); gset(g, r, 3, tq, B); r += 2;
   gset(g, r, 0, "2. Matières consommées (quantité exportée × coefficient unitaire)", T); gmerge(g, r, 0, r, 9); r++;
   ["Réf. matière", "Désignation matière"].forEach(function(h, i){ gset(g, r, i, h, H); }); gmerge(g, r, 1, r, 3); ["Propriétaire", "Unité", "Quantité totale"].forEach(function(h, i){ gset(g, r, 4 + i, h, H); }); r++;
-  Object.keys(D.tot).sort(ordreMat).forEach(function(ref){ gset(g, r, 0, ref, C); gset(g, r, 1, artNom(ref), C); gmerge(g, r, 1, r, 3); gset(g, r, 4, propDe(ref), C); gset(g, r, 5, artUnite(ref), C); gset(g, r, 6, D.tot[ref], B); r++; });
+  Object.keys(D.tot).sort(ordreMat).forEach(function(ref){ gset(g, r, 0, ref, C); gset(g, r, 1, dMat(D, ref, 0), C); gmerge(g, r, 1, r, 3); gset(g, r, 4, dMat(D, ref, 1), C); gset(g, r, 5, dMat(D, ref, 2), C); gset(g, r, 6, D.tot[ref], B); r++; });
   r++; gset(g, r, 0, "3. Détail du calcul", T); gmerge(g, r, 0, r, 9); r++;
   ["Commande", "Produit", "Taille", "Qté exportée", "Réf. matière", "Désignation matière", "Propriétaire", "Coefficient", "Unité", "Quantité"].forEach(function(h, i){ gset(g, r, i, h, H); }); r++;
-  D.lignes.forEach(function(x){ [x.lot, desProduit(x.lib), x.size, x.qe, x.ref, artNom(x.ref), propDe(x.ref), r2(x.cu * 1000) / 1000, artUnite(x.ref), x.q].forEach(function(v, i){ gset(g, r, i, v, i === 3 || i === 7 || i === 9 ? N : C); }); r++; });
+  D.lignes.forEach(function(x){ [x.lot, desProduit(x.lib), x.size, x.qe, x.ref, dMat(D, x.ref, 0), dMat(D, x.ref, 1), Math.round(x.cu * 100000) / 100000, dMat(D, x.ref, 2), x.q].forEach(function(v, i){ gset(g, r, i, v, i === 3 || i === 7 || i === 9 ? N : C); }); r++; });
+  if ((D.sansCoef || []).length){ r++; gset(g, r, 0, "ATTENTION : sans nomenclature complète (matières non comptées) : " + D.sansCoef.join(", "), {b:1, fg:"C00000", wrap:1}); gmerge(g, r, 0, r, 9); r++; }
   r++; gset(g, r, 0, "Calcul établi exclusivement à partir des coefficients unitaires validés (figés à la validation de chaque commande) et des quantités réellement exportées dans cet export ; les consommations réelles de production ne sont pas utilisées.", {sz:8, fg:"555555", wrap:1}); gmerge(g, r, 0, r, 9); g.rows[r].h = 24; r += 2;
   var S1 = {b:1, bd:"t", al:"c", bg:"E8F0FB"}, Z = {bd:"t"};
   gset(g, r, 0, "Responsable TEK-TREND (nom, signature)", S1); gmerge(g, r, 0, r, 2); gset(g, r, 3, "Visa du douanier", S1); gmerge(g, r, 3, r, 6); gset(g, r, 7, "Cachet et date", S1); gmerge(g, r, 7, r, 9); r++;
@@ -302,10 +331,18 @@ function s2FicheDouane(v){
   v.appendChild(c);
   var ex = E.filter(function(e){ return e.id === sel0; })[0], D = ficheDouaneDonnees(ex);
   var d = carteS2("Export N°" + ex.n + " du " + dmy(ex.d) + " · " + D.lots.join(", "), "doc", boutonsDoc("Fiche_douane_export_" + ex.n, "Fiche douane", function(){ return ficheDouaneGrid(D); }, function(k){ archiverDoc("douane", ex.id, k, D); }));
+  var vs = douVersions(ex.id);
+  if (D.fini && vs.length) d.appendChild(el("p", {class:"s2-info", text:"Version " + D.version + " figée le " + dmy(D.figeLe) + " : les coefficients peuvent changer ensuite, cette fiche ne change plus."}));
+  if (D.fini && !vs.length) d.appendChild(el("p", {class:"msg err", text:"Fiche pas encore figée : elle suit encore les coefficients de la commande. Figez-la pour qu'elle ne change plus."}));
+  if (D.fini && !lectureSeule()) d.appendChild(el("div", {class:"actions"}, vs.length ? el("button", {class:"btn small sec", text:"Créer une version corrigée…", onclick:function(){
+      if (douMemes(vs[0].D, ficheDouaneCalcul(ex))){ toast("Aucune différence avec la version figée : rien à corriger."); return; }
+      demanderMotif("Version corrigée de la fiche · export N°" + ex.n, "La fiche est recalculée avec les coefficients actuels de la commande et les quantités de l'export. La version " + vs[0].v + " reste consultable.", function(x){ commit(function(){ douaneFiger(ex, x); }, "Version " + (vs[0].v + 1) + " créée"); }); }}) :
+    el("button", {class:"btn small", text:"Figer cette fiche (version 1)", onclick:function(){ commit(function(){ douaneFiger(ex, "figée depuis Gestion de stock"); }, "Fiche figée"); }})));
   if (!D.fini) d.appendChild(el("p", {class:"msg", text:"Export pas encore validé : la fiche est provisoire (elle se met à jour avec les cartons)."}));
   if (D.sansCoef.length) d.appendChild(el("p", {class:"msg err", text:"Sans nomenclature (non comptés) : " + D.sansCoef.join(", ")}));
-  d.appendChild(tableS2([["Réf. matière"], ["Désignation"], ["Propriétaire"], ["Unité"], ["Quantité totale", "n"]], Object.keys(D.tot).sort(ordreMat).map(function(ref){ return el("tr", null, tdS2(ref, "code"), tdS2(artNom(ref)), tdS2(propBadge(propDe(ref))), tdS2(artUnite(ref)), tdS2(qS2(ref, D.tot[ref]), "n b")); })));
+  d.appendChild(tableS2([["Réf. matière"], ["Désignation"], ["Propriétaire"], ["Unité"], ["Quantité totale", "n"]], Object.keys(D.tot).sort(ordreMat).map(function(ref){ return el("tr", null, tdS2(ref, "code"), tdS2(dMat(D, ref, 0)), tdS2(propBadge(dMat(D, ref, 1))), tdS2(dMat(D, ref, 2)), tdS2(qS2(ref, D.tot[ref]), "n b")); })));
   d.appendChild(el("p", {class:"mut s2-note", text:"Quantité exportée × coefficient unitaire figé de chaque commande. Un export partiel ne compte que ses propres cartons : les exports suivants de la même commande comptent les leurs, sans double comptage."}));
   v.appendChild(d);
+  if (vs.length){ var cv = carteS2("Versions de la fiche · export N°" + ex.n, "horloge"); cv.appendChild(tableS2([["Version"], ["Figée le"], ["Par"], ["Motif"], [""]], vs.map(function(x){ return el("tr", null, tdS2("Version " + x.v, "b"), tdS2(dmy(x.d)), tdS2(x.u || ""), tdS2(x.motif || ""), tdS2(boutonsDoc("Fiche_douane_export_" + ex.n + "_v" + x.v, "Fiche douane", function(){ return ficheDouaneGrid(Object.assign({}, x.D, {version:x.v, figeLe:x.d})); }))); }))); v.appendChild(cv); }
   v.appendChild(archivesDoc("douane", ex.id, function(D2){ return ficheDouaneGrid(D2); }, "Fiche_douane_export_" + ex.n));
 }
