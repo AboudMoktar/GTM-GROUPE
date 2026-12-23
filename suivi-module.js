@@ -182,7 +182,7 @@ function renderSuiviFrame(main){
 // Même page que le suivi (suivi-commandes.html?vue=stock) : mêmes articles, nomenclatures et mouvements.
 // La barre latérale de GTM choisit la section ; l'iframe reste ouverte d'une section à l'autre.
 const STOCK_SECTIONS = [
-  ['tb', 'Tableau de bord', 'dashboard'], ['art', 'Articles', 'box'], ['etat', 'Stock actuel', 'stats'], ['mv', 'Mouvements', 'historique'],
+  ['tb', 'Tableau de bord', 'dashboard'], ['art', 'Articles', 'box'], ['etat', 'État du stock', 'stats'], ['mv', 'Mouvements', 'historique'],
   ['rec', 'Réceptions', 'export'], ['sor', 'Sorties', 'saisie'], ['inv', 'Inventaires', 'check'], ['prod', 'Stock production', 'prodchain'],
   ['mach', 'Machines et matériels', 'factory'],   // « Maintenance » masquée le 23/12/2026 (données et écran conservés)
   ['rap', 'Rapports', 'invoice'], ['par', 'Paramètres', 'params']

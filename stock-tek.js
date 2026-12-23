@@ -17,7 +17,7 @@
    (nomenclatures du suivi). Aucune donnée réelle dans ce fichier.
    ===================================================================== */
 var STOCK_VUE = /[?&]vue=stock\b/.test(location.search);
-var STK_SECS = [["tb", "Tableau de bord"], ["art", "Articles"], ["etat", "Stock actuel"], ["mv", "Mouvements"], ["rec", "Réceptions"], ["sor", "Sorties"],
+var STK_SECS = [["tb", "Tableau de bord"], ["art", "Articles"], ["etat", "État du stock"], ["mv", "Mouvements"], ["rec", "Réceptions"], ["sor", "Sorties"],
   ["inv", "Inventaires"], ["prod", "Stock production"], ["mach", "Machines et matériels"], ["rap", "Rapports"], ["par", "Paramètres"]];
 /* « Maintenance » (s2Maintenance) est masquée depuis le 23/12/2026 : écran et données conservés, simplement plus proposés */
 var STK_UNITES = ["pièce", "m", "kg", "g", "bobine", "cône", "rouleau", "boîte", "carton", "paire", "litre"];
@@ -39,7 +39,7 @@ var STK_ST_LIBRE = ["conso", "maintenance", "autre"];
 function stkEcrireCfg(c){ stkEcrire("scfg", "cfg", c); }
 
 /* ---------- calculs ---------- */
-function propDe(ref){ var p = (S.sp[ref] || {}).prop; return p === "PERCKO" ? "PERCKO" : "TEK-TREND"; }
+function propDe(ref){ var p = (S.sp[ref] || {}).prop; if (p === "PERCKO" || p === "TEK-TREND") return p; return (typeof propAttendu === "function" && propAttendu(ref)) || "TEK-TREND"; }   /* fiche sans propriétaire : celui des inventaires (avant le 23/12/2026 : TEK-TREND pour tout, les tissus PERCKO étaient mal rangés) */
 /* propriétaire figé dans le mouvement ; pour un ancien mouvement sans propriétaire : celui de la fiche avant tout changement (prop0) */
 function propDefini(ref){ var p = (S.sp[ref] || {}).prop; return p === "PERCKO" || p === "TEK-TREND"; }
 function mvProp(m){ if (m.pr === "PERCKO" || m.pr === "TEK-TREND") return m.pr; var p0 = (S.sp[m.ref] || {}).prop0; return p0 === "PERCKO" || p0 === "TEK-TREND" ? p0 : propDe(m.ref); }
@@ -50,7 +50,7 @@ function physParProp(){ var o = {}; mvListe().forEach(function(m){ var e = mvEff
 function indispoParProp(){ var o = {}; mvListe().forEach(function(m){ if (m.t !== "Q") return; var x = o[m.ref] || (o[m.ref] = {}), p = mvProp(m); x[p] = r4((x[p] || 0) + m.q); }); return o; }
 /* une ligne par article et par propriétaire ayant du stock ou des besoins */
 function stockLignes(){
-  var E = etatStock(), pp = physParProp(), ind = indispoParProp(), out = [];
+  var E = etatStock(), pp = physParProp(), ind = indispoParProp(), out = [], jc = {}; mvListe().forEach(function(m){ if ((m.t === "E" || m.t === "A") && !m.corr) jc[m.ref] = 1; });
   E.arts.forEach(function(a){
     if (!S.mat[a.ref] && !a.phys) return;
     var props = Object.keys(pp[a.ref] || {}).filter(function(p){ return pp[a.ref][p]; }), def = propDe(a.ref);
@@ -59,13 +59,13 @@ function stockLignes(){
       var ph = (pp[a.ref] || {})[p] || 0, rs = p === def ? a.res : 0, iv = Math.max(0, (ind[a.ref] || {})[p] || 0), sp = S.sp[a.ref] || {};
       var dsp = r4(ph - rs - iv), mq = p === def ? a.manque : 0, seuil = p === def ? a.seuil : 0;
       out.push({ref:a.ref, des:a.des, cat:a.fam, u:a.u, pr:p, phys:ph, res:rs, ind:iv, dispo:dsp, seuil:seuil, smax:+sp.smax || 0, empl:sp.empl || "", sfam:sp.sfam || "",
-        actif:stkActif(a.ref), negatif:ph < 0, rupture:ph <= 0 && (rs > 0 || seuil > 0 || (p === def && a.besoinRest > 0)), sousSeuil:seuil > 0 && dsp <= seuil, manque:mq, besoin:p === def ? a.besoinRest : 0, prix:+sp.prix || 0});
+        actif:stkActif(a.ref), jamais:!jc[a.ref], negatif:ph < 0, rupture:ph <= 0 && (rs > 0 || seuil > 0 || (p === def && a.besoinRest > 0)), sousSeuil:seuil > 0 && dsp <= seuil, manque:mq, besoin:p === def ? a.besoinRest : 0, prix:+sp.prix || 0});
     });
   });
   return out;
 }
-function stkAlerte(l){ return l.actif && (l.negatif || l.rupture || l.sousSeuil || l.dispo < 0 || l.manque > 0); }
-function stkStatut(l){ return l.negatif ? ["Négatif : à vérifier", "bad"] : l.rupture ? ["Rupture", "bad"] : l.dispo < 0 ? ["Insuffisant", "bad"] : l.manque > 0 ? ["Manque " + qS2(l.ref, l.manque), "bad"] : l.sousSeuil ? ["Sous le minimum", "warn"] : l.smax && l.phys > l.smax ? ["Au-dessus du maximum", "info"] : ["Disponible", "ok"]; }
+function stkAlerte(l){ return l.actif && !l.jamais && (l.negatif || l.rupture || l.sousSeuil || l.dispo < 0 || l.manque > 0); }
+function stkStatut(l){ return l.jamais ? ["À compter", "gris"] : l.negatif ? ["Négatif : à vérifier", "bad"] : l.rupture ? ["Rupture", "bad"] : l.dispo < 0 ? ["Insuffisant", "bad"] : l.manque > 0 ? ["Manque " + qS2(l.ref, l.manque), "bad"] : l.sousSeuil ? ["Sous le minimum", "warn"] : l.smax && l.phys > l.smax ? ["Au-dessus du maximum", "info"] : ["Disponible", "ok"]; }
 function nomType(m){ var s = STK_TYPES_N[m.t] || MV_TYPES[m.t] || m.t, l = (STK_ST[m.t] || []).filter(function(x){ return x[0] === m.st; })[0]; if (m.t === "Q") s = m.q < 0 ? "Sortie de quarantaine" : "Mise en quarantaine"; if (m.t === "V") s = m.q < 0 ? "Libération de réservation" : "Réservation"; if (m.t === "A") s = (l ? l[1] : "Ajustement"); else if (l) s += " · " + l[1]; return (m.corr ? "Annulation · " : "") + s; }
 function heureDe(m){ return m.h || (m.ts ? new Date(m.ts).toTimeString().slice(0, 5) : ""); }
 
@@ -168,9 +168,10 @@ function s2Tableau(v){
     k.classList.add("s2-kpis-sec");
   }
   v.appendChild(k);
+  var nj = L.filter(function(l){ return l.actif && l.jamais; }).length; if (nj) v.appendChild(el("div", {class:"msg"}, nj + " article(s) jamais comptés : leur stock réel n'est pas encore connu. ", lectureSeule() ? null : el("button", {class:"btn small sec", text:"Compter maintenant", onclick:function(){ ui.invVue = "compter"; stockAller("inv"); }})));
   var inc = []; lotsActifs().filter(lotStockOuvert).forEach(function(lot){ var t = taillesInconnues(lot); if (t.length) inc.push(lot + " : " + t.join(", ")); });
   var sansP = Object.keys(S.mat).filter(function(r){ return stkActif(r) && !propDefini(r); }).length;
-  if (sansP) v.appendChild(el("div", {class:"msg"}, sansP + " article(s) sans propriétaire défini : ils sont comptés TEK-TREND en attendant. ", lectureSeule() ? null : el("button", {class:"btn small sec", text:"Définir les propriétaires", onclick:function(){ stockAller("art"); ui.s2Vue = "aff"; render(); }})));
+  if (sansP) v.appendChild(el("div", {class:"msg"}, sansP + " article(s) dont le propriétaire est proposé mais pas encore enregistré. ", lectureSeule() ? null : el("button", {class:"btn small sec", text:"Vérifier et enregistrer", onclick:function(){ stockAller("art"); }})));
   if (inc.length) v.appendChild(el("div", {class:"msg err", text:"Taille(s) absente(s) de la nomenclature, matières non calculées. " + inc.join(" · ")}));
 
   var g1 = el("div", {class:"s2-grille2"});
@@ -245,30 +246,16 @@ function s2Garde(l){
 function s2Articles(v){
   if (ui.stEdit){ s2Fiche(v, ui.stEdit); return; }
   if (ui.s2Voir){ s2ArticleDetail(v, ui.s2Voir); return; }
-  if (ui.s2Vue === "aff" || ui.s2Vue === "xls"){
+  if (ui.s2Vue === "masq"){ tbMasques(v); return; }
+  if (ui.s2Vue === "xls"){
     v.appendChild(el("div", {class:"s2-retour"}, el("button", {class:"btn small sec", text:"← Articles", onclick:function(){ ui.s2Vue = null; render(); }})));
-    var z = el("div", {class:"s2-ancien"}); if (ui.s2Vue === "aff") stkAffectation(z, etatStock()); else z.appendChild(stockCompletCard()); v.appendChild(z); return;
+    var z = el("div", {class:"s2-ancien"}); z.appendChild(stockCompletCard()); v.appendChild(z); return;
   }
-  var c = carteS2("Articles", "boite", lectureSeule() ? null : el("span", {class:"s2-act"},
-    el("button", {class:"btn small sec", text:"Par famille · propriétaires", title:"Tous les articles par famille et par classe : propriétaire, ajout, modification", onclick:function(){ ui.s2Vue = "aff"; render(); }}),
-    el("button", {class:"btn small sec", text:"Excel (export / import)", onclick:function(){ ui.s2Vue = "xls"; render(); }}),
-    el("button", {class:"btn small", text:"+ Nouvel article", onclick:function(){ ui.stNeuf = {cat:(ui.s2F || {}).cat || "", sf:""}; ui.stEdit = "+"; render(); }})));
-  c.appendChild(s2Filtres());
-  var L = stockLignes(), par = {}; L.forEach(function(l){ (par[l.ref] = par[l.ref] || []).push(l); });
-  var refs = Object.keys(S.mat).map(function(r){ var sp = S.sp[r] || {}; return {ref:r, des:S.mat[r][0], cat:S.mat[r][1], u:S.mat[r][2], pr:propDe(r), empl:sp.empl || "", actif:stkActif(r)}; })
-    .filter(s2Garde).sort(function(a, b){ return stkCats().indexOf(a.cat) - stkCats().indexOf(b.cat) || (a.des < b.des ? -1 : 1); });
-  c.appendChild(el("p", {class:"mut s2-compte", text:refs.length + " article(s)"}));
-  c.appendChild(refs.length ? tableS2([["Code"], ["Désignation"], ["Catégorie"], ["Propriétaire"], ["Unité"], ["Stock", "n"], ["Emplacement"], [""]], refs.map(function(a){
-    var ls = (par[a.ref] || []), st = ls.filter(function(l){ return l.pr === a.pr; }).reduce(function(s, l){ return s + l.phys; }, 0), au = ls.filter(function(l){ return l.pr !== a.pr && l.phys; }), sp = S.sp[a.ref] || {};
-    var tr = el("tr", {class:a.actif ? "" : "inactif"}, tdS2(a.ref, "code"), tdS2(el("span", null, el("b", {text:a.des}), sp.sfam ? el("small", {text:sp.sfam}) : null)), tdS2(a.cat), tdS2(propBadge(a.pr)), tdS2(a.u), tdS2(el("span", null, qS2(a.ref, st), au.map(function(l){ return el("small", {class:"neg", text:"+ ancien stock " + l.pr + " : " + qS2(a.ref, l.phys)}); })), "n" + (st < 0 ? " neg" : "")), tdS2(a.empl || "—"),
-      tdS2(el("span", {class:"s2-act"}, el("button", {class:"btn small sec", text:"Voir", onclick:function(){ ui.s2Voir = a.ref; render(); }}), lectureSeule() ? null : el("button", {class:"btn small sec", text:"Modifier", onclick:function(){ ui.stEdit = a.ref; render(); }}))));
-    return tr;
-  }), "s2-arts") : videS2("Aucun article ne correspond."));
-  v.appendChild(c);
+  tbArticles(v);   /* tableau modifiable : stock-tableau.js */
 }
 function s2ArticleDetail(v, ref){
   var a = art(ref), sp = S.sp[ref] || {}, L = stockLignes().filter(function(l){ return l.ref === ref; });
-  var c = carteS2(a.des, "boite", el("span", {class:"s2-act"}, el("button", {class:"btn small sec", text:"← Articles", onclick:function(){ ui.s2Voir = null; render(); }}), lectureSeule() ? null : el("button", {class:"btn small", text:"Modifier", onclick:function(){ ui.s2Voir = null; ui.stEdit = ref; render(); }})));
+  var c = carteS2(a.des, "boite", el("span", {class:"s2-act"}, el("button", {class:"btn small sec", text:"← Articles", onclick:function(){ ui.s2Voir = null; render(); }}), lectureSeule() ? null : el("button", {class:"btn small", text:"Modifier", onclick:function(){ ui.s2Voir = null; ui.stEdit = ref; render(); }}), lectureSeule() ? null : el("button", {class:"btn small sec", text:"Supprimer", onclick:function(){ articleSupprimerUI(ref); }})));
   var info = [["Code", ref], ["Catégorie", a.fam + (sp.sfam ? " · " + sp.sfam : "")], ["Propriétaire", propDe(ref)], ["Unité", a.u], ["Fournisseur", sp.fourn], ["Réf. fournisseur", sp.refF], ["Emplacement", sp.empl],
     ["Stock minimum", sp.seuil ? qS2(ref, sp.seuil) : ""], ["Stock maximum", sp.smax ? qS2(ref, sp.smax) : ""], ["Prix d'achat", propDe(ref) === "TEK-TREND" && sp.prix ? fmt(sp.prix, 3) + " / " + a.u : ""]];
   var car = sp.car || {}; Object.keys(CAR_LIB).forEach(function(k){ if (car[k]) info.push([CAR_LIB[k], car[k]]); });
@@ -285,19 +272,20 @@ function s2ArticleDetail(v, ref){
   if (lj.length) ch.appendChild(tableS2([["Date"], ["Consommations (nomenclature)"], ["Par"]], lj.map(function(j){ return el("tr", null, tdS2(dmy(j.d)), tdS2(j.t), tdS2(j.u || "")); })));
   v.appendChild(ch);
 }
+var S2_FI = "";
 var CAR_LIB = {compo:"Composition", coul:"Couleur", larg:"Largeur", gram:"Grammage", lotN:"N° de lot", type:"Type", dims:"Dimensions", emb:"Caractéristiques d'emballage"};
 var CAR_PAR_CAT = {Tissu:["compo", "coul", "larg", "gram", "lotN"], Fil:["coul", "type"], Packaging:["type", "dims", "emb"]};
 function s2Fiche(v, ref0){
-  var neuf = ref0 === "+", pre = (neuf && ui.stNeuf) || {}, m0 = neuf ? ["", pre.cat || "Accessoire", ({Tissu:"m", Colle:"m", Fil:"m"})[pre.cat] || (/fil|velcro|sangle/i.test(pre.sf || "") ? "m" : "pièce")] : (S.mat[ref0] || ["", "", ""]), sp0 = neuf ? {} : (S.sp[ref0] || {}), car0 = sp0.car || {};
+  var neuf = ref0 === "+", pre = (neuf && ui.stNeuf) || {}, m0 = neuf ? ["", pre.cat || "Accessoire", pre.u || "pièce"] : (S.mat[ref0] || ["", "", ""]), sp0 = neuf ? {} : (S.sp[ref0] || {}), car0 = sp0.car || {};
   var nbMv = neuf ? 0 : mvListe().filter(function(m){ return m.ref === ref0; }).length;
   var c = carteS2(neuf ? "Nouvel article" : "Modifier l'article " + ref0, "boite");
   function champ(lbl, inp, aide){ return el("label", {class:"s2-ch"}, el("span", {text:lbl}), inp, aide ? el("small", {text:aide}) : null); }
   function liste(id, vals){ var d = el("datalist", {id:id}); vals.forEach(function(x){ d.appendChild(el("option", {value:x})); }); return d; }
   var iRef = el("input", {type:"text", value:neuf ? "" : ref0, placeholder:"ex. FIL-POLY-NOIR"}); if (!neuf) iRef.disabled = true;
   var iDes = el("input", {type:"text", value:m0[0]});
-  var iCat = sel(stkCats().map(function(x){ return [x, x]; }), m0[1] || "Accessoire");
+  var iCat = sel(sortedUniqueKeep(stkCats().concat(m0[1] || [])).map(function(x){ return [x, x]; }), m0[1] || "Accessoire");
   var iSf = el("input", {type:"text", value:sp0.sfam || pre.sf || "", list:"s2-dl-sf"});
-  var iProp = sel((!neuf && propDefini(ref0) ? [] : [["", "— à choisir —"]]).concat(PROPRIETAIRES.map(function(x){ return [x, x]; })), !neuf && propDefini(ref0) ? sp0.prop : "");   /* jamais choisi d'office (23/12/2026) */
+  var iProp = sel((!neuf && propDefini(ref0) ? [] : [["", "— à choisir —"]]).concat(PROPRIETAIRES.map(function(x){ return [x, x]; })), !neuf && propDefini(ref0) ? sp0.prop : pre.pr || "");   /* jamais choisi d'office (23/12/2026) */
   var iU = el("input", {type:"text", value:m0[2], list:"s2-dl-u"}); if (nbMv){ iU.disabled = true; iU.title = "Unité figée : l'article a déjà des mouvements"; }
   var iRF = el("input", {type:"text", value:sp0.refF || ""}), iF = el("input", {type:"text", value:sp0.fourn || ""}), iCb = el("input", {type:"text", value:sp0.cb || "", placeholder:"facultatif"});
   var iMin = el("input", {type:"number", inputmode:"decimal", step:"0.01", value:sp0.seuil || ""}), iMax = el("input", {type:"number", inputmode:"decimal", step:"0.01", value:sp0.smax || "", placeholder:"facultatif"});
@@ -332,6 +320,7 @@ function s2Fiche(v, ref0){
         if (neuf && S.mat[ref]) throw new Error("Le code " + ref + " existe déjà.");
         var des = cleanTxt(iDes.value).toLocaleUpperCase("fr-FR"), u = cleanTxt(iU.value);   /* désignations en MAJUSCULES (23/12/2026) */
         if (!des) throw new Error("Désignation obligatoire."); if (!u) throw new Error("Unité obligatoire.");
+        if (neuf && ui.stNeuf && ui.stNeuf.fi && iProp.value === ui.stNeuf.pr) S2_FI = ui.stNeuf.fi; else S2_FI = "";
         if (nbMv && u !== S.mat[ref][2]) throw new Error("Unité figée (mouvements existants).");
         var mn = numStk(iMin.value), mx = numStk(iMax.value); if (mx && mn && mx < mn) throw new Error("Le stock maximum est inférieur au minimum.");
         var car = {}; Object.keys(iCar).forEach(function(k){ if ((CAR_PAR_CAT[iCat.value] || []).indexOf(k) >= 0 && cleanTxt(iCar[k].value)) car[k] = cleanTxt(iCar[k].value); });
@@ -341,6 +330,7 @@ function s2Fiche(v, ref0){
           prix:iProp.value === "TEK-TREND" ? numStk(iP.value) || 0 : iProp.value ? 0 : sp0.prix || 0, car:car, docs:cleanTxt(iDocs.value), inactif:!iAct.checked,
           cond:numStk(iCond.value) || 0, delai:Math.round(numStk(iDel.value)) || 0, clientVisible:!!iCv.checked, pfam:pfamArr(ref).filter(function(f){ return PERCKO_FAMILLES.indexOf(f) < 0; }).concat(famCheckboxesValeurs(idF, "s2-fam-"))});
         Object.keys(sp).forEach(function(k){ var x = sp[k]; if (!x || (Array.isArray(x) && !x.length) || (typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)) delete sp[k]; });
+        if (S2_FI) sp.fi = S2_FI; if (!neuf && (S.sp[ref] || {}).prop !== iProp.value) delete sp.fi;
         var mp = cleanTxt(iMP.value); if (neuf && !iProp.value) throw new Error("Choisissez le propriétaire : PERCKO ou TEK-TREND.");
         if (!neuf && iProp.value && (S.sp[ref] || {}).prop !== iProp.value) Object.assign(sp, changementProp(ref, iProp.value, mp));
         if (neuf && Object.keys(S.mat).some(function(r){ return S.mat[r][0].toLocaleUpperCase("fr-FR") === des && propDe(r) === iProp.value; })) throw new Error("Un article " + iProp.value + " porte déjà la désignation « " + des + " ».");
@@ -348,29 +338,13 @@ function s2Fiche(v, ref0){
         else if (old[1] === "Tissu" && old[0] && old[0] !== des && old[0].toLocaleUpperCase("fr-FR") === des) rec.push(old[0]);   /* passage en majuscules : le nom de coupe reste lié */
         matEcrire(ref, rec, mp);
         if (JSON.stringify(sp) !== JSON.stringify(S.sp[ref] || {})) spEcrire(ref, Object.keys(sp).length ? sp : null, mp);
-        if (ui.affV) delete ui.affV[ref]; ui.stEdit = null; ui.stNeuf = null; ui.s2Voir = ui.s2Vue === "aff" ? null : ref;   /* ouvert depuis « Par famille » : on y revient */
+        if (ui.affV) delete ui.affV[ref]; ui.stEdit = null; ui.stNeuf = null; ui.s2Voir = neuf ? null : ref; if (neuf) ui.tbArtPr = sp.prop;   /* nouvel article : retour au tableau, dans sa famille */
       }, "Article enregistré"); } finally { ui.gardeForm = false; }
     }})));
   v.appendChild(c);
 }
 
-/* ---------- 3. Stock actuel ---------- */
-function s2Etat(v){
-  var c = carteS2("Stock actuel", "boite");
-  c.appendChild(s2Filtres());
-  var f = ui.s2F || {}, sv = sel([["", "Tous les états"], ["alerte", "Alertes (minimum, rupture, manque)"], ["dispo", "Disponibles"], ["zero", "Sans stock"]], f.st || "");
-  sv.addEventListener("change", function(){ f.st = sv.value; ui.s2F = f; render(true); }); c.querySelector(".s2-filtres").appendChild(sv);
-  var L = stockLignes().filter(function(l){ return l.actif && s2Garde(l) && (!f.st || (f.st === "alerte" ? stkAlerte(l) : f.st === "dispo" ? l.dispo > 0 : l.phys <= 0)); })
-    .sort(function(a, b){ return stkCats().indexOf(a.cat) - stkCats().indexOf(b.cat) || (a.des < b.des ? -1 : 1) || (a.pr < b.pr ? -1 : 1); });
-  c.appendChild(el("p", {class:"mut s2-compte", text:L.length + " ligne(s) · disponible = physique − réservé − indisponible"}));
-  c.appendChild(L.length ? tableS2([["Article"], ["Catégorie"], ["Propriétaire"], ["Physique", "n"], ["Réservé", "n"], ["Indisponible", "n"], ["Disponible", "n"], ["Minimum", "n"], ["Emplacement"], ["État"]], L.map(function(l){
-    var s = stkStatut(l);
-    return el("tr", {class:s[1] === "bad" ? "s2-alerte" : ""}, tdS2(el("button", {class:"s2-nom", onclick:function(){ ui.s2Voir = l.ref; stockAller2("art"); }}, el("b", {text:l.des}), el("small", {text:l.ref}))), tdS2(l.cat), tdS2(propBadge(l.pr)),
-      tdS2(qS2(l.ref, l.phys), "n"), tdS2(l.res ? qS2(l.ref, l.res) : "—", "n"), tdS2(l.ind ? qS2(l.ref, l.ind) : "—", "n"), tdS2(qS2(l.ref, l.dispo), "n b" + (l.dispo < 0 ? " neg" : "")), tdS2(l.seuil ? qS2(l.ref, l.seuil) : "—", "n"), tdS2(l.empl || "—"), tdS2(badgeS2(s[0], s[1])));
-  }), "s2-etat-t") : videS2("Aucun article ne correspond."));
-  c.appendChild(el("p", {class:"mut s2-note", text:"Réservé = matières réservées aux commandes (Stock production) et pas encore sorties. Indisponible = en quarantaine. Manque = besoins des commandes en cours que le stock utilisable ne couvre pas."}));
-  v.appendChild(c);
-}
+/* ---------- 3. État du stock : voir stock-tableau.js ---------- */
 function stockAller2(sec){ var voir = ui.s2Voir; ui.stk = sec; ui.stEdit = null; ui.s2Form = null; ui.s2Voir = voir; render(); }
 
 /* ---------- 4. Mouvements ---------- */

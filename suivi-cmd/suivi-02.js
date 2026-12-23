@@ -2076,7 +2076,7 @@ function chargerStock(){
   else { try { var x = JSON.parse(localStorage.getItem("percko_stk") || "{}"); S.mv = x.mv || {}; S.cf = x.cf || {}; S.sp = x.sp || {}; S.scfg = x.scfg || {}; S.hi = x.hi || {}; } catch (e) {} }
 }
 /* aucun nouveau mouvement tant que le propriétaire de l'article n'est pas défini : il est figé dans chaque mouvement */
-function sansProp(refs){ var x = refs.filter(function(r){ return S.mat[r] && !propDefini(r); }); return x.length ? "Propriétaire non défini : " + x.slice(0, 5).map(artNom).join(", ") + (x.length > 5 ? " (+" + (x.length - 5) + ")" : "") + ". Définissez-le (PERCKO ou TEK-TREND) dans Articles › Par famille · propriétaires." : ""; }
+function sansProp(refs){ var x = refs.filter(function(r){ return S.mat[r] && !propDefini(r); }); return x.length ? "Propriétaire non défini : " + x.slice(0, 5).map(artNom).join(", ") + (x.length > 5 ? " (+" + (x.length - 5) + ")" : "") + ". Définissez-le (PERCKO ou TEK-TREND) dans le tableau Articles." : ""; }
 function exigerProp(refs){ var e = sansProp(refs); if (e) throw new Error(e); }
 function stkEcrire(coll, id, rec){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil ne permet pas de modifier le stock.");
@@ -2094,7 +2094,7 @@ function stkEcrire(coll, id, rec){
   if (!STK) try { localStorage.setItem("percko_stk", JSON.stringify({mv:S.mv, cf:S.cf, sp:S.sp, scfg:S.scfg, hi:S.hi})); } catch (e) {}
 }
 /* historique des fiches articles (stk_hist) : ancienne valeur, nouvelle valeur, date, auteur, motif */
-var HIST_SP = {prop:"Propriétaire", seuil:"Stock minimum", smax:"Stock maximum", prix:"Prix d'achat", cond:"Conditionnement", fourn:"Fournisseur", refF:"Référence fournisseur", cb:"Code-barres", empl:"Emplacement", delai:"Délai", inactif:"Article inactif", clientVisible:"Visible client", pfam:"Familles produit"};
+var HIST_SP = {prop:"Propriétaire", seuil:"Stock minimum", smax:"Stock maximum", prix:"Prix d'achat", cond:"Conditionnement", fourn:"Fournisseur", refF:"Référence fournisseur", cb:"Code-barres", empl:"Emplacement", delai:"Délai", inactif:"Article masqué", fi:"Famille", clientVisible:"Visible client", pfam:"Familles produit"};
 function histDiff(champs, a, n){ var o = [], t = function(v){ return v === undefined || v === null || v === "" || v === false ? "" : v === true ? "oui" : Array.isArray(v) ? v.join(", ") : String(v); }; Object.keys(champs).forEach(function(k){ var x = t(a[k]), y = t(n[k]); if (x !== y) o.push({c:champs[k], a:x, n:y}); }); return o; }
 function histArticle(ref, ch, motif){ if (!ch.length) return; var id = nid("H"); try { stkEcrire("hi", id, {id:id, ref:ref, d:today(), ts:Date.now(), u:utilisateur(), ch:ch, motif:motif || ""}); } catch (e) { console.error(e); } }
 /* seule façon d'écrire la désignation, la catégorie et l'unité d'un article : la modification est tracée */
@@ -2115,6 +2115,8 @@ function changementProp(ref, nv, motif){   /* première définition (propriétai
   if (nv === anc) return {};
   if (!cleanTxt(motif)) throw new Error("Changement de propriétaire de " + artNom(ref) + " : le motif est obligatoire.");
   var pp = physParProp()[ref] || {}, reste = 0;
+  /* aucun mouvement n'a encore son propriétaire figé : c'est la correction d'une fiche mal remplie, pas un transfert (motif obligatoire, tracé) */
+  if (defini && !sp.prop0 && ms.every(function(m){ return !m.pr; })) return {};
   if (defini) reste = pp[anc] || 0; else ms.forEach(function(m){ if (m.pr === anc) reste = r4(reste + mvEffet(m)); });
   if (reste) throw new Error(artNom(ref) + " : il reste " + fq(ref, reste) + " chez " + anc + ". Aucun stock ne change de propriétaire : créez un article séparé pour " + nv + ".");
   if (lotsActifs().some(function(lot){ return reservesLot(lot)[ref] || ((sortiesLot(lot)[ref] || {}).tot || 0) > 0 && lotStockOuvert(lot); })) throw new Error(artNom(ref) + " : une commande en cours utilise cet article. Clôturez-la d'abord ou créez un article séparé.");
@@ -2947,75 +2949,16 @@ function famCheckboxesValeurs(ref, idPrefix){
   PERCKO_FAMILLES.forEach(function(f, i){ var cb = document.getElementById(idPrefix + ref + "-" + i); if (cb && cb.checked) out.push(f); });
   return out;
 }
-/* propriétaire proposé quand la fiche n'en a pas (d'après les inventaires du 23/12/2026) : seulement affiché, jamais enregistré sans validation */
-function propPropose(ref){
-  if (propDefini(ref)) return "";
-  if (/^(FIL-|ADH-|ACC-BOUTONS-PRESSION|ACC-ELASTIQUE-624)/.test(ref) || (/^PAC-PACK-/.test(ref) && !/BRASSI/.test(ref))) return "TEK-TREND";
-  if (/^(TIS-|ACC-(ATTACHE|VELCRO|BOUCLE|SANGLE|AGRAFE|LAMINETTE|COQUES-P152|BORDURE|BORDAGE|AGRIPPANT|BRETELLE|ELASTIQUE-5572))/.test(ref)) return "PERCKO";
+/* propriétaire attendu d'après les inventaires du magasin : tous les tissus et accessoires du client à PERCKO ; fils, colle, boutons
+   pression, élastique du gilet et packs à TEK-TREND. Vide = à choisir. */
+function propAttendu(ref){
+  var cat = (S.mat[ref] || [])[1];
+  if (/^TIS-/.test(ref) || cat === "Tissu") return "PERCKO";
+  if (/^(FIL-|ADH-|ACC-BOUTONS-PRESSION|ACC-ELASTIQUE-624)/.test(ref) || cat === "Colle" || cat === "Fil" || (/^PAC-PACK-/.test(ref) && !/BRASSI/.test(ref))) return "TEK-TREND";
+  if (/^ACC-(ATTACHE|VELCRO|BOUCLE|SANGLE|AGRAFE|LAMINETTE|COQUES-P152|BORDURE|BORDAGE|AGRIPPANT|BRETELLE|ELASTIQUE-5572)/.test(ref)) return "PERCKO";
   return "";
 }
-/* propriétaires, familles produit et visibilité client, rangés par famille puis par classe (23/12/2026). Les choix en cours
-   (ui.affV) sont gardés pendant qu'on ouvre une fiche ou qu'on ajoute un article ; rien n'est écrit avant « Enregistrer ». */
-function stkAffectation(v, E){
-  var V = ui.affV || (ui.affV = {}), F0 = ui.affF || (ui.affF = {pr:"", q:""}), lecture = lectureSeule();
-  var val = function(ref){ var x = V[ref] || {}, sp = S.sp[ref] || {}; return {prop:x.prop !== undefined ? x.prop : propDefini(ref) ? sp.prop : propPropose(ref), pfam:x.pfam || pfamArr(ref), cv:x.cv !== undefined ? x.cv : !!sp.clientVisible}; };
-  var refs = Object.keys(S.mat).filter(function(r){ return !(S.sp[r] || {}).inactif; }), change = function(ref){ var x = val(ref), sp = S.sp[ref] || {}; return x.prop !== (propDefini(ref) ? sp.prop : "") || JSON.stringify(x.pfam) !== JSON.stringify(pfamArr(ref)) || x.cv !== !!sp.clientVisible; };
-  var c = el("div", {class:"card aff"}, el("h2", {text:"Articles par famille et par classe"})), res = el("p", {class:"s2-info"}), sg = el("div", {class:"seg"}), iMo = el("input", {type:"text", id:"aff-motif", placeholder:"obligatoire si un propriétaire change"});
-  c.appendChild(el("p", {class:"mut", style:"margin:0 0 8px", text:"Les propriétaires manquants sont déjà proposés. Vérifiez, changez si besoin, puis Enregistrer : rien n'est écrit avant."}));
-  c.appendChild(res); c.appendChild(sg);
-  var iq = el("input", {type:"search", placeholder:"Rechercher un article", value:F0.q}); c.appendChild(el("div", {class:"row", style:"margin:8px 0"}, iq));
-  var lignes = {}, blocs = [];
-  function compter(){
-    var n = {PERCKO:0, "TEK-TREND":0, "":0}, prop = 0, ch = 0; refs.forEach(function(r){ n[val(r).prop]++; if (!propDefini(r) && val(r).prop) prop++; if (change(r)) ch++; });
-    res.textContent = prop + " propriétaire(s) à confirmer · " + n[""] + " à choisir · " + ch + " modification(s) à enregistrer";
-    sg.innerHTML = ""; [["", "Tous (" + refs.length + ")"], ["PERCKO", "PERCKO (" + n.PERCKO + ")"], ["TEK-TREND", "TEK-TREND (" + n["TEK-TREND"] + ")"], ["?", "À choisir (" + n[""] + ")"]].forEach(function(x){ sg.appendChild(el("button", {class:F0.pr === x[0] ? "on" : "", text:x[1], onclick:function(){ F0.pr = x[0]; compter(); filtrer(); }})); });
-  }
-  function filtrer(){
-    var q = slugRef(F0.q || "");
-    refs.forEach(function(r){ var p = val(r).prop; lignes[r].hidden = (F0.pr && (F0.pr === "?" ? !!p : p !== F0.pr)) || (q && slugRef(r + " " + artNom(r)).indexOf(q) < 0); });
-    blocs.forEach(function(b){ var n = b.refs.filter(function(r){ return !lignes[r].hidden; }).length; b.el.hidden = !n && !!(F0.pr || q); b.nb.textContent = "(" + n + ")"; });
-  }
-  function maj(ref, k, x){ (V[ref] = V[ref] || {})[k] = x; var b = lignes[ref].querySelector(".aff-etat"); etat(ref, b); compter(); }
-  function etat(ref, b){ var x = val(ref); b.textContent = !x.prop ? "à choisir" : !propDefini(ref) ? "à confirmer" : change(ref) ? "modifié" : ""; b.className = "aff-etat s2-badge " + (!x.prop ? "bad" : "warn"); b.hidden = !b.textContent; }
-  function nouveau(cat, sf){ return lecture ? null : el("button", {class:"btn small sec", text:"+ Ajouter", title:"Nouvel article dans " + (sf || cat), onclick:function(e){ e.preventDefault(); ui.stNeuf = {cat:cat, sf:sf}; ui.stEdit = "+"; render(); }}); }
-  function ligne(ref){
-    var x = val(ref), s = sel([["", "— à choisir —"]].concat(PROPRIETAIRES.map(function(p){ return [p, p]; })), x.prop), et = el("span"), cv = el("input", {type:"checkbox"}), fam = famCheckboxes(ref, "aff-fam-"); s.id = "aff-prop-" + ref; s.disabled = lecture; cv.id = "aff-cv-" + ref; cv.checked = x.cv; cv.disabled = lecture;
-    PERCKO_FAMILLES.forEach(function(f, i){ var cb = fam.querySelectorAll("input")[i]; cb.checked = x.pfam.indexOf(f) >= 0; cb.disabled = lecture; });
-    fam.addEventListener("change", function(){ maj(ref, "pfam", famCheckboxesValeurs(ref, "aff-fam-")); }); s.addEventListener("change", function(){ maj(ref, "prop", s.value); }); cv.addEventListener("change", function(){ maj(ref, "cv", cv.checked); });
-    var l = el("div", {class:"aff-l", "data-ref":ref}, el("div", {class:"aff-n"}, el("b", {text:artNom(ref)}), el("small", {text:ref + " · " + artUnite(ref)})), el("div", {class:"aff-p"}, s, et, lecture ? null : el("button", {class:"btn small sec", text:"Modifier", onclick:function(){ ui.stEdit = ref; render(); }})),
-      el("details", {class:"aff-d"}, el("summary", {text:"Familles produit et état client"}), fam, el("label", {class:"aff-cv"}, cv, el("span", {text:"Visible dans l'état envoyé à PERCKO"}))));
-    lignes[ref] = l; etat(ref, et); return l;
-  }
-  var cats = sortedUniqueKeep(FAMILLES.concat(typeof stkCats === "function" ? stkCats() : [], refs.map(function(r){ return S.mat[r][1]; })));
-  cats.forEach(function(cat){
-    var rs = refs.filter(function(r){ return S.mat[r][1] === cat; }); if (!rs.length) return;
-    var bc = el("section", {class:"aff-cat"}), nb = el("span", {class:"mut"}); bc.appendChild(el("div", {class:"aff-t"}, el("h3", null, cat + " ", nb), nouveau(cat, "")));
-    sortedUnique(rs.map(sfamDe)).sort(function(a, b){ return sfamRang(a) - sfamRang(b) || (a < b ? -1 : 1); }).forEach(function(sf){
-      var r2s = rs.filter(function(r){ return sfamDe(r) === sf; }).sort(function(a, b){ return artNom(a) < artNom(b) ? -1 : 1; }), nb2 = el("span", {class:"mut"}), bs = el("div", {class:"aff-sf"}, el("div", {class:"aff-t2"}, el("h4", null, sf + " ", nb2), nouveau(cat, sf)));
-      r2s.forEach(function(r){ bs.appendChild(ligne(r)); }); bc.appendChild(bs); blocs.push({el:bs, nb:nb2, refs:r2s});
-    });
-    c.appendChild(bc); blocs.push({el:bc, nb:nb, refs:rs});
-  });
-  iq.addEventListener("input", function(){ F0.q = iq.value; filtrer(); });
-  compter(); filtrer();
-  if (!lecture){
-    if (refs.some(function(r){ return !propDefini(r); })) iMo.value = "Première définition du propriétaire";
-    c.appendChild(el("div", {class:"row", style:"margin-top:12px"}, el("label", {text:"Motif du changement de propriétaire"}, iMo)));
-    c.appendChild(el("div", {class:"actions aff-pied"}, el("button", {class:"btn", text:"✔ Enregistrer", onclick:function(){
-      var n = 0, erreurs = [], mo = iMo.value;
-      try { actualiserAvantEcriture(); } catch (e) {}
-      refs.filter(change).forEach(function(ref){
-        var x = val(ref), sp0 = S.sp[ref] || {}, sp = Object.assign({}, sp0, {prop:x.prop, pfam:x.pfam, clientVisible:x.cv});
-        Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-        try { if ((sp0.prop || "") !== x.prop) Object.assign(sp, changementProp(ref, x.prop, mo)); spEcrire(ref, Object.keys(sp).length ? sp : null, cleanTxt(mo)); delete V[ref]; n++; }
-        catch (e){ erreurs.push(artNom(ref) + " : " + e.message); }
-      });
-      if (n) persist();
-      render(true); toast(erreurs.length ? n + " article(s) enregistré(s), " + erreurs.length + " refusé(s) : " + erreurs[0] : n ? n + " article(s) enregistré(s)" : "Aucun changement");
-    }})));
-  }
-  v.appendChild(c);
-}
+function stkAffectation(v){ tbArticles(v); }   /* ancien écran : remplacé par le tableau des articles (stock-tableau.js) */
 var MV_TYPES = {E:"Réception", S:"Sortie", R:"Retour", P:"Perte / rebut", A:"Ajustement", V:"Réservation", T:"Transfert", Q:"Quarantaine"};
 function mvLibelle(m){
   var s = (m.corr ? "Annulation · " : "") + MV_TYPES[m.t];
