@@ -50,6 +50,17 @@ function invCategorie(fam, code, kind){
   return "Accessoire";
 }
 function invFamillesProduit(fam){ var f = invNorm(fam); return /BRASSIERE/.test(f) ? ["Brassière"] : /EXOSQUELETTE/.test(f) ? ["Exosquelette"] : ["Sous-vêtements"]; }
+/* désignations des matières en MAJUSCULES (demande du 23/12/2026) */
+function invMaj(s){ return invTxt(s).toLocaleUpperCase("fr-FR"); }
+/* mètres par cône écrits dans la désignation (« 5000M », « 10000 MT ») */
+function invCondDes(des){ var m = /(?:^|[^\d])(\d{3,6})\s*(M|MT|METRES?|MÈTRES?)(?![A-Z0-9])/i.exec(String(des || "")); return m ? Number(m[1]) : 0; }
+/* facteur pour passer de l'unité de comptage du fichier à l'unité de l'article (cônes → mètres) ; 0 = impossible */
+function invFacteur(l, ref){
+  var uA = ref && S.mat[ref] ? invUnite(S.mat[ref][2]) : invUnite(l.uArt || l.u), uF = invUnite(l.uFich || l.u);
+  if (!uF || !uA || uF === uA) return 1;
+  if (uF === "cône" && uA === "m"){ var c = (ref && +((S.sp[ref] || {}).cond)) || l.cond || invCondDes(l.des) || (ref ? invCondDes(S.mat[ref][0]) : 0); return c > 0 ? c : 0; }
+  return 0;
+}
 function invCode(s){ return typeof slugRef === "function" ? slugRef(s) : invNorm(s).replace(/ /g, "-"); }
 
 /* lecture Excel en recopiant la valeur des cellules fusionnées dans toutes les cases de la fusion */
@@ -80,7 +91,8 @@ function lireInventaireXLSX(file){
 var INV_COLS = {
   code:/^(REF ARTICLE|REFERENCE|REF|CODE|CODE ARTICLE)$/, u:/^(UNITE|U)$/, des:/^(DESIGNATION|LIBELLE|ARTICLE GTM)$/, fourn:/^FOURNISSEUR$/,
   q:/^(STOCK PHYSIQUE|STOCK REEL|STOCK COMPTE|QUANTITE COMPTEE|STOCK PHYSIQUE COMPTE|QTE COMPTEE)$/, prix:/^(PRIX UNIT|PRIX U|PRIX UNITAIRE|PRIX)$/,
-  decl:/^(DATE DECLARATION|DECLARATION)$/, num:/^(NUMERO|N|NO)$/, marque:/^MARQUE$/, pr:/^PROPRIETAIRE$/, cat:/^(CATEGORIE|FAMILLE MATIERE)$/, emp:/^EMPLACEMENT$/, qp:/^(QTE)$/
+  decl:/^(DATE DECLARATION|DECLARATION)$/, num:/^(NUMERO|N|NO)$/, marque:/^MARQUE$/, pr:/^PROPRIETAIRE$/, cat:/^(CATEGORIE|FAMILLE MATIERE)$/, emp:/^EMPLACEMENT$/, qp:/^(QTE)$/,
+  codeG:/^CODE GTM$/, codeF:/^(CODE FICHIER|REF FICHIER)$/, cond:/^(CONDITIONNEMENT|M PAR CONE|CONDITIONNEMENT M PAR CONE)$/, uA:/^UNITE GTM$/
 };
 function invEntete(row){
   var idx = {}, n = 0;
@@ -104,7 +116,7 @@ function invLireFeuilles(sheets){
     var colFam = !machines && idx.code !== undefined && idx.code > 0 && !vu[0] ? 0 : -1;
     rows.slice(hi + 1).forEach(function(r, j){
       var n = hi + j + 2, cel = function(k){ return idx[k] === undefined ? "" : r[idx[k]]; };
-      var code = invTxt(cel("code")), des = invTxt(cel("des")), u = invTxt(cel("u"));
+      var code = invTxt(cel("codeG")) || invTxt(cel("code")), des = invTxt(cel("des")), u = invTxt(cel("u"));
       if (materiel && !des){ des = code; code = ""; }   /* feuille Matériels : la colonne « Référence » porte la désignation */
       if (!code && !des) return;
       if (invEntete(r)) return;   /* en-tête répété plus bas */
@@ -118,7 +130,7 @@ function invLireFeuilles(sheets){
       }
       var q = invNum(cel("q")), fam = colFam >= 0 ? invTxt(r[colFam]) : "";
       A.push({feuille:sh.name, n:n, kind:materiel ? "materiel" : "mat", code:code, des:des, u:materiel ? "pièce" : u, fourn:invTxt(cel("fourn")), q:q, prix:invNum(cel("prix")),
-        decl:invTxt(cel("decl")), num:invTxt(cel("num")), fam:fam || section, emp:invTxt(cel("emp")),
+        decl:invTxt(cel("decl")), num:invTxt(cel("num")), fam:fam || section, emp:invTxt(cel("emp")), codeGTM:invTxt(cel("codeG")), refF:invTxt(cel("codeF")), cond:invNum(cel("cond")) || 0, uArt:invTxt(cel("uA")),
         pr:(function(){ var p = invNorm(cel("pr")); return p === "PERCKO" ? "PERCKO" : p === "TEK TREND" ? "TEK-TREND" : percko ? "PERCKO" : "TEK-TREND"; })(), cat:invTxt(cel("cat"))});
     });
   });
@@ -155,21 +167,31 @@ function invAnalyser(sheets){
   var F = invLireFeuilles(sheets), I = invIndex(), pp = physParProp(), codes = {}, cibles = {};
   F.articles.forEach(function(l){
     l.msgs = [];
-    var base = l.kind === "materiel" ? "MAT-" + invCode(l.des).slice(0, 40) : invCode(l.code || l.des);
+    var base = l.codeGTM ? invCode(l.codeGTM) : l.kind === "materiel" ? "MAT-" + invCode(l.des).slice(0, 40) : invCode(l.code || l.des);
     /* même code dans le fichier pour deux articles différents (ex. même fil chez deux fournisseurs) */
     var k = base, d0 = codes[k];
-    if (d0 && invNorm(d0.des) === invNorm(l.des) && invNorm(d0.fourn) === invNorm(l.fourn)){
-      /* même article sur deux lignes (ex. matériel acheté en deux fois) : quantités additionnées sur la première ligne */
-      l.doublon = d0.n; l.msgs.push("regroupé avec la ligne " + d0.n + (l.q ? " (quantités additionnées)" : ""));
-      if (l.q !== null && !isNaN(l.q)){ d0.q = r2((d0.q || 0) + l.q); d0.msgs.push("+ " + fmt(l.q, 2) + " de la ligne " + l.n); }
-      if (l.decl && (d0.decl || "").indexOf(l.decl) < 0) d0.decl = [d0.decl, l.decl].filter(Boolean).join(" ; ");
+    if (d0 && (l.codeGTM ? invCode(d0.codeGTM) === invCode(l.codeGTM) : invNorm(d0.des) === invNorm(l.des) && invNorm(d0.fourn) === invNorm(l.fourn))){
+      /* même article sur plusieurs lignes (ex. matériel déclaré en deux fois) : un seul article ; chaque ligne garde sa
+         quantité et sa déclaration (une entrée de stock par ligne, pour la traçabilité douane) */
+      l.groupe = d0; l.doublon = d0.n; l.msgs.push("même article que la ligne " + d0.n);
+      (d0.lignesG = d0.lignesG || []).push(l);
     }
     else if (d0){ k = base + "-" + (l.fourn && invNorm(l.fourn) !== invNorm(d0.fourn) ? invCode(l.fourn) : String(l.n)); var i2 = 2; while (codes[k]){ k = base + "-" + i2++; } l.msgs.push("même code que la ligne " + d0.n + " : code " + k + " proposé"); }
     if (!l.doublon) codes[k] = l;
-    l.codeNouv = k; l.cat = l.cat || invCategorie(l.fam, l.code, l.kind); l.u = l.u ? invUnite(l.u) : "";
-    var c = l.doublon ? [] : invCandidats(l, I);
+    l.codeNouv = l.groupe ? l.groupe.codeNouv : k; l.cat = l.cat || invCategorie(l.fam, l.code, l.kind); l.uFich = l.u ? invUnite(l.u) : ""; l.u = l.uArt ? invUnite(l.uArt) : l.uFich;
+    if (l.cat === "Fil" && l.uFich === "cône" && !l.uArt){ l.u = "m"; l.cond = l.cond || invCondDes(l.des); }   /* fils : stock en mètres, comptés en cônes */
+    l.desMaj = invMaj(l.des || l.code);
+    var c = l.doublon ? [] : l.codeGTM ? (S.mat[l.codeGTM] ? [l.codeGTM] : []) : invCandidats(l, I);
     if (l.kind === "materiel" && !c.length) (I.parDes[invNorm(l.des)] || []).forEach(function(r){ if (c.indexOf(r) < 0) c.push(r); });
-    l.cands = c; l.choix = c.length === 1 ? c[0] : c.length > 1 ? "" : "+"; l.proches = c.length ? [] : invProches(l, 4);
+    /* un article a un seul propriétaire : une correspondance chez l'autre propriétaire n'est jamais reprise */
+    var autres = c.filter(function(r){ return propDefini(r) && propDe(r) !== l.pr && !((pp[r] || {})[l.pr]); });
+    if (autres.length){ c = c.filter(function(r){ return autres.indexOf(r) < 0; }); if (!c.length){ l.msgs.push("existe chez " + propDe(autres[0]) + " (" + autres[0] + ") : article séparé pour " + l.pr); if (S.mat[l.codeNouv] || codes[l.codeNouv] !== l){ var cs = base + (l.pr === "PERCKO" ? "-PERCKO" : "-TEK"), i3 = 2; while (S.mat[cs] || codes[cs]) cs = base + (l.pr === "PERCKO" ? "-PERCKO-" : "-TEK-") + i3++; l.codeNouv = cs; codes[cs] = l; } } }
+    /* correspondance incertaine (plusieurs articles, articles ressemblants, autre fournisseur) : toujours à choisir, jamais validée d'office */
+    var incertain = c.length === 1 && !l.codeGTM && l.fourn && (S.sp[c[0]] || {}).fourn && invNorm(S.sp[c[0]].fourn) !== invNorm(l.fourn) && invNorm(l.code) !== invNorm(c[0]);
+    l.proches = c.length || l.codeGTM || l.doublon ? [] : invProches(l, 4).filter(function(r){ return propDe(r) === l.pr || !propDefini(r); });
+    if (l.proches.length) l.msgs.push(l.proches.length + " article(s) ressemblant(s) : choisissez, ou créez un nouvel article");
+    if (incertain) l.msgs.push("même désignation mais autre fournisseur : à confirmer");
+    l.cands = c; l.choix = c.length === 1 && !incertain ? c[0] : c.length || l.proches.length ? "" : "+";
     if (isNaN(l.q)) { l.msgs.push("quantité illisible : ignorée"); l.q = null; }
     if (l.q !== null && l.q < 0){ l.msgs.push("quantité négative : ignorée"); l.q = null; }
     if (!l.doublon && l.choix === "+" && !l.u) l.msgs.push("unité manquante : « pièce » par défaut");
@@ -198,19 +220,30 @@ function invAnalyser(sheets){
   return F;
 }
 function invComparer(l, pp){
-  l.diff = []; l.th = null; l.ecart = null;
-  if (l.doublon){ l.statut = "doublon"; return; }
-  if (l.choix === "+"){ l.statut = "nouveau"; return; }
+  l.diff = []; l.th = null; l.ecart = null; l.qArt = null; l.msgsC = [];
+  if (l.groupe){ l.choix = l.groupe.choix; l.statut = "doublon"; if (l.q !== null){ var f0 = invFacteur(l, l.choix && l.choix !== "+" ? l.choix : null); l.qArt = f0 ? r2(l.q * f0) : null; } return; }
+  var fac = invFacteur(l, l.choix && l.choix !== "+" ? l.choix : null);
+  l.lignesQ = [l].concat(l.lignesG || []).filter(function(x){ return x.q !== null; });
+  l.qTot = l.lignesQ.length ? r2(l.lignesQ.reduce(function(t, x){ return t + x.q; }, 0)) : null;
+  if (l.qTot !== null && !fac) l.msgsC.push("quantité en " + (l.uFich || "?") + " : conditionnement inconnu, non reprise");
+  if ((l.lignesG || []).length && l.qTot !== null) l.msgsC.push("total des " + l.lignesQ.length + " lignes : " + fmt(l.qTot, 2));
+  l.qArt = l.qTot !== null && fac ? r2(l.qTot * fac) : null;
+  if (l.choix === "+"){ l.statut = "nouveau"; if (l.desMaj !== invTxt(l.des || l.code)) l.diff.push({k:"maj", t:"désignation en majuscules : " + l.desMaj, vide:true}); return; }
   if (!l.choix){ l.statut = "choisir"; return; }
   var r = l.choix, m = S.mat[r] || [r, "", ""], sp = S.sp[r] || {};
-  if (l.u && !invMemeUnite(l.u, m[2])) l.diff.push({k:"u", t:"unité : GTM " + (m[2] || "—") + " / fichier " + l.u + " (non modifiée)"});
-  if (l.pr !== propDe(r)) l.diff.push({k:"pr", t:"propriétaire : GTM " + propDe(r) + " / fichier " + l.pr});
+  if (l.uFich && !invMemeUnite(l.uFich, m[2]) && !(fac > 1)) l.diff.push({k:"u", t:"unité : GTM " + (m[2] || "—") + " / fichier " + l.uFich + " (non modifiée)"});
+  if (fac > 1 && l.qTot !== null) l.msgsC.push(fmt(l.qTot, 2) + " " + l.uFich + " × " + fmt(fac, 0) + " = " + fmt(l.qArt, 0) + " " + m[2]);
+  if (m[0] !== invMaj(m[0])) l.diff.push({k:"maj", t:"désignation GTM en majuscules : « " + invMaj(m[0]) + " »", vide:true});
+  if (!propDefini(r)) l.diff.push({k:"prdef", t:"propriétaire : non défini dans GTM → " + l.pr, vide:true});
+  else if (l.pr !== propDe(r)){ l.diff.push({k:"pr", t:"propriétaire : GTM " + propDe(r) + " / fichier " + l.pr + " (non modifié)"}); if (!((pp[r] || {})[l.pr])){ l.qArt = null; l.msgsC.push("quantité non reprise : l'article appartient à " + propDe(r)); } }
   if (l.fourn && invNorm(sp.fourn) !== invNorm(l.fourn)) l.diff.push({k:"fourn", t:"fournisseur : GTM " + (sp.fourn || "vide") + " / fichier " + l.fourn, vide:!sp.fourn});
   if (l.des && invNorm(l.des) !== invNorm(m[0]) && invNorm(l.code) !== invNorm(m[0])) l.diff.push({k:"des", t:"désignation : GTM « " + m[0] + " » / fichier « " + l.des + " » (non modifiée)"});
   if (l.decl && sp.decl !== l.decl) l.diff.push({k:"decl", t:"déclaration : " + l.decl, vide:!sp.decl});
-  if (l.q !== null){ l.th = r2(((pp[r] || {})[l.pr]) || 0); l.ecart = r2(l.q - l.th); }
+  if (l.qArt !== null){ l.th = invTheorique(r, l.pr, pp); l.ecart = rU(r, l.qArt - l.th); }
   l.statut = l.diff.some(function(d){ return !d.vide; }) ? "diff" : "identique";
 }
+/* stock théorique au nom du propriétaire ; article sans propriétaire défini : ses anciens mouvements sans propriétaire suivront celui du fichier */
+function invTheorique(ref, pr, pp){ if (propDefini(ref) || pr === propDe(ref)) return ((pp[ref] || {})[pr]) || 0; return mvListe().reduce(function(s, m){ return m.ref === ref && (!m.pr || m.pr === pr) ? r4(s + mvEffet(m)) : s; }, 0); }
 function invTypeMachine(nom){ var n = invNorm(nom); return /PRESS/.test(n) ? "presse" : /LASER/.test(n) ? "laser" : /COUPE|PLOTTEUR/.test(n) ? "coupe" : /^MACHINE (SIMPLE|SURJET|RECOUVREMENT|BRIDEUSE|DOUBLE|ZIGZAG|INVISIBLE)/.test(n) || /PIQUEUSE|SURJET|RECOUVREMENT|BRIDEUSE/.test(n) ? "couture" : "autre"; }
 function machinesParc(){ try { return window.parent.getJSON("tek_machines", {}) || {}; } catch (e) { return {}; } }
 
@@ -218,39 +251,52 @@ function machinesParc(){ try { return window.parent.getJSON("tek_machines", {}) 
 function invAppliquer(A, opt, nomFichier, jeton){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
   if (S.scfg["inv-" + jeton]) throw new Error("Cet inventaire est déjà enregistré.");
-  var R = {crees:0, fiches:0, qte:0, machAj:0, machMaj:0}, d = today(), h = new Date().toTimeString().slice(0, 5), u = utilisateur(), doc = "Inventaire " + nomFichier;
+  /* un inventaire à la fois : TEK-TREND ou PERCKO, jamais les deux ensemble */
+  if (PROPRIETAIRES.indexOf(opt.pr) < 0) throw new Error("Choisissez d'abord le propriétaire de l'inventaire : TEK-TREND ou PERCKO.");
+  A = {articles:A.articles.filter(function(l){ return l.pr === opt.pr; }), machines:opt.pr === "TEK-TREND" ? A.machines : []};
+  var R = {crees:0, fiches:0, qte:0, machAj:0, machMaj:0}, d = today(), h = new Date().toTimeString().slice(0, 5), u = utilisateur(), doc = "Inventaire " + opt.pr + " · " + nomFichier;
   var cats = stkCats(), nouvCats = [];
   /* contrôles avant toute écriture */
   A.articles.forEach(function(l){ if (l.statut === "choisir") throw new Error("Ligne " + l.feuille + " " + l.n + " : choisissez l'article GTM correspondant (ou « nouvel article »)."); });
-  var pp = physParProp(), k = 0;
+  A.articles.forEach(function(l){ if (l.groupe || l.ignorer || l.choix === "+" || propDefini(l.choix)) return; if (opt.completer) changementProp(l.choix, l.pr, doc); else if (opt.qte && l.qArt !== null) throw new Error(artNom(l.choix) + " : propriétaire non défini. Cochez « Compléter les fiches existantes »."); });
+  var pp = physParProp(), k = 0, refDe = {};
+  var mvLigne = function(t, ref, q, x, motif){ var id = "INV-" + jeton + "-" + (k++), rec = {id:id, d:d, h:h, t:t, ref:ref, q:rU(ref, q), pr:x.pr, doc:doc, motif:motif, u:u, ts:Date.now()}; if (t === "E") rec.st = "init"; else rec.st = "inventaire"; if (x.decl) rec.com = "Déclaration " + x.decl; stkEcrire("mv", id, rec); R.qte++; };
   A.articles.forEach(function(l){
-    if (l.statut === "doublon" || l.ignorer) return;
-    var ref = l.choix;
+    if (l.groupe || l.ignorer) return;
+    var ref = l.choix, lignes = [l].concat(l.lignesG || []);
     if (ref === "+"){
       if (!opt.creer) return;
       ref = l.codeNouv; if (S.mat[ref]) throw new Error("Le code " + ref + " existe déjà : choisissez cet article sur la ligne " + l.n + ".");
       if (cats.indexOf(l.cat) < 0 && nouvCats.indexOf(l.cat) < 0) nouvCats.push(l.cat);
-      S.mat[ref] = [l.des || l.code, l.cat, l.u || "pièce"];
+      matEcrire(ref, [opt.majuscules === false ? (l.des || l.code) : l.desMaj, l.cat, l.u || "pièce"], doc);
       var sp = {prop:l.pr};
-      if (l.fourn) sp.fourn = l.fourn; if (l.code && invCode(l.code) !== ref) sp.refF = l.code; else if (l.code && l.code !== ref) sp.refF = l.code;
-      if (l.kind === "materiel"){ if (l.decl) sp.decl = l.decl; if (l.num) sp.numInv = l.num; }
+      if (l.fourn) sp.fourn = l.fourn;
+      var rf = l.refF || (l.code && l.code !== ref && !l.codeGTM ? l.code : ""); if (rf) sp.refF = rf;
+      if (l.cond > 0) sp.cond = l.cond;
+      if (l.kind === "materiel"){ var dl = lignes.map(function(x){ return x.decl; }).filter(Boolean); if (dl.length) sp.decl = sortedUniqueKeep(dl).join(" ; "); if (l.num) sp.numInv = l.num; }
       else if (l.pr === "PERCKO") sp.pfam = invFamillesProduit(l.fam);
       if (l.prix > 0) sp.prix = l.prix; if (l.emp) sp.empl = l.emp;
-      stkEcrire("sp", ref, sp); R.crees++;
-      if (opt.qte && l.q > 0){ var id = "INV-" + jeton + "-" + (k++); stkEcrire("mv", id, {id:id, d:d, h:h, t:"E", st:"init", ref:ref, q:r2(l.q), pr:l.pr, doc:doc, motif:"stock initial (inventaire)", u:u, ts:Date.now()}); R.qte++; }
+      spEcrire(ref, sp, doc); R.crees++;
+      /* une entrée « stock initial » par ligne du fichier (sa quantité, sa déclaration) */
+      if (opt.qte) lignes.forEach(function(x){ var f = invFacteur(x, ref); if (x.q > 0 && f) mvLigne("E", ref, x.q * f, x, "stock initial (inventaire)"); });
       return;
     }
-    /* article existant : compléter (champs vides) ou remplacer (si demandé) ; l'unité et la désignation ne changent pas */
+    /* article existant : compléter (champs vides) ou remplacer (si demandé) ; l'unité ne change jamais */
     var sp0 = S.sp[ref] || {}, sp1 = Object.assign({}, sp0), ch = false;
     l.diff.forEach(function(x){
       if (x.k === "fourn" && ((x.vide && opt.completer) || (!x.vide && opt.remplacer))){ sp1.fourn = l.fourn; ch = true; }
       if (x.k === "decl" && ((x.vide && opt.completer) || (!x.vide && opt.remplacer))){ sp1.decl = l.decl; ch = true; }
-      if (x.k === "pr" && opt.remplacer){ sp1.prop = l.pr; ch = true; }
     });
-    if (ch){ stkEcrire("sp", ref, sp1); R.fiches++; }
-    if (opt.qte && l.q !== null){
-      var th = r2(((pp[ref] || {})[l.pr]) || 0), ec = r2(l.q - th);
-      if (ec){ var id2 = "INV-" + jeton + "-" + (k++); stkEcrire("mv", id2, {id:id2, d:d, h:h, t:"A", st:"inventaire", ref:ref, q:ec, pr:l.pr, doc:doc, motif:"Inventaire (compté " + fq(ref, l.q) + ", théorique " + fq(ref, th) + ")", u:u, ts:Date.now()}); R.qte++; }
+    if (!propDefini(ref) && opt.completer){ Object.assign(sp1, changementProp(ref, l.pr, doc), {prop:l.pr}); ch = true; }
+    if (l.refF && !sp1.refF && opt.completer){ sp1.refF = l.refF; ch = true; }
+    if (l.cond > 0 && !(+sp1.cond) && opt.completer){ sp1.cond = l.cond; ch = true; }
+    if (ch){ spEcrire(ref, sp1, doc); R.fiches++; if (sp1.prop !== sp0.prop) pp = physParProp(); }
+    if (opt.majuscules !== false && S.mat[ref] && S.mat[ref][0] !== invMaj(S.mat[ref][0])){ stkMettreMajuscules(ref); R.maj = (R.maj || 0) + 1; }
+    /* quantité comptée (toutes les lignes de cet article) → un ajustement d'inventaire de l'écart */
+    if (opt.qte && l.qArt !== null){
+      var th = ((pp[ref] || {})[l.pr]) || 0, ec = rU(ref, l.qArt - th), iv = Math.max(0, (indispoParProp()[ref] || {})[l.pr] || 0);
+      if (l.qArt < iv) throw new Error(artNom(ref) + " : compté inférieur à la quarantaine (" + fq(ref, iv) + "). Libérez-la d'abord.");
+      if (ec) mvLigne("A", ref, ec, {pr:l.pr}, "Inventaire (compté " + fq(ref, l.qArt) + ", théorique " + fq(ref, th) + ")");
     }
   });
   if (nouvCats.length){ var c = JSON.parse(JSON.stringify(scfg())); c.cats = sortedUniqueKeep((c.cats && c.cats.length ? c.cats : STK_CATS_DEF).concat(nouvCats)); stkEcrireCfg(c); }
@@ -264,9 +310,17 @@ function invAppliquer(A, opt, nomFichier, jeton){
     });
     if (R.machAj || R.machMaj){ var okM = false; try { okM = window.parent.setJSON("tek_machines", parc) !== false; } catch (e) { okM = false; } if (!okM) throw new Error("Parc machines : enregistrement impossible (données pas encore chargées ou droits insuffisants). Les articles sont enregistrés ; relancez l'import pour les machines."); }
   }
-  stkEcrire("scfg", "inv-" + jeton, {type:"inventaire", ts:Date.now(), d:d, u:u, fichier:nomFichier, crees:R.crees, fiches:R.fiches, lignes:R.qte, machines:R.machAj + R.machMaj});
+  stkEcrire("scfg", "inv-" + jeton, {type:"inventaire", pr:opt.pr, ts:Date.now(), d:d, u:u, fichier:nomFichier, crees:R.crees, fiches:R.fiches, lignes:R.qte, machines:R.machAj + R.machMaj});
   return R;
 }
+
+/* désignation en majuscules ; un tissu garde son ancien nom comme nom de coupe (lien avec la nomenclature) */
+function stkMettreMajuscules(ref){
+  var m = S.mat[ref]; if (!m) return false; var up = invMaj(m[0]); if (up === m[0]) return false;
+  var n = m.slice(); if (n[1] === "Tissu" && !n[3]) n[3] = n[0];
+  n[0] = up; matEcrire(ref, n, "désignation en majuscules"); return true;
+}
+function stkAMajuscules(){ return Object.keys(S.mat || {}).filter(function(r){ return S.mat[r][0] !== invMaj(S.mat[r][0]); }); }
 
 /* ---------- 4. écrans ---------- */
 var INV_ST = {identique:["Existe déjà", "ok"], diff:["Existe · différences", "warn"], nouveau:["Nouveau", "info"], choisir:["À choisir", "bad"], doublon:["Regroupé", "gris"], existe:["Existe déjà", "ok"], completer:["À compléter", "warn"]};
@@ -287,16 +341,25 @@ function invImport(v){
   var fi = el("input", {type:"file", accept:".xlsx,.xls", multiple:"multiple"}); fi.hidden = true;
   fi.addEventListener("change", function(){
     var fs = Array.prototype.slice.call(fi.files || []); if (!fs.length) return;
-    Promise.all(fs.map(lireInventaireXLSX)).then(function(L){ var sh = [].concat.apply([], L); ui.invImp = {A:invAnalyser(sh), nom:fs.map(function(f){ return f.name; }).join(" + "), jeton:nid("V"), f:""}; render(); }).catch(function(e){ toast(e.message); });
+    Promise.all(fs.map(lireInventaireXLSX)).then(function(L){ var sh = [].concat.apply([], L); ui.invImp = {A:invAnalyser(sh), nom:fs.map(function(f){ return f.name; }).join(" + "), jeton:nid("V"), f:"", pr:""}; render(); }).catch(function(e){ toast(e.message); });
   });
-  var bF = el("button", {class:"btn sec", text:"Feuille de comptage (Excel)", onclick:function(){ try { invFeuilleComptage(); } catch (e) { toast(e.message); } }});
-  c.appendChild(el("div", {class:"actions"}, lectureSeule() ? null : el("button", {class:"btn", text:"Charger un ou plusieurs fichiers…", onclick:function(){ fi.click(); }}), fi, bF));
+  var bF = el("button", {class:"btn sec", text:"Feuilles de comptage TEK-TREND et PERCKO (Excel)", onclick:function(){ try { ui.invF = {}; invFeuilleComptage(); } catch (e) { toast(e.message); } }});
+  var nMaj = stkAMajuscules().length;
+  var bM = nMaj && !lectureSeule() ? el("button", {class:"btn sec", text:"Désignations en MAJUSCULES (" + nMaj + ")", onclick:function(){ confirmerS2("Désignations en majuscules", [["Articles", String(nMaj)], ["Exemple", stkAMajuscules().slice(0, 3).map(function(r){ return S.mat[r][0] + " → " + invMaj(S.mat[r][0]); }).join(" · ")]], "Seule l'écriture change (codes, quantités et nomenclatures inchangés).", function(){ commit(function(){ stkAMajuscules().forEach(stkMettreMajuscules); }, nMaj + " désignation(s) en majuscules"); }); }}) : null;
+  c.appendChild(el("div", {class:"actions"}, lectureSeule() ? null : el("button", {class:"btn", text:"Charger un ou plusieurs fichiers…", onclick:function(){ fi.click(); }}), fi, bF, bM));
   v.appendChild(c);
   var I = ui.invImp; if (!I) return;
-  var A = I.A, nb = function(st){ return A.articles.filter(function(l){ return l.statut === st; }).length; }, nbM = function(st){ return A.machines.filter(function(m){ return m.statut === st && !m.doublon; }).length; };
+  if (PROPRIETAIRES.indexOf(I.pr) < 0){   /* propriétaire obligatoire : les deux inventaires se valident séparément */
+    var ch = carteS2("Quel inventaire voulez-vous vérifier ? · " + I.nom, "boite"), np = function(p){ return I.A.articles.filter(function(l){ return l.pr === p; }).length; };
+    I.A.infos.forEach(function(x){ ch.appendChild(el("p", {class:"s2-info", text:"Feuille « " + x.feuille + " » : " + x.msg + "."})); });
+    ch.appendChild(el("p", {class:"mut", text:"Les stocks TEK-TREND et PERCKO sont comparés et validés séparément."}));
+    ch.appendChild(el("div", {class:"actions"}, el("button", {class:"btn", text:"TEK-TREND (" + np("TEK-TREND") + " ligne(s), " + I.A.machines.length + " machine(s))", onclick:function(){ I.pr = "TEK-TREND"; render(true); }}), el("button", {class:"btn", text:"PERCKO (" + np("PERCKO") + " ligne(s))", onclick:function(){ I.pr = "PERCKO"; render(true); }}), el("button", {class:"btn sec", text:"Abandonner", onclick:function(){ ui.invImp = null; render(); }})));
+    v.appendChild(ch); return;
+  }
+  var A = {articles:I.A.articles.filter(function(l){ return l.pr === I.pr; }), machines:I.pr === "TEK-TREND" ? I.A.machines : [], infos:I.A.infos}, nb = function(st){ return A.articles.filter(function(l){ return l.statut === st; }).length; }, nbM = function(st){ return A.machines.filter(function(m){ return m.statut === st && !m.doublon; }).length; };
   var nq = A.articles.filter(function(l){ return l.q !== null && l.statut !== "doublon"; }).length, nec = A.articles.filter(function(l){ return l.ecart; }).length;
-  var p = carteS2("Comparaison · " + I.nom, "ok", el("span", {class:"s2-act"}, el("button", {class:"btn small sec", text:"Excel de la comparaison", onclick:function(){ try { invExcelComparaison(I); } catch (e) { toast(e.message); } }})));
-  p.appendChild(el("div", {class:"s2-etat s2-etat4"}, [[nb("identique"), "articles déjà dans GTM", "ok"], [nb("diff"), "existants avec différences", "warn"], [nb("nouveau"), "nouveaux articles", "info"], [nb("choisir"), "à choisir (plusieurs possibles)", "bad"]].map(function(x){ return el("div", {class:"s2-etat-c " + x[2]}, el("b", {text:String(x[0])}), el("span", {text:x[1]})); })));
+  var p = carteS2("Comparaison · " + I.pr + " · " + I.nom, "ok", el("span", {class:"s2-act"}, el("button", {class:"btn small sec", text:"Autre propriétaire", onclick:function(){ I.pr = ""; render(true); }}), el("button", {class:"btn small sec", text:"Excel de la comparaison", onclick:function(){ try { invExcelComparaison({A:A, nom:I.nom + " · " + I.pr}); } catch (e) { toast(e.message); } }})));
+  p.appendChild(el("div", {class:"s2-etat s2-etat4"}, [[nb("identique"), "articles déjà dans GTM", "ok"], [nb("diff"), "existants avec différences", "warn"], [nb("nouveau"), "nouveaux articles", "info"], [nb("choisir"), "à choisir (correspondance incertaine)", "bad"]].map(function(x){ return el("div", {class:"s2-etat-c " + x[2]}, el("b", {text:String(x[0])}), el("span", {text:x[1]})); })));
   p.appendChild(el("div", {class:"s2-etat s2-etat4"}, [[nq, "quantités remplies", "info"], [nec, "écarts avec le stock théorique", nec ? "warn" : "ok"], [nbM("existe"), "machines déjà au parc", "ok"], [nbM("nouveau") + nbM("completer"), "machines nouvelles / à compléter", "info"]].map(function(x){ return el("div", {class:"s2-etat-c " + x[2]}, el("b", {text:String(x[0])}), el("span", {text:x[1]})); })));
   A.infos.forEach(function(x){ p.appendChild(el("p", {class:"s2-info", text:"Feuille « " + x.feuille + " » : " + x.msg + "."})); });
   if (!nq) p.appendChild(el("p", {class:"s2-info", text:"Aucune quantité n'est remplie dans la colonne « Stock physique » : seuls les articles et les machines seront repris. Les quantités se saisissent ensuite (feuille de comptage ou comptage à l'écran)."}));
@@ -312,20 +375,22 @@ function invImport(v){
     if (A.machines.length) p.appendChild(tableS2([["Ligne"], ["N°"], ["Machine"], ["Marque"], ["Référence / n° de série"], ["Déclaration"], ["Dans le parc"], ["Comparaison"]], A.machines.map(function(m){ return invLigneMachine(m, I); }), "s2-inv"));
   }
   if (!lectureSeule()){
-    var o = I.opt || (I.opt = {creer:true, completer:true, remplacer:false, qte:true, machines:true});
+    var o = I.opt || (I.opt = {creer:true, completer:true, remplacer:false, qte:false, machines:true, majuscules:true});
     var coche = function(k, txt){ var i = el("input", {type:"checkbox"}); i.checked = !!o[k]; i.addEventListener("change", function(){ o[k] = i.checked; }); return el("label", {class:"s2-coche"}, i, el("span", {text:txt})); };
-    p.appendChild(el("div", {class:"s2-options"}, coche("creer", "Créer les " + nb("nouveau") + " nouveaux articles"), coche("completer", "Compléter les fiches existantes (fournisseur, déclaration vides)"),
-      coche("remplacer", "Remplacer les valeurs différentes (fournisseur, propriétaire) par celles du fichier"), coche("qte", "Enregistrer les " + nq + " quantité(s) remplie(s) (stock initial / ajustement d'inventaire)"),
+    p.appendChild(el("div", {class:"s2-options"},  coche("creer", "Créer les " + nb("nouveau") + " nouveaux articles"), coche("majuscules", "Écrire les désignations en MAJUSCULES (nouveaux articles et articles existants)"), coche("completer", "Compléter les fiches existantes (fournisseur, déclaration vides)"),
+      coche("remplacer", "Remplacer le fournisseur et la déclaration différents par ceux du fichier (jamais le propriétaire)"), coche("qte", "Enregistrer les " + nq + " quantité(s) remplie(s) (stock initial / ajustement d'inventaire)"),
       A.machines.length ? coche("machines", "Ajouter les machines nouvelles et compléter celles du parc") : null));
+    if (nq) p.appendChild(el("p", {class:"s2-info", text:"Les quantités ne sont pas cochées d'office : vérifiez les écarts (filtre « Écarts »), puis cochez « Enregistrer les quantités »."}));
+    if (nb("choisir") > 5) p.appendChild(el("div", {class:"actions"}, el("button", {class:"btn small sec", text:"Créer comme nouveaux les " + nb("choisir") + " articles restants…", onclick:function(){ confirmerS2("Créer comme nouveaux articles", [["Lignes sans correspondance choisie", String(nb("choisir"))]], "À faire seulement après avoir vérifié les lignes « À choisir » : ces articles seront créés à part, même s'ils ressemblent à des articles existants.", function(){ var pp = physParProp(); A.articles.forEach(function(l){ if (l.statut === "choisir"){ l.choix = "+"; invComparer(l, pp); (l.lignesG || []).forEach(function(x){ invComparer(x, pp); }); } }); render(true); }); }})));
     p.appendChild(el("div", {class:"actions s2-pied-f"}, el("button", {class:"btn sec", text:"Abandonner", onclick:function(){ ui.invImp = null; render(); }}),
       el("button", {class:"btn", text:"Valider l'inventaire…", onclick:function(){
         if (nb("choisir")){ toast(nb("choisir") + " ligne(s) « À choisir » : indiquez l'article GTM correspondant."); I.f = "choisir"; render(true); return; }
         var nM = A.machines.filter(function(m){ return m.choix === "+"; }).length, nC = A.machines.filter(function(m){ return m.choix && m.choix !== "+" && m.choix !== "-" && m.statut === "completer"; }).length;
-        confirmerS2("Valider l'inventaire", [["Fichier(s)", I.nom], ["Nouveaux articles", o.creer ? String(A.articles.filter(function(l){ return l.choix === "+" && l.statut !== "doublon"; }).length) : "non"],
-          ["Fiches existantes", o.completer || o.remplacer ? (o.remplacer ? "complétées et corrigées" : "complétées (champs vides seulement)") : "inchangées"], ["Quantités", o.qte ? nq + " ligne(s)" : "non"],
+        confirmerS2("Valider l'inventaire " + I.pr, [["Propriétaire", I.pr], ["Fichier(s)", I.nom], ["Nouveaux articles", o.creer ? String(A.articles.filter(function(l){ return l.choix === "+" && l.statut !== "doublon"; }).length) : "non"],
+          ["Désignations", o.majuscules ? "en MAJUSCULES" : "inchangées"], ["Fiches existantes", o.completer || o.remplacer ? (o.remplacer ? "complétées et corrigées" : "complétées (champs vides seulement)") : "inchangées"], ["Quantités", o.qte ? nq + " ligne(s), " + nec + " écart(s)" : "non enregistrées"],
           ["Machines", o.machines && A.machines.length ? nM + " nouvelle(s) · " + nC + " complétée(s)" : "non"]],
           "Les nouveaux articles et les quantités sont enregistrés dans la Gestion de stock (mouvements traçables, annulables par écriture inverse). L'unité et la désignation des articles existants ne changent pas.", function(){
-            var res; commit(function(){ res = invAppliquer(A, o, I.nom, I.jeton); ui.invImp = null; ui.invRes = res; }, "Inventaire enregistré");
+            var res; commit(function(){ res = invAppliquer(I.A, Object.assign({}, o, {pr:I.pr}), I.nom, I.jeton); ui.invRes = res; var reste = I.A.articles.some(function(l){ return l.pr !== I.pr; }); if (reste){ I.A.articles = I.A.articles.filter(function(l){ return l.pr !== I.pr; }); if (I.pr === "TEK-TREND") I.A.machines = []; I.pr = ""; I.opt = null; I.jeton = nid("V"); } else ui.invImp = null; }, "Inventaire enregistré");
           });
       }})));
   }
@@ -337,13 +402,13 @@ function invLigneArticle(l, I){
   else if (lectureSeule() || (l.cands.length === 1 && l.statut !== "choisir")) gtm = l.choix === "+" ? el("span", null, el("b", {text:l.codeNouv}), el("small", {text:"nouvel article"})) : el("span", null, el("b", {text:artNom(l.choix)}), el("small", {text:l.choix}));
   else {
     var opts = [["", "— choisir —"]].concat(l.cands.concat(l.proches.filter(function(r){ return l.cands.indexOf(r) < 0; })).map(function(r){ return [r, artNom(r) + " (" + r + ")"]; })).concat([["+", "Nouvel article : " + l.codeNouv]]);
-    var s = sel(opts, l.choix); s.addEventListener("change", function(){ l.choix = s.value; invComparer(l, physParProp()); render(true); }); gtm = s;
+    var s = sel(opts, l.choix); s.addEventListener("change", function(){ l.choix = s.value; var pp = physParProp(); invComparer(l, pp); (l.lignesG || []).forEach(function(x){ invComparer(x, pp); }); render(true); }); gtm = s;
   }
   var cat = l.choix === "+" && !lectureSeule() ? (function(){ var cs = sortedUniqueKeep(stkCats().concat(INV_CATS_NOUV)), s2 = sel(cs.map(function(x){ return [x, x]; }), l.cat); s2.addEventListener("change", function(){ l.cat = s2.value; }); return s2; })() : (l.choix && l.choix !== "+" ? art(l.choix).fam : l.cat);
   var fich = el("span", null, el("b", {text:l.code || l.des}), el("small", {text:[l.code && l.des !== l.code ? l.des : "", l.u, l.fourn, l.decl].filter(Boolean).join(" · ")}));
   return el("tr", {class:l.statut === "choisir" ? "s2-alerte" : ""}, tdS2(l.feuille + " · " + l.n), tdS2(fich), tdS2(gtm), tdS2(propBadge(l.pr)), tdS2(cat),
     tdS2(l.q === null ? "—" : fmt(l.q, 2), "n"), tdS2(l.th === null ? "" : fmt(l.th, 2), "n"), tdS2(l.ecart ? (l.ecart > 0 ? "+" : "") + fmt(l.ecart, 2) : l.q !== null && l.th !== null ? "0" : "", "n" + (l.ecart ? " b" : "")),
-    tdS2(el("span", null, badgeS2(st[0], st[1]), l.diff.length || l.msgs.length ? el("small", {text:l.diff.map(function(d){ return d.t; }).concat(l.msgs).join(" · ")}) : null)));
+    tdS2(el("span", null, badgeS2(st[0], st[1]), l.diff.length || l.msgs.length || (l.msgsC || []).length ? el("small", {text:l.diff.map(function(d){ return d.t; }).concat(l.msgs, l.msgsC || []).join(" · ")}) : null)));
 }
 function invLigneMachine(m, I){
   var parc = machinesParc(), st = m.doublon ? ["En double", "gris"] : INV_ST[m.statut], dans;
@@ -358,7 +423,7 @@ function invLigneMachine(m, I){
     tdS2(el("span", null, badgeS2(st[0], st[1]), (m.diff || []).length || m.msgs.length ? el("small", {text:(m.diff || []).concat(m.msgs).join(" · ")}) : null)));
 }
 function invExcelComparaison(I){
-  var A = I.A, rows = A.articles.map(function(l){ return [l.feuille, l.n, l.code, l.des, l.u, l.fourn, l.pr, l.choix === "+" ? l.codeNouv + " (nouveau)" : l.choix ? l.choix + " · " + artNom(l.choix) : "à choisir", (INV_ST[l.statut] || [""])[0], l.q === null ? "" : l.q, l.th === null ? "" : l.th, l.ecart === null ? "" : l.ecart, l.diff.map(function(d){ return d.t; }).concat(l.msgs).join(" · ")]; });
+  var A = I.A, rows = A.articles.map(function(l){ return [l.feuille, l.n, l.code, l.des, l.u, l.fourn, l.pr, l.choix === "+" ? l.codeNouv + " (nouveau)" : l.choix ? l.choix + " · " + artNom(l.choix) : "à choisir", (INV_ST[l.statut] || [""])[0], l.q === null ? "" : l.q, l.th === null ? "" : l.th, l.ecart === null ? "" : l.ecart, l.diff.map(function(d){ return d.t; }).concat(l.msgs, l.msgsC || []).join(" · ")]; });
   var g = grilleS2("Comparaison inventaire / GTM — " + I.nom, ["Feuille", "Ligne", "Code fichier", "Désignation", "Unité", "Fournisseur", "Propriétaire", "Article GTM", "Résultat", "Compté", "Théorique", "Écart", "Différences"], rows, [12, 7, 18, 34, 8, 14, 12, 30, 18, 10, 10, 10, 50]);
   var sh = [{name:"Articles", grid:g, first:4}];
   if (A.machines.length){ var parc = machinesParc(); sh.push({name:"Machines", grid:grilleS2("Machines — " + I.nom, ["Feuille", "Ligne", "N°", "Machine", "Marque", "Référence", "Déclaration", "Dans le parc", "Résultat"], A.machines.map(function(m){ return [m.feuille, m.n, m.num, m.nom, m.marque, m.serie, m.decl, m.choix === "+" ? "nouvelle" : m.choix === "-" ? "non reprise" : (parc[m.choix] || {}).nom || "", (m.doublon ? ["En double"] : INV_ST[m.statut])[0]]; }), [12, 7, 6, 34, 14, 18, 26, 26, 16]), first:4}); }
@@ -370,20 +435,29 @@ function invLignesComptage(f){
   return stockLignes().filter(function(l){ return l.actif && (!f.cat || l.cat === f.cat) && (!f.pr || l.pr === f.pr) && (!f.empl || l.empl === f.empl); })
     .sort(function(a, b){ return stkCats().indexOf(a.cat) - stkCats().indexOf(b.cat) || (a.des < b.des ? -1 : 1) || (a.pr < b.pr ? -1 : 1); });
 }
-function invFeuilleComptage(){
-  var f = ui.invF || {}, L = invLignesComptage(f);
-  if (!L.length) throw new Error("Aucun article pour ces filtres.");
-  var g = grilleS2("Feuille de comptage" + (f.cat ? " · " + f.cat : "") + (f.pr ? " · " + f.pr : ""), ["Code", "Désignation", "Catégorie", "Propriétaire", "Unité", "Emplacement", "Stock théorique", "Stock compté", "Écart"], L.map(function(l){ return [l.ref, l.des, l.cat, l.pr, l.u, l.empl, l.phys, "", ""]; }), [18, 40, 16, 13, 8, 14, 14, 14, 10]);
+/* une feuille par propriétaire : TEK-TREND et PERCKO ne sont jamais mélangés (23/12/2026) */
+function invGrilleComptage(L, pr, f){
+  var g = grilleS2("Feuille de comptage " + pr + (f.cat ? " · " + f.cat : "") + (f.empl ? " · " + f.empl : ""), ["Code", "Désignation", "Catégorie", "Propriétaire", "Unité", "Emplacement", "Stock théorique", "Stock compté", "Écart"], L.map(function(l){ return [l.ref, l.des, l.cat, l.pr, l.u, l.empl, l.phys, "", ""]; }), [18, 40, 16, 13, 8, 14, 14, 14, 10]);
   L.forEach(function(l, j){ var r = 4 + j, c = g.rows[r].cells[8]; c.f = 'IF(H' + (r + 1) + '="","",H' + (r + 1) + '-G' + (r + 1) + ')'; c.v = ""; });
-  saveFile("Feuille_comptage_" + today() + ".xlsx", xlsxBuild([{name:"Comptage", grid:g, first:4}]));
+  return g;
+}
+function invFeuilleComptage(){
+  var f = ui.invF || {}, prs = f.pr ? [f.pr] : PROPRIETAIRES.slice().sort(function(a, b){ return a === "TEK-TREND" ? -1 : b === "TEK-TREND" ? 1 : 0; }), sh = [];
+  prs.forEach(function(pr){ var L = invLignesComptage(Object.assign({}, f, {pr:pr})); if (L.length) sh.push({name:pr, grid:invGrilleComptage(L, pr, f), first:4}); });
+  if (!sh.length) throw new Error("Aucun article pour ces filtres.");
+  saveFile("Feuille_comptage_" + (prs.length === 1 ? prs[0] + "_" : "TEK-TREND_PERCKO_") + today() + ".xlsx", xlsxBuild(sh));
 }
 /* comptage à l'écran : la saisie reste sur cet appareil jusqu'à la validation */
 function invBrouillon(){ try { return JSON.parse(localStorage.getItem("gtm_inv_brouillon") || "{}") || {}; } catch (e) { return {}; } }
 function invBrouillonEcrire(b){ try { localStorage.setItem("gtm_inv_brouillon", JSON.stringify(b)); } catch (e) {} }
 function invCompter(v){
-  var f = ui.invF || (ui.invF = {}), B = invBrouillon(), c = carteS2("Compter à l'écran", "boite");
+  var f = ui.invF || (ui.invF = {}), B = invBrouillon();
+  if (PROPRIETAIRES.indexOf(f.pr) < 0) f.pr = "TEK-TREND";   /* un propriétaire à la fois : TEK-TREND et PERCKO comptés séparément */
+  var c = carteS2("Compter à l'écran · " + f.pr, "boite"), segP = el("div", {class:"s2-seg"});
+  ["TEK-TREND", "PERCKO"].forEach(function(p){ segP.appendChild(el("button", {class:f.pr === p ? "on" : "", text:p === "PERCKO" ? "Matières PERCKO" : "Stock TEK-TREND", onclick:function(){ f.pr = p; render(true); }})); });
+  c.appendChild(segP);
   var row = el("div", {class:"s2-filtres"}), s = function(k, lbl, list){ var x = sel([["", lbl]].concat(list.map(function(o){ return [o, o]; })), f[k] || ""); x.addEventListener("change", function(){ f[k] = x.value; render(true); }); row.appendChild(x); };
-  s("cat", "Toutes les catégories", stkCats()); s("pr", "Tous les propriétaires", PROPRIETAIRES); s("empl", "Tous les emplacements", stkEmps());
+  s("cat", "Toutes les catégories", stkCats()); s("empl", "Tous les emplacements", stkEmps());
   c.appendChild(row);
   var L = invLignesComptage(f), cle = function(l){ return l.ref + "|" + l.pr; }, saisis = Object.keys(B).filter(function(k){ return B[k] !== "" && B[k] !== null; });
   c.appendChild(el("p", {class:"mut", text:L.length + " article(s) · " + saisis.length + " compté(s) en cours sur cet appareil. Saisissez la quantité réellement comptée ; laissez vide ce qui n'est pas compté."}));
@@ -396,14 +470,15 @@ function invCompter(v){
   if (!lectureSeule()) c.appendChild(el("div", {class:"actions s2-pied-f"}, el("button", {class:"btn sec", text:"Effacer la saisie", onclick:function(){ invBrouillonEcrire({}); render(true); }}),
     el("button", {class:"btn", text:"Valider le comptage…", onclick:function(){
       var b = invBrouillon(), Ls = stockLignes(), lignes = [];
-      Object.keys(b).forEach(function(k){ var p = k.split("|"), l = Ls.filter(function(x){ return x.ref === p[0] && x.pr === p[1]; })[0], q = invNum(b[k]); if (!l || q === null || isNaN(q) || q < 0) return; lignes.push({ref:l.ref, pr:l.pr, q:q, th:l.phys, ec:r2(q - l.phys)}); });
+      Object.keys(b).forEach(function(k){ var p = k.split("|"); if (p[1] !== f.pr) return; var l = Ls.filter(function(x){ return x.ref === p[0] && x.pr === p[1]; })[0], q = invNum(b[k]); if (!l || q === null || isNaN(q) || q < 0) return; lignes.push({ref:l.ref, pr:l.pr, q:q, th:l.phys, iv:l.ind, ec:rU(l.ref, q - l.phys)}); });
+      var bas = lignes.filter(function(x){ return x.q < x.iv; })[0]; if (bas){ toast(artNom(bas.ref) + " : compté inférieur à la quarantaine (" + fq(bas.ref, bas.iv) + ")."); return; }
       if (!lignes.length){ toast("Aucune quantité saisie."); return; }
       var ecarts = lignes.filter(function(x){ return x.ec; });
-      confirmerS2("Valider le comptage", [["Articles comptés", String(lignes.length)], ["Écarts à régulariser", String(ecarts.length)], ["Sans écart", String(lignes.length - ecarts.length)]],
+      confirmerS2("Valider le comptage " + f.pr, [["Propriétaire", f.pr], ["Articles comptés", String(lignes.length)], ["Écarts à régulariser", String(ecarts.length)], ["Sans écart", String(lignes.length - ecarts.length)], ["Plus gros écarts", ecarts.slice().sort(function(a, b){ return Math.abs(b.ec) - Math.abs(a.ec); }).slice(0, 5).map(function(x){ return artNom(x.ref) + " : " + fq(x.ref, x.th) + " → " + fq(x.ref, x.q); }).join(" · ")]],
         "Chaque écart devient un ajustement d'inventaire (traçable, annulable par écriture inverse).", function(){
           var jt = nid("C");
-          commit(function(){ var d = today(), u = utilisateur(); ecarts.forEach(function(x, i){ var id = "CPT-" + jt + "-" + i; stkEcrire("mv", id, {id:id, d:d, t:"A", st:"inventaire", ref:x.ref, q:x.ec, pr:x.pr, doc:"Comptage du " + dmy(d), motif:"Inventaire (compté " + fq(x.ref, x.q) + ", théorique " + fq(x.ref, x.th) + ")", u:u, ts:Date.now()}); });
-            stkEcrire("scfg", "inv-" + jt, {type:"inventaire", ts:Date.now(), d:d, u:u, fichier:"Comptage à l'écran", lignes:ecarts.length, comptes:lignes.length}); invBrouillonEcrire({}); }, "Comptage validé : " + ecarts.length + " écart(s) régularisé(s)");
+          commit(function(){ var d = today(), u = utilisateur(), pn = physParProp(); ecarts.forEach(function(x){ if (Math.abs(((pn[x.ref] || {})[x.pr] || 0) - x.th) > 1e-6) throw new Error(artNom(x.ref) + " : le stock vient de changer. Vérifiez de nouveau l'écart."); }); ecarts.forEach(function(x, i){ var id = "CPT-" + jt + "-" + i; stkEcrire("mv", id, {id:id, d:d, t:"A", st:"inventaire", ref:x.ref, q:x.ec, pr:x.pr, doc:"Comptage du " + dmy(d), motif:"Inventaire (compté " + fq(x.ref, x.q) + ", théorique " + fq(x.ref, x.th) + ")", u:u, ts:Date.now()}); });
+            stkEcrire("scfg", "inv-" + jt, {type:"inventaire", pr:f.pr, ts:Date.now(), d:d, u:u, fichier:"Comptage à l'écran " + f.pr, lignes:ecarts.length, comptes:lignes.length}); var b2 = invBrouillon(); Object.keys(b2).forEach(function(k){ if (k.split("|")[1] === f.pr) delete b2[k]; }); invBrouillonEcrire(b2); }, "Comptage validé : " + ecarts.length + " écart(s) régularisé(s)");
         });
     }})));
   v.appendChild(c);
@@ -411,24 +486,35 @@ function invCompter(v){
 function invHistorique(v){
   var c = carteS2("Historique des inventaires", "horloge"), D = stkDocs().filter(function(d){ return d.type === "inventaire" || d.type === "import"; });
   if (ui.invRes){ var r = ui.invRes; c.appendChild(el("p", {class:"s2-info", text:"Dernier inventaire : " + r.crees + " article(s) créé(s) · " + r.fiches + " fiche(s) complétée(s) · " + r.qte + " quantité(s) enregistrée(s) · " + (r.machAj + r.machMaj) + " machine(s)."})); }
-  c.appendChild(D.length ? tableS2([["Date"], ["Source"], ["Articles créés", "n"], ["Quantités", "n"], ["Machines", "n"], ["Par"]], D.map(function(d){ return el("tr", null, tdS2(dmy(d.d)), tdS2(d.fichier || ""), tdS2(String(d.crees || 0), "n"), tdS2(String(d.lignes || 0), "n"), tdS2(String(d.machines || 0), "n"), tdS2(d.u || "")); })) : videS2("Aucun inventaire enregistré."));
+  c.appendChild(D.length ? tableS2([["Date"], ["Propriétaire"], ["Source"], ["Articles créés", "n"], ["Quantités", "n"], ["Machines", "n"], ["Par"]], D.map(function(d){ return el("tr", null, tdS2(dmy(d.d)), tdS2(d.pr ? propBadge(d.pr) : "—"), tdS2(d.fichier || ""), tdS2(String(d.crees || 0), "n"), tdS2(String(d.lignes || 0), "n"), tdS2(String(d.machines || 0), "n"), tdS2(d.u || "")); })) : videS2("Aucun inventaire enregistré."));
   c.appendChild(el("p", {class:"mut", text:"Les quantités d'un inventaire sont des mouvements « Stock initial » ou « Ajustement d'inventaire » (Mouvements) : une erreur se corrige par une écriture inverse."}));
   v.appendChild(c);
 }
 
 /* ---------- 5. Machines et matériels ---------- */
+/* marche / arrêt : même donnée que « Machines et arrêts » (tek_arrets) ; rien n'est effacé */
+function machineBasculer(m){
+  var d = new Date(), p = function(x){ return String(x).padStart(2, "0"); }, h = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()), arret = m.etat === "service";
+  confirmerS2(arret ? "Mettre à l'arrêt" : "Remettre en marche", [["Machine", m.nom], ["Référence", m.serie || ""]], "", function(){
+    var P = window.parent, l = P.getJSON("tek_arrets", {}) || {}, n = 0, ok = false;
+    if (arret) l[nid("a")] = {machineId:m.id, debut:h, fin:"", cause:"autre", note:"depuis Gestion de stock", par:utilisateur()};
+    else Object.keys(l).forEach(function(k){ if (l[k] && l[k].machineId === m.id && !l[k].fin){ l[k].fin = h > l[k].debut ? h : l[k].debut; n++; } });
+    try { ok = P.setJSON("tek_arrets", l) !== false; } catch (e) {}
+    toast(ok ? m.nom + (arret ? " : à l'arrêt" : " : en marche") : "Enregistrement impossible (données pas encore chargées ou droits insuffisants)."); render(true);
+  });
+}
 var INV_TYPES_M = {presse:"Presse", laser:"Découpe laser", couture:"Machine à coudre", coupe:"Table de coupe", autre:"Autre"};
 function s2Machines(v){
   var M = machinesTek(), parc = machinesParc(), c = carteS2("Machines (" + M.liste.length + ")", "cle");
-  var NOMS = {service:["En service", "ok"], maintenance:["En maintenance", "warn"], panne:["En panne", "bad"], hors:["Hors service", "gris"]};
+  /* deux états seulement (23/12/2026) : « En marche » ou « À l'arrêt » */
   var q = invNorm(ui.machQ || ""), row = el("div", {class:"s2-filtres"}), rq = el("input", {type:"search", placeholder:"Rechercher : machine, marque, n° de série…", value:ui.machQ || ""});
   rq.addEventListener("input", function(){ ui.machQ = rq.value; clearTimeout(ui.machT); ui.machT = setTimeout(function(){ render(true); var x = document.querySelector(".s2-mach-q"); if (x){ x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 250); });
   rq.className = "s2-mach-q"; row.appendChild(el("label", {class:"s2-rech"}, rq)); c.appendChild(row);
   var L = M.liste.filter(function(m){ var x = parc[m.id] || {}; return !q || invNorm([m.nom, m.marque, m.serie, x.num].join(" ")).indexOf(q) >= 0; })
     .sort(function(a, b){ var na = +((parc[a.id] || {}).num) || 1e9, nb = +((parc[b.id] || {}).num) || 1e9; return na - nb || (a.nom < b.nom ? -1 : 1); });
-  c.appendChild(L.length ? tableS2([["N°"], ["Machine"], ["Type"], ["Marque"], ["Référence / n° de série"], ["Déclaration"], ["État"]], L.map(function(m){ var x = parc[m.id] || {};
-    return el("tr", null, tdS2(x.num || ""), tdS2(m.nom), tdS2(INV_TYPES_M[m.type] || m.type || ""), tdS2(m.marque), tdS2(m.serie || "—"), tdS2(x.decl || ""), tdS2(badgeS2(NOMS[m.etat][0], NOMS[m.etat][1]))); })) : videS2(M.liste.length ? "Aucune machine pour cette recherche." : "Aucune machine enregistrée pour TEK-TREND : importez l'inventaire (Inventaires) ou ajoutez-les dans Machines et arrêts."));
-  c.appendChild(el("p", {class:"mut", text:"Mêmes machines que le module « Machines et arrêts » (pannes, réglages, disponibilité) : une machine ajoutée ou modifiée là-bas apparaît ici."}));
+  c.appendChild(L.length ? tableS2([["Désignation"], ["Référence"], ["État"]], L.map(function(m){ var x = parc[m.id] || {};
+    return el("tr", null, tdS2(el("b", {text:m.nom})), tdS2(m.serie || "—"), tdS2(el("span", {class:"s2-mach-e"}, badgeS2(m.etat === "service" ? "En marche" : "À l'arrêt", m.etat === "service" ? "ok" : "bad"), lectureSeule() || m.etat === "hors" ? null : el("button", {class:"btn small sec", text:m.etat === "service" ? "Mettre à l'arrêt" : "Remettre en marche", onclick:function(){ machineBasculer(m); }})))); })) : videS2(M.liste.length ? "Aucune machine pour cette recherche." : "Aucune machine enregistrée pour TEK-TREND : importez l'inventaire (Inventaires) ou ajoutez-les dans Machines et arrêts."));
+  c.appendChild(el("p", {class:"mut", text:"Mêmes machines que le module « Machines et arrêts » : les autres informations déjà saisies y sont conservées."}));
   v.appendChild(c);
   var Lm = stockLignes().filter(function(l){ return l.cat === INV_CAT_MAT; }), m2 = carteS2("Matériels (" + Lm.length + ")", "boite");
   m2.appendChild(Lm.length ? tableS2([["Matériel"], ["Quantité", "n"], ["Emplacement"], ["Déclaration"], ["N° inventaire"]], Lm.sort(function(a, b){ return (+((S.sp[a.ref] || {}).numInv) || 1e9) - (+((S.sp[b.ref] || {}).numInv) || 1e9) || (a.des < b.des ? -1 : 1); }).map(function(l){ var sp = S.sp[l.ref] || {};

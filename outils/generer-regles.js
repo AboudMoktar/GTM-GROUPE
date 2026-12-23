@@ -68,7 +68,7 @@ function reglesDossier(dossier){
       if(!acts) return;
       const a = condActions(acts, PROTEGEE);
       if(!a) return;
-      parRess.push(et([condCle(id) || 'true', a]));
+      parRess.push(et([condCle(id) || 'true'].concat((C.RESSOURCES[id].ecritureSauf || []).map(k => `$cle !== '${k}'`), [a])));
     });
     if(parRess.length) ecriture.push(et([P(role), ou(parRess)]));
   });
@@ -166,6 +166,18 @@ function generer(){
   g.users_v2 = reglesComptes();
   g.sessions = reglesSessions();
   g.audit = reglesAudit();
+  // Mouvements de stock (23/12/2026) : un mouvement enregistré n'est plus jamais modifié ni effacé (une erreur se corrige par une
+  // écriture inverse). Mêmes profils que tek/stk_* ; la collection entière ne s'écrit que si elle est vide (restauration, par l'administrateur).
+  const qui = act => ou(C.ORDRE.filter(r => C.actions(r, 'tek.stock').indexOf(act) >= 0).map(P));
+  const memes = ['t', 'ref', 'q', 'd', 'pr', 'lot', 'corr'].map(c => `newData.child('${c}').val() === data.child('${c}').val()`).join(' && ');
+  g.tek.stk_mv = {
+    '.read': et([ACTIF, qui('l')]),
+    '.write': et([ACTIF, ou(C.ORDRE.filter(r => C.ROLES[r].admin).map(P)), '!data.exists()']),
+    '$id': {
+      '.write': et([ACTIF, qui('c'), `newData.exists() && (!data.exists() || (${memes}))`]),
+      '.validate': `newData.hasChildren(['t', 'ref', 'q', 'd']) && newData.child('t').isString() && newData.child('ref').isString() && newData.child('q').isNumber()`
+    }
+  };
   // portail/ : supprimé (aucun portail client). Rien n'y est lisible ni modifiable.
   return {rules: {'.read': false, '.write': false, [RACINE]: g}};
 }

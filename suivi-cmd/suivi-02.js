@@ -63,6 +63,9 @@ function refP(lib,size){ return cleanTxt(lib).replace(/ /g,"-") + "_" + normSize
 function sizeIdx(s){ var i = SZ.indexOf(s); return i < 0 ? 99 : i; }
 function num(v){ var n = parseInt(v,10); return isNaN(n) ? 0 : n; }
 function r2(x){ return Math.round(x*100)/100; }
+/* stock (23/12/2026) : calculs gardés à 4 décimales, arrondi final selon l'unité (kg, litre : 3 ; autres : 2) */
+function r4(x){ return Math.round((+x || 0)*10000)/10000; }
+function rU(ref, q){ return /^(kg|kilo|l$|litre)/i.test(artUnite(ref)) ? Math.round((+q || 0)*1000)/1000 : r2(+q || 0); }
 /* formateurs de nombres réutilisés (en créer un à chaque appel ralentit les grands tableaux) */
 var FMT_NF = {};
 function fmtNF(d){ d = d || 0; return FMT_NF[d] || (FMT_NF[d] = new Intl.NumberFormat("fr-FR", {minimumFractionDigits:d, maximumFractionDigits:d})); }
@@ -121,10 +124,13 @@ function libOrder(){
   Object.keys(vus).forEach(function(lib){ m[lib] = rangLibelle(lib) * 1000 + vus[lib]; }); return m; }
 function modelOf(lib){ lib = libBase(lib); for (var i = 0; i < S.nomen.length; i++) if (S.nomen[i].lib === lib) return S.nomen[i].model; return ""; }
 function libList(){ var seen = {}, out = []; S.nomen.forEach(function(n){ if (!seen[n.lib]){ seen[n.lib] = {lib:n.lib, model:n.model, sizes:[]}; out.push(seen[n.lib]); } seen[n.lib].sizes.push(n.size); }); return out; }
-function cutQty(q, model){
-  var r = null, i;
-  for (i = 0; i < S.rules.length; i++) if (S.rules[i].model.toLowerCase() === String(model).toLowerCase()){ r = S.rules[i]; break; }
-  if (!r) for (i = 0; i < S.rules.length; i++) if (S.rules[i].model === "*") r = S.rules[i];
+/* quantité à couper = commande + marge. 0 pièce commandée : rien à couper, donc pas de marge (23/12/2026).
+   Avec un lot validé, les marges figées à la validation sont utilisées. */
+function cutQty(q, model, lot){
+  if (!(+q > 0)) return 0;
+  var r = null, i, c = lot && typeof coefFige === "function" ? coefFige(lot) : null, R = c && c.rules && c.rules.length ? c.rules : S.rules;
+  for (i = 0; i < R.length; i++) if (String(R[i].model).toLowerCase() === String(model).toLowerCase()){ r = R[i]; break; }
+  if (!r) for (i = 0; i < R.length; i++) if (R[i].model === "*") r = R[i];
   if (!r) return q;
   if (q < r.s1) return q + r.m1;
   if (q < r.s2) return q + r.m2;
@@ -218,13 +224,13 @@ function libellesExo(lot){
 }
 /* pièces à couper (avec marges) de chaque centre pour un lot, dans l'ordre PROGES, MMGT, TEK-TREND */
 function ordreParCentre(lot){
-  var o = {}; S.lines.forEach(function(l){ if (l.lot !== lot) return; var c = centreCoupe(l.model || modelOf(l.lib)); o[c] = (o[c] || 0) + cutQty(l.qty, l.model); });
+  var o = {}; S.lines.forEach(function(l){ if (l.lot !== lot) return; var c = centreCoupe(l.model || modelOf(l.lib)); o[c] = (o[c] || 0) + cutQty(l.qty, l.model, l.lot); });
   return CENTRES_COUPE.filter(function(c){ return o[c]; }).map(function(c){ return [c, o[c]]; });
 }
 /* ordre de coupe total du lot (quantités + marges), et ce qui a déjà été envoyé au centre de coupe */
 /* ordre envoyé au centre de coupe : sans les exosquelettes, coupés chez TEK-TREND (24/11/2026 : ils faisaient croire
    à un « complément à envoyer au centre de coupe ») */
-function ordreLot(lot){ var t = 0; S.lines.forEach(function(l){ if (l.lot === lot && !estExo(l)) t += cutQty(l.qty, l.model); }); return t; }
+function ordreLot(lot){ var t = 0; S.lines.forEach(function(l){ if (l.lot === lot && !estExo(l)) t += cutQty(l.qty, l.model, l.lot); }); return t; }
 function premiereCoupe(lot){ var d = ""; S.moves.forEach(function(m){ if (m.stage !== "cp") return; var l = lineById(m.lineId); if (l && l.lot === lot && (!d || m.date < d)) d = m.date; }); return d; }
 /* commandes déjà coupées avant cette étape : l'envoi est déduit de la première coupe */
 function envoisCoupe(lot){
@@ -268,8 +274,16 @@ function persist(){ try { normaliserAssemblage(); } catch (e) { console.error(e)
 function flush(){
   var want = desiredDocs(), ops = [];
   if (HOST){
-    var ch = {}, n = 0;
-    Object.keys(want).forEach(function(id){ var js = JSON.stringify(want[id]); if (lastSaved[id] !== js){ ch[id] = want[id]; lastSaved[id] = js; n++; } });
+    var ch = {}, n = 0, srv = null, fusionne = false;
+    Object.keys(want).forEach(function(id){ var js = JSON.stringify(want[id]); if (lastSaved[id] === js) return;
+      if (id === "cfg" && VUE === "gadh" && lastSaved.cfg) return;   /* la GADH n'écrit jamais les articles, nomenclatures et commandes de TEK-TREND */
+      /* articles, nomenclatures, commandes : si un autre appareil les a changés depuis, seuls les éléments changés ici sont repris (fusion-donnees.js, 23/12/2026) */
+      if (id === "cfg" && lastSaved.cfg){
+        srv = HOST.lireDocs().cfg; var b0 = JSON.parse(lastSaved.cfg);
+        if (srv && !gtmMemeDonnee(srv, b0)){ want.cfg = gtmFusion3(b0, JSON.parse(js), srv); js = JSON.stringify(want.cfg); fusionne = true; }
+      }
+      ch[id] = want[id]; lastSaved[id] = js; n++; });
+    if (fusionne) setTimeout(function(){ if (!dirty && !ui.pend){ loadHost(); render(true); } }, 0);
     Object.keys(lastSaved).forEach(function(id){ if (!(id in want)){ ch[id] = null; delete lastSaved[id]; n++; } });
     if (n){ HOST.ecrireDocs(ch); if (typeof synchroFacturesExports === "function") synchroFacturesExports(); }
     return Promise.resolve();
@@ -360,6 +374,7 @@ function loadHost(){
   try { if (majBrassiere()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { if (giletRenewCult()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { if (figerCoefsExistants()) setTimeout(persist, 0); } catch (e) { console.error(e); }
+  try { if (figerMargesExistantes()) setTimeout(persist, 0); } catch (e) { console.error(e); }
   try { conditionnementsFils(); } catch (e) {}
   /* facture d'export toujours à jour, y compris après une modification faite sur un autre appareil (19/11/2026) */
   if (typeof synchroFacturesExports === "function") synchroFacturesExports();
@@ -537,7 +552,7 @@ function ccCoupe(lib, size, n){
 function conso(lot, client){
   var nom = nomIndex(lot), rows = [], fab = {}, colle = 0;
   filtered(lot, client).forEach(function(l){
-    var cut = cutQty(l.qty, l.model), n = nom[refP(l.lib, l.size)];
+    var cut = cutQty(l.qty, l.model, l.lot), n = nom[refP(l.lib, l.size)];
     if (n && horsGadh(l)) n = Object.assign({}, n, {ca:0, ca2:0, cc:ccCoupe(l.lib, l.size, n), ccBom:!n.cc});   /* pas d'assemblage GADH */
     var r = {client:l.client, model:l.model, lib:l.lib, size:l.size, qty:l.qty, cut:cut, known:!!n, t1:"", t2:"", cc:0, ca:0, ca2:0, needC:0, needA:0, needA2:0, needColle:0};
     if (n){
@@ -560,7 +575,7 @@ function suivi(lot, client){
   return filtered(lot, client).map(function(l){
     var s = {}; STAGES.forEach(function(st){ s[st[0]] = (tot[l.id] || {})[st[0]] || 0; }); var n = ncT[l.id] || {};
     var fr = qteCmd(l, c2);
-    return {id:l.id, lot:l.lot, client:l.client, model:l.model, lib:l.lib, size:l.size, fr:fr, ch2:c2[l.id] || 0, cut:cutQty(l.qty, l.model), cutE:l.cc ? (s.cp + (n.cp || 0)) : cutQty(l.qty, l.model), s:s, n:n, rest:Math.max(0, fr - s.exp)};
+    return {id:l.id, lot:l.lot, client:l.client, model:l.model, lib:l.lib, size:l.size, fr:fr, ch2:c2[l.id] || 0, cut:cutQty(l.qty, l.model, l.lot), cutE:l.cc ? (s.cp + (n.cp || 0)) : cutQty(l.qty, l.model, l.lot), s:s, n:n, rest:Math.max(0, fr - s.exp)};
   });
 }
 /* Règle : seule la coupe peut dépasser la commande ; chaque étape suivante ne dépasse pas l'étape précédente,
@@ -1317,8 +1332,16 @@ function rattacherExports(){
   if (r.n) persist();
   return (r.n ? " · " + fmt(r.n) + " pièce(s) d'export rattachée(s)" : "") + (r.err.length ? " · à rattacher à la main : " + r.err.join(", ") : "");
 }
+/* avant chaque enregistrement : relire les données les plus récentes connues de GTM (mouvements, fiches ; dans la Gestion de
+   stock, aussi les articles et les commandes). Les contrôles de stock portent ainsi toujours sur l'état actuel. */
+function docsChanges(){ var docs = HOST.lireDocs(), ids = Object.keys(docs); return !(ids.length === Object.keys(lastSaved).length && ids.every(function(id){ return lastSaved[id] === JSON.stringify(docs[id]); })); }
+function actualiserAvantEcriture(){
+  if (!HOST || VUE === "gadh") return;
+  if (typeof STOCK_VUE !== "undefined" && STOCK_VUE && !dirty && docsChanges()) loadHost(); else chargerStock();
+}
 function commit(fn, okMsg){
   if (lectureSeule()){ toast("Lecture seule : votre profil permet de consulter, pas de modifier."); return false; }
+  try { actualiserAvantEcriture(); } catch (e) { console.error(e); }
   try { fn(); } catch (e) { toast(e.message); var m = document.getElementById("view"); render(true); return false; }
   persist(); if (okMsg) toast(okMsg); render(true); return true;
 }
@@ -1897,7 +1920,7 @@ function refTissu(nom, strict){
 function art(ref){ var m = (S.mat || {})[ref]; return m ? {ref:ref, des:m[0], fam:m[1], u:m[2]} : {ref:ref, des:ref, fam:"?", u:""}; }
 function artNom(ref){ return art(ref).des; }
 function artUnite(ref){ return art(ref).u; }
-function artDec(ref, q){ var u = artUnite(ref); return /^(pi[eè]ce|pc|u|unit|carton|rouleau|bo[iî]te)/i.test(u) || (q % 1 === 0) ? 0 : (Math.abs(q * 10 % 1) > 0.001 ? 2 : 1); }
+function artDec(ref, q){ var u = artUnite(ref); if (/^(pi[eè]ce|pc|u|unit|carton|rouleau|bo[iî]te)/i.test(u) || (q % 1 === 0)) return 0; if (/^(kg|kilo|l$|litre)/i.test(u)) return Math.abs(q * 100 % 1) > 0.001 && Math.abs(q * 100 % 1) < 0.999 ? 3 : 2; return Math.abs(q * 10 % 1) > 0.001 ? 2 : 1; }
 function fq(ref, q){ return fmt(q, artDec(ref, q)) + " " + artUnite(ref); }
 /* coefficients figés par commande (29/11/2026) : à la validation, la nomenclature des articles de la commande est recopiée dans S.lots[lot].coef ;
    les besoins, l'état PERCKO et la fiche douane de cette commande les utilisent, même si la nomenclature change ensuite. */
@@ -1906,11 +1929,11 @@ function coefInstantane(lot){
   var libs = {}; S.lines.forEach(function(l){ if (l.lot === lot) libs[l.lib] = 1; });
   var nomen = S.nomen.filter(function(n){ return libs[n.lib]; }).map(function(n){ return [n.model, n.lib, n.size, n.t1, n.t2, n.cc, n.ca, n.ca2, n.colle || 0]; }), bom = {};
   Object.keys(libs).forEach(function(lib){ if ((S.bom || {})[lib]) bom[lib] = S.bom[lib].map(function(b){ return b.slice(); }); });
-  return {d:today(), u:typeof utilisateur === "function" ? utilisateur() : "", nomen:nomen, bom:bom};
+  return {d:today(), u:typeof utilisateur === "function" ? utilisateur() : "", nomen:nomen, bom:bom, rules:JSON.parse(JSON.stringify(S.rules || []))};
 }
 function coefFiger(lot, motif){
   ensureLot(lot); var anc = S.lots[lot].coef, c = coefInstantane(lot);
-  c.hist = ((anc && anc.hist) || []).concat(anc ? [{d:anc.d, u:anc.u, motif:motif || ""}] : []).slice(-20);
+  c.hist = ((anc && anc.hist) || []).concat(anc ? [{d:anc.d, u:anc.u, motif:motif || "", nomen:anc.nomen, bom:anc.bom, rules:anc.rules || null}] : []).slice(-10);   /* anciennes valeurs gardées */
   S.lots[lot].coef = c;
 }
 /* commandes validées avant le 29/11/2026 : coefficients figés une seule fois, avec la nomenclature du jour */
@@ -1918,6 +1941,18 @@ function figerCoefsExistants(){
   if (VUE === "gadh" || lectureSeule() || (S.ajouts || {}).coefs20261129) return false;
   sortedUnique(S.lines.map(function(l){ return l.lot; })).forEach(function(lot){ if (lotReady(lot) && !coefFige(lot)) coefFiger(lot); });
   S.ajouts = S.ajouts || {}; S.ajouts.coefs20261129 = today(); return true;
+}
+/* marges de coupe des commandes validées avant le 23/12/2026 : figées une seule fois, avec les marges du jour */
+function figerMargesExistantes(){
+  if (VUE === "gadh" || lectureSeule() || (S.ajouts || {}).marges20261223) return false;
+  Object.keys(S.lots || {}).forEach(function(lot){ var c = coefFige(lot); if (c && !c.rules) c.rules = JSON.parse(JSON.stringify(S.rules || [])); });
+  S.ajouts = S.ajouts || {}; S.ajouts.marges20261223 = today(); return true;
+}
+/* tailles commandées absentes de la nomenclature : leurs tissus ne peuvent pas être calculés */
+function taillesInconnues(lot){
+  var nom = nomIndex(lot), o = [], vus = {};
+  S.lines.forEach(function(l){ if (l.lot !== lot || !(l.qty > 0) || nom[refP(l.lib, l.size)]) return; var k = l.lib + " " + l.size; if (!vus[k]){ vus[k] = 1; o.push(k); } });
+  return o;
 }
 function bomLignes(lib, size, lot){ var c = coefFige(lot), src = c && c.bom[lib] ? c.bom[lib] : (S.bom || {})[lib]; return (src || []).filter(function(b){ return b[1] === "*" || normSize(b[1]) === size; }).map(function(b){ return {ref:b[0], sz:b[1], q:+b[2] || 0, et:b[3], lien:b[4] || ""}; }); }
 
@@ -1937,14 +1972,14 @@ function besoinsMatieres(lot){
     /* brassière : 0,6 m de tissu au total par pièce, dont la coupe MMGT (22/11/2026) */
     if (estBra(r) && refT && r.cut * BRA_TISSU_PC > tis) add(refT, "AUTRE", r.cut * BRA_TISSU_PC - tis);
   });
-  Object.keys(o).forEach(function(k){ var x = o[k]; Object.keys(x).forEach(function(e){ x[e] = r2(x[e]); }); });
+  Object.keys(o).forEach(function(k){ var x = o[k]; Object.keys(x).forEach(function(e){ x[e] = rU(k, x[e]); }); });
   return o;
 }
 
 /* détail des besoins d'une commande (29/11/2026) : {ref: {étape: [{lib, size, cut, cu, q}]}} — mêmes règles que besoinsMatieres */
 function besoinsDetail(lot){
   var c = conso(lot, "*"), o = {}, nom0 = nomIndex(lot);
-  function add(ref, et, lib, size, cut, cu){ if (!cut || !cu) return; var x = o[ref] || (o[ref] = {}), a = x[et] || (x[et] = []); a.push({lib:lib, size:size, cut:cut, cu:cu, q:r2(cut * cu)}); }
+  function add(ref, et, lib, size, cut, cu){ if (!cut || !cu) return; var x = o[ref] || (o[ref] = {}), a = x[et] || (x[et] = []); a.push({lib:lib, size:size, cut:cut, cu:cu, q:r4(cut * cu)}); }
   c.rows.forEach(function(r){
     if (r.known && r.t1){
       var n0 = nom0[refP(r.lib, r.size)];
@@ -2030,21 +2065,60 @@ function conditionnementsFils(){
 }
 
 /* ---------- données de stock ---------- */
-S.mv = {}; S.cf = {}; S.sp = {}; S.scfg = {};
+S.mv = {}; S.cf = {}; S.sp = {}; S.scfg = {}; S.hi = {};
 function stockHote(){ try { return (window.parent && window.parent !== window && window.parent.grpStockStore) || null; } catch (e) { return null; } }
 var STK = stockHote();
 function stockDispo(){ return VUE !== "gadh" && (!STK || STK.dispo()); }
 function lectureSeule(){ try { return !!(HOST && HOST.lectureSeule && HOST.lectureSeule()); } catch (e) { return false; } }
 function chargerStock(){
   if (VUE === "gadh") return;
-  if (STK){ var d = STK.lire(); S.mv = d.mv || {}; S.cf = d.cf || {}; S.sp = d.sp || {}; S.scfg = d.scfg || {}; }
-  else { try { var x = JSON.parse(localStorage.getItem("percko_stk") || "{}"); S.mv = x.mv || {}; S.cf = x.cf || {}; S.sp = x.sp || {}; S.scfg = x.scfg || {}; } catch (e) {} }
+  if (STK){ var d = STK.lire(); S.mv = d.mv || {}; S.cf = d.cf || {}; S.sp = d.sp || {}; S.scfg = d.scfg || {}; S.hi = d.hi || {}; }
+  else { try { var x = JSON.parse(localStorage.getItem("percko_stk") || "{}"); S.mv = x.mv || {}; S.cf = x.cf || {}; S.sp = x.sp || {}; S.scfg = x.scfg || {}; S.hi = x.hi || {}; } catch (e) {} }
 }
+/* aucun nouveau mouvement tant que le propriétaire de l'article n'est pas défini : il est figé dans chaque mouvement */
+function sansProp(refs){ var x = refs.filter(function(r){ return S.mat[r] && !propDefini(r); }); return x.length ? "Propriétaire non défini : " + x.slice(0, 5).map(artNom).join(", ") + (x.length > 5 ? " (+" + (x.length - 5) + ")" : "") + ". Définissez-le (PERCKO ou TEK-TREND) dans Articles › Affectation en masse." : ""; }
+function exigerProp(refs){ var e = sansProp(refs); if (e) throw new Error(e); }
 function stkEcrire(coll, id, rec){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil ne permet pas de modifier le stock.");
+  /* chaque mouvement garde tout ce qui l'identifie, figé à sa création : propriétaire, désignation, unité, auteur (23/12/2026) */
+  if (coll === "mv" && rec){
+    if (rec.pr !== "PERCKO" && rec.pr !== "TEK-TREND"){ if (propDefini(rec.ref)) rec.pr = propDe(rec.ref); else delete rec.pr; }
+    if (!rec.des) rec.des = artNom(rec.ref); if (!rec.un) rec.un = artUnite(rec.ref);
+    if (!rec.u) rec.u = utilisateur(); if (!rec.ts) rec.ts = Date.now();
+    if (!rec.h && rec.d === today()) rec.h = new Date().toTimeString().slice(0, 5);
+  }
+  var spAvant = coll === "sp" ? S.sp[id] : null, motifH = coll === "sp" ? stkEcrire.motif : "";
   if (STK){ if (!STK.ecrire(coll, id, rec)) throw new Error("Enregistrement impossible (données pas encore chargées ou droits insuffisants)."); }
   if (rec === null) delete S[coll][id]; else S[coll][id] = rec;
-  if (!STK) try { localStorage.setItem("percko_stk", JSON.stringify({mv:S.mv, cf:S.cf, sp:S.sp, scfg:S.scfg})); } catch (e) {}
+  if (coll === "sp") histArticle(id, histDiff(HIST_SP, spAvant || {}, rec || {}), motifH);
+  if (!STK) try { localStorage.setItem("percko_stk", JSON.stringify({mv:S.mv, cf:S.cf, sp:S.sp, scfg:S.scfg, hi:S.hi})); } catch (e) {}
+}
+/* historique des fiches articles (stk_hist) : ancienne valeur, nouvelle valeur, date, auteur, motif */
+var HIST_SP = {prop:"Propriétaire", seuil:"Stock minimum", smax:"Stock maximum", prix:"Prix d'achat", cond:"Conditionnement", fourn:"Fournisseur", refF:"Référence fournisseur", cb:"Code-barres", empl:"Emplacement", delai:"Délai", inactif:"Article inactif", clientVisible:"Visible client", pfam:"Familles produit"};
+function histDiff(champs, a, n){ var o = [], t = function(v){ return v === undefined || v === null || v === "" || v === false ? "" : v === true ? "oui" : Array.isArray(v) ? v.join(", ") : String(v); }; Object.keys(champs).forEach(function(k){ var x = t(a[k]), y = t(n[k]); if (x !== y) o.push({c:champs[k], a:x, n:y}); }); return o; }
+function histArticle(ref, ch, motif){ if (!ch.length) return; var id = nid("H"); try { stkEcrire("hi", id, {id:id, ref:ref, d:today(), ts:Date.now(), u:utilisateur(), ch:ch, motif:motif || ""}); } catch (e) { console.error(e); } }
+/* seule façon d'écrire la désignation, la catégorie et l'unité d'un article : la modification est tracée */
+function matEcrire(ref, rec, motif){
+  var a = S.mat[ref]; S.mat[ref] = rec;
+  histArticle(ref, a ? histDiff({0:"Désignation", 1:"Catégorie", 2:"Unité"}, a, rec) : [{c:"Création", a:"", n:rec[0] + " · " + rec[2]}], motif);
+}
+/* fiche enregistrée avec un motif (changement de propriétaire, import) */
+function spEcrire(ref, sp, motif){ stkEcrire.motif = motif || ""; try { stkEcrire("sp", ref, sp); } finally { stkEcrire.motif = ""; } }
+/* changement de propriétaire : refusé tant qu'il reste du stock, une réservation ou des sorties en cours chez l'ancien ;
+   les anciens mouvements gardent toujours leur propriétaire. Renvoie les champs à ajouter à la fiche. */
+function changementProp(ref, nv, motif){   /* première définition (propriétaire encore vide) : possible si aucun mouvement n'est au nom de l'autre */
+  var sp = S.sp[ref] || {}, anc = propDe(ref), defini = sp.prop === "PERCKO" || sp.prop === "TEK-TREND";
+  if (PROPRIETAIRES.indexOf(nv) < 0) throw new Error("Choisissez le propriétaire : PERCKO ou TEK-TREND.");
+  if (defini && nv === anc) return {};
+  var ms = mvListe().filter(function(m){ return m.ref === ref; }); if (!ms.length) return {};
+  var sans = ms.some(function(m){ return !m.pr; });
+  if (nv === anc) return {};
+  if (!cleanTxt(motif)) throw new Error("Changement de propriétaire de " + artNom(ref) + " : le motif est obligatoire.");
+  var pp = physParProp()[ref] || {}, reste = 0;
+  if (defini) reste = pp[anc] || 0; else ms.forEach(function(m){ if (m.pr === anc) reste = r4(reste + mvEffet(m)); });
+  if (reste) throw new Error(artNom(ref) + " : il reste " + fq(ref, reste) + " chez " + anc + ". Aucun stock ne change de propriétaire : créez un article séparé pour " + nv + ".");
+  if (lotsActifs().some(function(lot){ return reservesLot(lot)[ref] || ((sortiesLot(lot)[ref] || {}).tot || 0) > 0 && lotStockOuvert(lot); })) throw new Error(artNom(ref) + " : une commande en cours utilise cet article. Clôturez-la d'abord ou créez un article séparé.");
+  return defini && sans && !sp.prop0 ? {prop0:anc} : {};
 }
 function utilisateur(){ try { return (STK && STK.utilisateur()) || ""; } catch (e) { return ""; } }
 /* enlèvements saisis avant la mise en place du stock (onglet Stock, première version) : repris une seule fois */
@@ -2063,17 +2137,27 @@ function reprendreAnciensMouvements(){
 /* ---------- calculs ---------- */
 function mvListe(){ return Object.keys(S.mv).map(function(k){ return S.mv[k]; }); }
 function mvEffet(m){ return m.t === "E" || m.t === "R" || m.t === "A" ? m.q : (m.t === "S" || m.t === "P") ? -m.q : 0; }
-function physiques(){ var o = {}; mvListe().forEach(function(m){ o[m.ref] = r2((o[m.ref] || 0) + mvEffet(m)); }); return o; }
+function physiques(){ var o = {}; mvListe().forEach(function(m){ o[m.ref] = r4((o[m.ref] || 0) + mvEffet(m)); }); return o; }
+/* stock physique, quarantaine et utilisable du propriétaire de l'article (jamais les deux propriétaires additionnés) */
+function physProprio(){ var pp = physParProp(), o = {}; Object.keys(pp).forEach(function(r){ o[r] = pp[r][propDe(r)] || 0; }); return o; }
+function quarProprio(){ var q = indispoParProp(), o = {}; Object.keys(q).forEach(function(r){ o[r] = Math.max(0, q[r][propDe(r)] || 0); }); return o; }
+/* disponible pour une commande : physique − quarantaine − réservations des AUTRES commandes */
+function dispoPourLot(lot){
+  var p = physProprio(), q = quarProprio(), rt = reservesTotales(), rl = lot ? reservesLot(lot) : {}, o = {};
+  Object.keys(p).forEach(function(r){ o[r] = r4(p[r] - (q[r] || 0) - ((rt[r] || 0) - (rl[r] || 0))); }); return o;
+}
 /* sorties nettes (sorties − retours) d'une commande : {ref: {tot, PROGES, GADH, …}} */
 function sortiesLot(lot){
   var o = {};
   mvListe().forEach(function(m){
     if (m.lot !== lot || (m.t !== "S" && m.t !== "R")) return;
-    var q = m.t === "S" ? m.q : -m.q, x = o[m.ref] || (o[m.ref] = {tot:0});
-    x.tot = r2(x.tot + q); if (m.et) x[m.et] = r2((x[m.et] || 0) + q);
+    var q = m.t === "S" ? m.q : -m.q, x = o[m.ref] || (o[m.ref] = {tot:0}), e = m.et || "?";   /* « ? » : ancienne sortie saisie sans étape */
+    x.tot = r4(x.tot + q); x[e] = r4((x[e] || 0) + q);
   });
   return o;
 }
+/* reste théorique à sortir pour une étape : jamais plus que le reste de la commande, même si une ancienne sortie n'a pas d'étape */
+function resteEtape(b, s, et){ b = b || {}; s = s || {}; return Math.max(0, r4(Math.min((b[et] || 0) - (s[et] || 0), (b.tot || 0) - (s.tot || 0)))); }
 /* quantité envoyée vers un centre pour une commande : {ref: q} */
 function envoyeLot(lot, dest){ var s = sortiesLot(lot), o = {}; Object.keys(s).forEach(function(r){ if (s[r][dest]) o[r] = s[r][dest]; }); return o; }
 /* même chose par nom de tissu (fiches PROGES / GADH) */
@@ -2087,31 +2171,59 @@ function lotsActifs(){
   return sortedUnique(S.lines.map(function(l){ return l.lot; })).filter(function(lot){ var L = S.lots[lot] || {}; return lotReady(lot) && !L.closed; })
     .sort(function(a, b){ var la = (S.lots[a] || {}).livraison || "9999", lb = (S.lots[b] || {}).livraison || "9999"; return la < lb ? -1 : la > lb ? 1 : a < b ? -1 : a > b ? 1 : 0; });
 }
-function cfRecu(cf){ var o = {}; mvListe().forEach(function(m){ if (m.t === "E" && m.cf === cf.id) o[m.ref] = r2((o[m.ref] || 0) + m.q); }); return o; }
+function cfRecu(cf){ var o = {}; mvListe().forEach(function(m){ if (m.t === "E" && m.cf === cf.id) o[m.ref] = r4((o[m.ref] || 0) + m.q); }); return o; }
 function cfReliquats(cf){ var r = cfRecu(cf), o = {}; (cf.lignes || []).forEach(function(l){ var x = r2(Math.max(0, l.q - (r[l.ref] || 0))); if (x > 0) o[l.ref] = (o[l.ref] || 0) + x; }); return o; }
 function cfListe(){ return Object.keys(S.cf).map(function(k){ return S.cf[k]; }).sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; }); }
 /* état complet : par article, par commande */
 /* réservations (29/11/2026) : opération distincte de la sortie (mouvements « V », + réserve, − libère, sans effet sur le stock physique).
    Réservé d'une commande = réservations − sorties nettes déjà faites (jamais négatif) ; rien pour une commande clôturée (suivi ou stock). */
 function lotStockOuvert(lot){ var L = S.lots[lot] || {}; return lotReady(lot) && !L.closed && !L.stkClos; }
+/* réservé brut d'une commande, mouvement par mouvement dans l'ordre : une sortie consomme la réservation déjà faite, un retour la
+   rétablit, une libération la retire. (Avant le 23/12/2026, les sorties faites AVANT la réservation en étaient aussi déduites.) */
+function reservesBrutes(lot){
+  var l = mvListe().filter(function(m){ return m.lot === lot && (m.t === "V" || m.t === "S" || m.t === "R"); }), res = {}, cons = {};
+  if (!l.some(function(m){ return m.t === "V"; })) return res;
+  l.sort(function(a, b){ return (a.ts || Date.parse(a.d) || 0) - (b.ts || Date.parse(b.d) || 0); }).forEach(function(m){
+    var r = m.ref, q = m.t === "R" ? -m.q : m.q, x = res[r] || 0, c = cons[r] || 0, k;
+    if (m.t === "V"){ x = Math.max(0, r4(x + q)); if (!x) c = 0; }
+    else if (q > 0){ k = Math.min(x, q); x = r4(x - k); c = r4(c + k); }
+    else { k = Math.min(c, -q); x = r4(x + k); c = r4(c - k); }
+    res[r] = x; cons[r] = c;
+  });
+  return res;
+}
 function reservesLot(lot){
-  var v = {}, o = {}; if (!lotStockOuvert(lot)) return o;
-  mvListe().forEach(function(m){ if (m.t === "V" && m.lot === lot) v[m.ref] = r2((v[m.ref] || 0) + m.q); });
-  var s = sortiesLot(lot); Object.keys(v).forEach(function(ref){ var r = r2(v[ref] - Math.max(0, (s[ref] || {}).tot || 0)); if (r > 0) o[ref] = r; });
+  var o = {}; if (!lotStockOuvert(lot)) return o;
+  var v = reservesBrutes(lot), refs = Object.keys(v).filter(function(r){ return v[r] > 0; }); if (!refs.length) return o;
+  /* jamais plus que ce que la commande doit encore sortir : une commande réduite libère d'elle-même le surplus (23/12/2026) */
+  var s = sortiesLot(lot), b = besoinsMatieres(lot);
+  refs.forEach(function(ref){ var r = r4(Math.min(v[ref], ((b[ref] || {}).tot || 0) - Math.max(0, (s[ref] || {}).tot || 0))); if (r > 0) o[ref] = r; });
   return o;
+}
+/* réservations inscrites au-delà du besoin restant (commande réduite) : à libérer dans l'historique */
+function surplusReserve(lot){
+  var o = {}; if (!lotStockOuvert(lot)) return o;
+  var v = reservesBrutes(lot), rl = reservesLot(lot);
+  Object.keys(v).forEach(function(ref){ var x = r4(v[ref] - (rl[ref] || 0)); if (x > 0.005) o[ref] = x; }); return o;
+}
+function ajusterReservations(lot, jeton){
+  var x = surplusReserve(lot), refs = Object.keys(x); if (!refs.length) throw new Error("Les réservations correspondent déjà au besoin.");
+  refs.forEach(function(ref, i){ var id = jeton + "-" + i; if (!S.mv[id]) stkEcrire("mv", id, {id:id, d:today(), t:"V", ref:ref, q:-x[ref], lot:lot, motif:"réservation ajustée au besoin de la commande"}); });
 }
 function reservesTotales(){ var o = {}; lotsActifs().forEach(function(lot){ var r = reservesLot(lot); Object.keys(r).forEach(function(ref){ o[ref] = r2((o[ref] || 0) + r[ref]); }); }); return o; }
 /* réserver ce qui manque encore à la commande, dans la limite du stock libre ; libérer : tout ce qui reste réservé */
 function reserverLot(lot, jeton, liberer){
   if (!lotStockOuvert(lot)) throw new Error("Commande non validée ou clôturée.");
   var rl = reservesLot(lot), ops = [];
-  if (liberer) Object.keys(rl).forEach(function(ref){ ops.push({ref:ref, q:-rl[ref]}); });
+  if (liberer){ var sx = surplusReserve(lot); sortedUnique(Object.keys(rl).concat(Object.keys(sx))).forEach(function(ref){ ops.push({ref:ref, q:-r4((rl[ref] || 0) + (sx[ref] || 0))}); }); }
   else {
-    var b = besoinsMatieres(lot), s = sortiesLot(lot), phys = physiques(), rt = reservesTotales();
+    var b = besoinsMatieres(lot), s = sortiesLot(lot), phys = physProprio(), qr = quarProprio(), rt = reservesTotales();
     Object.keys(b).forEach(function(ref){
-      var reste = r2(Math.max(0, b[ref].tot - Math.max(0, (s[ref] || {}).tot || 0)) - (rl[ref] || 0)), libre = r2(Math.max(0, (phys[ref] || 0) - (rt[ref] || 0))), q = r2(Math.min(reste, libre));
+      var reste = r4(Math.max(0, b[ref].tot - Math.max(0, (s[ref] || {}).tot || 0)) - (rl[ref] || 0)), libre = r4(Math.max(0, (phys[ref] || 0) - (qr[ref] || 0) - (rt[ref] || 0))), q = rU(ref, Math.min(reste, libre));
       if (q > 0) ops.push({ref:ref, q:q});
     });
+    var nd = ops.filter(function(o){ return !propDefini(o.ref); }).map(function(o){ return o.ref; }); if (nd.length && nd.length === ops.length) exigerProp(nd);
+    ops = ops.filter(function(o){ return propDefini(o.ref); });
   }
   if (!ops.length) throw new Error(liberer ? "Rien n'est réservé pour cette commande." : "Rien à réserver : besoins déjà couverts ou stock libre épuisé.");
   var n = 0; ops.forEach(function(o, i){ var id = (jeton || nid("K")) + "-" + i; if (S.mv[id]) return; stkEcrire("mv", id, {id:id, d:today(), t:"V", ref:o.ref, q:o.q, lot:lot, motif:liberer ? "libération" : "réservation", u:utilisateur(), ts:Date.now()}); n++; });
@@ -2122,36 +2234,44 @@ function reserverLot(lot, jeton, liberer){
    Le stock physique ne change pas (chaque sortie et chaque retour sont déjà saisis). */
 function consoReelleLot(lot){
   var b = besoinsMatieres(lot), o = {};
-  mvListe().forEach(function(m){ if (m.lot !== lot || (m.t !== "S" && m.t !== "R")) return; var x = o[m.ref] || (o[m.ref] = {sorti:0, ret:0}); if (m.t === "S") x.sorti = r2(x.sorti + m.q); else x.ret = r2(x.ret + m.q); });
+  mvListe().forEach(function(m){ if (m.lot !== lot || (m.t !== "S" && m.t !== "R")) return; var x = o[m.ref] || (o[m.ref] = {sorti:0, ret:0}); if (m.t === "S") x.sorti = r4(x.sorti + m.q); else x.ret = r4(x.ret + m.q); });
   Object.keys(b).forEach(function(ref){ o[ref] = o[ref] || {sorti:0, ret:0}; });
-  Object.keys(o).forEach(function(ref){ var x = o[ref]; x.th = r2((b[ref] || {}).tot || 0); x.conso = r2(x.sorti - x.ret); x.ecart = r2(x.conso - x.th); });
+  Object.keys(o).forEach(function(ref){ var x = o[ref]; x.th = (b[ref] || {}).tot || 0; x.conso = r4(x.sorti - x.ret); x.ecart = r4(x.conso - x.th); });
   return o;
 }
 function cloturerStockLot(lot, ajuster, jeton){
-  var rl = reservesLot(lot); if (Object.keys(rl).length) reserverLot(lot, jeton, true);
-  ensureLot(lot); S.lots[lot].stkClos = {d:today(), u:utilisateur(), ajuste:!!ajuster};
+  if (!lotStockOuvert(lot)) throw new Error("La consommation de " + lot + " est déjà clôturée (ou la commande n'est pas en cours).");
+  var rl = reservesLot(lot); if (Object.keys(rl).length || Object.keys(surplusReserve(lot)).length) reserverLot(lot, jeton, true);
+  ensureLot(lot); S.lots[lot].stkClos = {d:today(), ts:Date.now(), u:utilisateur(), ajuste:!!ajuster};
   if (ajuster) S.lots[lot].stkClos.lignes = consoReelleLot(lot);
 }
+/* réouverture : motif obligatoire ; la clôture annulée reste dans l'historique avec ses valeurs */
+function rouvrirStockLot(lot, motif){
+  var L = S.lots[lot] || {}; if (!L.stkClos) throw new Error("La consommation de " + lot + " n'est pas clôturée.");
+  if (!cleanTxt(motif)) throw new Error("Le motif de réouverture est obligatoire.");
+  (L.stkClosHist = L.stkClosHist || []).push(Object.assign({}, L.stkClos, {rouvert:{d:today(), ts:Date.now(), u:utilisateur(), motif:cleanTxt(motif)}})); delete L.stkClos;
+}
+function refusLot(lot){ var L = S.lots[lot] || {}; return !lot || !lotReady(lot) ? "La commande " + (lot || "") + " n'est pas validée." : L.stkClos ? "La consommation de " + lot + " est clôturée : rouvrez-la d'abord (Stock production), avec un motif." : L.closed ? "La commande " + lot + " est clôturée." : ""; }
 function etatStock(){
-  var phys = physiques(), res = reservesTotales(), parLot = {}, att = {}, besoinTot = {}, besoinRest = {}, lots = lotsActifs();
+  var phys = physProprio(), quar = quarProprio(), res = reservesTotales(), parLot = {}, att = {}, besoinTot = {}, besoinRest = {}, lots = lotsActifs().filter(lotStockOuvert);
   lots.forEach(function(lot){
     var b = besoinsMatieres(lot), s = sortiesLot(lot), o = parLot[lot] = {};
-    Object.keys(b).forEach(function(ref){ var r = r2(Math.max(0, b[ref].tot - ((s[ref] || {}).tot || 0))); besoinTot[ref] = r2((besoinTot[ref] || 0) + b[ref].tot); if (r > 0){ o[ref] = r; besoinRest[ref] = r2((besoinRest[ref] || 0) + r); } });
+    Object.keys(b).forEach(function(ref){ var r = r4(Math.max(0, b[ref].tot - Math.max(0, (s[ref] || {}).tot || 0))); besoinTot[ref] = r4((besoinTot[ref] || 0) + b[ref].tot); if (r > 0){ o[ref] = r; besoinRest[ref] = r4((besoinRest[ref] || 0) + r); } });
   });
-  cfListe().forEach(function(cf){ if (cf.st !== "commandee") return; var r = cfReliquats(cf); Object.keys(r).forEach(function(ref){ att[ref] = r2((att[ref] || 0) + r[ref]); }); });
+  cfListe().forEach(function(cf){ if (cf.st !== "commandee") return; var r = cfReliquats(cf); Object.keys(r).forEach(function(ref){ if (cf.pr && cf.pr !== propDe(ref)) return; att[ref] = r4((att[ref] || 0) + r[ref]); }); });
   var refs = sortedUnique(Object.keys(S.mat).concat(Object.keys(phys), Object.keys(res), Object.keys(att), Object.keys(besoinRest)));
   var arts = refs.map(function(ref){
-    var a = art(ref), p = phys[ref] || 0, rs = res[ref] || 0, at = att[ref] || 0, sp = S.sp[ref] || {}, seuil = +sp.seuil || 0;
+    var a = art(ref), p = phys[ref] || 0, iv = quar[ref] || 0, util = r4(p - iv), rs = res[ref] || 0, at = att[ref] || 0, sp = S.sp[ref] || {}, seuil = +sp.seuil || 0;
     var br = besoinRest[ref] || 0;
-    return {ref:ref, des:a.des, fam:a.fam, u:a.u, phys:p, res:rs, dispo:r2(p - rs), att:at, manque:r2(Math.max(0, br - p)), prev:r2(p + at - br), besoin:besoinTot[ref] || 0, besoinRest:br,
-      seuil:seuil, sousSeuil:seuil > 0 && p <= seuil, rupture:p <= 0 && (br > 0 || seuil > 0), fourn:sp.fourn || "", delai:+sp.delai || 0};
+    return {ref:ref, des:a.des, fam:a.fam, u:a.u, pr:propDe(ref), phys:p, ind:iv, util:util, res:rs, dispo:r4(util - rs), att:at, manque:r4(Math.max(0, br - util)), prev:r4(util + at - br), besoin:besoinTot[ref] || 0, besoinRest:br,
+      seuil:seuil, sousSeuil:seuil > 0 && r4(util - rs) <= seuil, rupture:p <= 0 && (br > 0 || seuil > 0), fourn:sp.fourn || "", delai:+sp.delai || 0};
   });
   /* commandes : d'abord leurs réservations, puis le stock libre servi dans l'ordre de livraison */
-  var reste = {}; Object.keys(phys).forEach(function(r){ reste[r] = Math.max(0, phys[r] - (res[r] || 0)); });
+  var reste = {}; Object.keys(phys).forEach(function(r){ reste[r] = Math.max(0, phys[r] - (quar[r] || 0) - (res[r] || 0)); });
   var cmd = lots.map(function(lot){
     var o = parLot[lot], manq = [], rl = reservesLot(lot);
-    Object.keys(o).forEach(function(ref){ var besoin = Math.max(0, o[ref] - (rl[ref] || 0)), dsp = reste[ref] || 0; if (dsp + 1e-9 < besoin) manq.push({ref:ref, q:r2(besoin - dsp)}); reste[ref] = Math.max(0, dsp - besoin); });
-    return {lot:lot, liv:(S.lots[lot] || {}).livraison || "", besoins:o, manque:manq, ok:!manq.length, rien:!Object.keys(o).length};
+    Object.keys(o).forEach(function(ref){ var besoin = Math.max(0, o[ref] - (rl[ref] || 0)), dsp = reste[ref] || 0; if (dsp + 1e-6 < besoin) manq.push({ref:ref, q:rU(ref, besoin - dsp)}); reste[ref] = Math.max(0, dsp - besoin); });
+    return {lot:lot, liv:(S.lots[lot] || {}).livraison || "", besoins:o, manque:manq, ok:!manq.length, rien:!Object.keys(o).length, inconnues:taillesInconnues(lot)};
   });
   return {arts:arts, cmd:cmd, phys:phys};
 }
@@ -2160,26 +2280,46 @@ function etatStock(){
 function nouveauJeton(){ ui.stTok = nid("K"); return ui.stTok; }
 /* sortie ou retour de matières pour une commande ; qs = {ref: quantité} ; jeton = protection contre le double envoi */
 function enregistrerSortie(t, lot, et, date, doc, motif, qs, forcer, jeton){
-  var phys = physiques(), sor = sortiesLot(lot), ops = [], errs = [];
+  var ref0 = refusLot(lot); if (ref0) throw new Error(ref0);
+  if (!et) throw new Error("Choisissez l'étape de la commande.");
+  exigerProp(Object.keys(qs).filter(function(r){ return rU(r, qs[r]) > 0; }));
+  var dispo = dispoPourLot(lot), sor = sortiesLot(lot), bes = besoinsMatieres(lot), ops = [], errs = [];
   Object.keys(qs).forEach(function(ref, i){
-    var q = r2(qs[ref]); if (!q) return;
+    var q = rU(ref, qs[ref]), pr = propDe(ref); if (!q) return;
     if (q < 0){ errs.push(artNom(ref) + " : quantité négative (pour corriger, utilisez « Annuler » dans Mouvements)"); return; }
-    if (t === "S" && !forcer && (phys[ref] || 0) < q) errs.push(artNom(ref) + " : stock " + fq(ref, phys[ref] || 0) + " < " + fq(ref, q));
-    if (t === "R"){ var deja = ((sor[ref] || {})[et]) || 0; if (q > deja + 1e-9) errs.push(artNom(ref) + " : retour (" + fq(ref, q) + ") supérieur à la quantité sortie vers " + etapeNom(et) + " (" + fq(ref, deja) + ")"); }
-    ops.push({ref:ref, q:q, id:(jeton || nid("K")) + "-" + i});
+    if (t === "S"){
+      if (q > (dispo[ref] || 0) + 1e-6) errs.push(artNom(ref) + " (" + pr + ") : " + fq(ref, q) + " demandé, " + fq(ref, Math.max(0, dispo[ref] || 0)) + " disponible (hors quarantaine et réservations des autres commandes). Saisissez d'abord la réception ou l'inventaire");
+      var reste = r4(Math.max(0, ((bes[ref] || {}).tot || 0) - Math.max(0, (sor[ref] || {}).tot || 0)));
+      if (q > reste + 0.011 && !cleanTxt(motif)) errs.push(artNom(ref) + " : " + fq(ref, q) + " dépasse le besoin restant de la commande (" + fq(ref, reste) + "). Si c'est voulu, indiquez le motif");
+    }
+    if (t === "R"){
+      var so = sor[ref] || {}, deja = Math.min(Math.max(0, so.tot || 0), Math.max(0, so[et] || 0) + Math.max(0, so["?"] || 0));
+      if (q > deja + 1e-6) errs.push(artNom(ref) + " : retour (" + fq(ref, q) + ") supérieur à la quantité sortie vers " + etapeNom(et) + " et pas encore retournée (" + fq(ref, deja) + ")");
+      pr = propSortie(ref, lot);   /* le retour revient au propriétaire de la sortie d'origine */
+    }
+    ops.push({ref:ref, q:q, pr:pr, id:(jeton || nid("K")) + "-" + i});
   });
-  if (errs.length) throw new Error(errs[0] + (errs.length > 1 ? " (+" + (errs.length - 1) + " autre(s))" : "") + (t === "S" && !forcer && /stock/.test(errs[0]) ? ". Cochez « autoriser » si la réception n'est pas encore saisie." : ""));
+  if (errs.length) throw new Error(errs[0] + (errs.length > 1 ? " (+" + (errs.length - 1) + " autre(s))" : "") + ".");
   if (!ops.length) throw new Error("Aucune quantité saisie.");
   var n = 0;
-  ops.forEach(function(o){ if (S.mv[o.id]) return; stkEcrire("mv", o.id, {id:o.id, d:date || today(), t:t, ref:o.ref, q:o.q, lot:lot, et:et, doc:doc || "", motif:motif || (forcer && t === "S" ? "stock non saisi (autorisé)" : ""), u:utilisateur(), ts:Date.now()}); n++; });
+  ops.forEach(function(o){ if (S.mv[o.id]) return; stkEcrire("mv", o.id, {id:o.id, d:date || today(), t:t, ref:o.ref, q:o.q, pr:o.pr, lot:lot, et:et, doc:doc || "", motif:motif || ""}); n++; });
   if (!n) throw new Error("Déjà enregistré.");
   return n;
 }
+/* propriétaire des sorties (nettes) d'un article : pour une commande, ou hors commande (lot vide) */
+function propSortie(ref, lot){ var o = {}; mvListe().forEach(function(m){ if (m.ref !== ref || (m.lot || "") !== (lot || "") || (m.t !== "S" && m.t !== "R")) return; var p = mvProp(m); o[p] = r4((o[p] || 0) + (m.t === "S" ? m.q : -m.q)); }); return (o.PERCKO || 0) > (o["TEK-TREND"] || 0) ? "PERCKO" : (o["TEK-TREND"] || 0) > 0 ? "TEK-TREND" : propDe(ref); }
+/* sorties hors commande pas encore retournées, par propriétaire */
+function sortiesLibres(ref, pr){ return Math.max(0, mvListe().reduce(function(s, m){ return m.ref !== ref || m.lot || mvProp(m) !== pr ? s : r4(s + (m.t === "S" ? m.q : m.t === "R" ? -m.q : 0)); }, 0)); }
+/* même entrée déjà enregistrée (et pas annulée) : même bon, ou même jour sans numéro de bon */
+function entreeDejaSaisie(ref, q, d, doc){ return mvListe().some(function(m){ return m.t === "E" && !m.corr && m.st !== "init" && m.ref === ref && Math.abs(m.q - q) < 1e-6 && !mvAnnule(m.id) && (cleanTxt(doc) ? cleanTxt(m.doc).toUpperCase() === cleanTxt(doc).toUpperCase() : !m.doc && m.d === d); }); }
 function enregistrerReception(cfId, date, doc, qs, jeton){
   var cf = cfId ? S.cf[cfId] : null, rel = cf ? cfReliquats(cf) : null, ops = [], errs = [];
   Object.keys(qs).forEach(function(ref, i){
-    var q = r2(qs[ref]); if (!q) return;
+    var q = rU(ref, qs[ref]); if (!q) return;
     if (q < 0){ errs.push(artNom(ref) + " : quantité négative"); return; }
+    if (sansProp([ref])) errs.push(sansProp([ref]).replace(/\.$/, ""));
+    if (cf && cf.pr && cf.pr !== propDe(ref)) errs.push(artNom(ref) + " appartient à " + propDe(ref) + ", la commande fournisseur est pour " + cf.pr);
+    if (!S.mv[(jeton || "") + "-" + i] && entreeDejaSaisie(ref, q, date || today(), doc)) errs.push(artNom(ref) + " : cette réception est déjà enregistrée. S'il s'agit d'une autre livraison, indiquez son numéro de bon");
     if (cf && q > (rel[ref] || 0) + 1e-9) errs.push(artNom(ref) + " : reçu (" + fq(ref, q) + ") supérieur au reliquat de la commande (" + fq(ref, rel[ref] || 0) + ")");
     ops.push({ref:ref, q:q, id:(jeton || nid("K")) + "-" + i});
   });
@@ -2195,20 +2335,42 @@ function enregistrerReception(cfId, date, doc, qs, jeton){
 function enregistrerAjustement(type, ref, q, date, motif){
   if (!S.mat[ref]) throw new Error("Choisissez l'article.");
   if (!cleanTxt(motif)) throw new Error("Le motif est obligatoire.");
-  var p = physiques()[ref] || 0, id = nid("K"), t, qq;
-  if (type === "P"){ if (!(q > 0)) throw new Error("Quantité perdue manquante."); t = "P"; qq = r2(q); }
-  else if (type === "I"){ if (!(q >= 0)) throw new Error("Quantité comptée manquante."); t = "A"; qq = r2(q - p); if (!qq) throw new Error("Aucun écart : le stock est déjà de " + fq(ref, p) + "."); motif = "Inventaire (compté " + fq(ref, q) + ") — " + motif; }
-  else { if (!q) throw new Error("Quantité manquante (+ ou −)."); t = "A"; qq = r2(q); }
-  stkEcrire("mv", id, {id:id, d:date || today(), t:t, ref:ref, q:qq, doc:"", motif:motif, u:utilisateur(), ts:Date.now()});
+  exigerProp([ref]);
+  var pr = propDe(ref), p = physProprio()[ref] || 0, iv = quarProprio()[ref] || 0, lib = dispoPourLot("")[ref] || 0, id = nid("K"), t, qq, st = "";
+  if (type === "P"){ if (!(q > 0)) throw new Error("Quantité perdue manquante."); t = "P"; qq = rU(ref, q); if (qq > lib + 1e-6) throw new Error("Quantité supérieure au disponible de " + pr + " (" + fq(ref, Math.max(0, lib)) + ")."); }
+  else if (type === "I"){ if (!(q >= 0)) throw new Error("Quantité comptée manquante."); if (q < iv) throw new Error("Le compté est inférieur à la quarantaine (" + fq(ref, iv) + ") : libérez-la d'abord."); t = "A"; st = "inventaire"; qq = rU(ref, q - p); if (!qq) throw new Error("Aucun écart : le stock " + pr + " est déjà de " + fq(ref, p) + "."); motif = "Inventaire (compté " + fq(ref, q) + ", théorique " + fq(ref, p) + ") — " + motif; }
+  else { if (!q) throw new Error("Quantité manquante (+ ou −)."); t = "A"; st = "correction"; qq = rU(ref, q); if (qq < 0 && -qq > p - iv + 1e-6) throw new Error("L'ajustement rendrait le stock " + pr + " négatif (" + fq(ref, p - iv) + " utilisable)."); }
+  stkEcrire("mv", id, {id:id, d:date || today(), t:t, st:st, ref:ref, q:qq, pr:pr, doc:"", motif:motif});
 }
 /* écriture corrective : le mouvement d'origine reste, une écriture inverse l'annule */
 function mvAnnule(id){ return mvListe().some(function(m){ return m.corr === id; }); }
+/* contrôles (23/12/2026) : une annulation ne crée jamais de stock et ne le rend jamais négatif */
+function refusAnnulation(m){
+  if (!m) return "Mouvement introuvable.";
+  if (m.corr) return "Une écriture corrective ne s'annule pas.";
+  if (mvAnnule(m.id)) return "Mouvement déjà annulé.";
+  if (m.t === "V") return "Une réservation ne s'annule pas ici : utilisez « Réserver » ou « Libérer » dans Stock production.";
+  var pr = mvProp(m), ref = m.ref, L = m.lot ? S.lots[m.lot] || {} : {};
+  if (m.lot && (m.t === "S" || m.t === "R") && (L.stkClos || L.closed)) return refusLot(m.lot);
+  var phys = (physParProp()[ref] || {})[pr] || 0, iv = Math.max(0, (indispoParProp()[ref] || {})[pr] || 0), res = pr === propDe(ref) ? reservesTotales()[ref] || 0 : 0;
+  if (m.t === "S"){
+    /* une sortie déjà retournée (en tout ou partie) : le retour s'annule d'abord */
+    var net = mvListe().reduce(function(s, x){ return x.ref !== ref || (x.lot || "") !== (m.lot || "") || (x.et || "") !== (m.et || "") || mvProp(x) !== pr ? s : r4(s + (x.t === "S" ? x.q : x.t === "R" ? -x.q : 0)); }, 0);
+    if (m.q > net + 1e-6) return "Une partie de cette sortie est déjà revenue au magasin : annulez d'abord le retour, puis la sortie.";
+  }
+  if (m.t === "E" || m.t === "R" || (m.t === "A" && m.q > 0)){
+    if (m.q > phys - iv + 1e-6) return "Impossible : " + fq(ref, m.q) + " à retirer, mais il ne reste que " + fq(ref, Math.max(0, phys - iv)) + " utilisable chez " + pr + ". Annulez d'abord les sorties faites depuis.";
+    if (m.q > phys - iv - res + 1e-6) return "Impossible : cette quantité est réservée à une commande. Libérez d'abord la réservation.";
+  }
+  if (m.t === "Q" && m.q > 0 && m.q > iv + 1e-6) return "Cette quarantaine a déjà été libérée.";
+  if (m.t === "Q" && m.q < 0 && -m.q > phys - iv - res + 1e-6) return "La quantité libérée a déjà été utilisée ou réservée.";
+  return "";
+}
 function annulerMouvement(id, motif){
-  var m = S.mv[id]; if (!m) throw new Error("Mouvement introuvable.");
-  if (m.corr) throw new Error("Une écriture corrective ne s'annule pas.");
-  if (mvAnnule(id)) throw new Error("Mouvement déjà annulé.");
+  var m = S.mv[id], ref = refusAnnulation(m); if (ref) throw new Error(ref);
+  if (!cleanTxt(motif)) throw new Error("Le motif de l'annulation est obligatoire.");
   if (m.t === "E" && m.cf){ var r = cfRecu({id:m.cf})[m.ref] || 0; if (r < m.q) throw new Error("Incohérence de réception."); }
-  var nid2 = id + "-X", c = JSON.parse(JSON.stringify(m)); c.id = nid2; c.q = -m.q; c.corr = id; c.d = today(); c.motif = "Annulation : " + (cleanTxt(motif) || "erreur de saisie"); c.u = utilisateur(); c.ts = Date.now();
+  var nid2 = id + "-X", c = JSON.parse(JSON.stringify(m)); c.id = nid2; c.q = -m.q; c.corr = id; if (m.pr || propDefini(m.ref)) c.pr = mvProp(m); c.d = today(); delete c.h; c.motif = "Annulation : " + cleanTxt(motif); c.u = utilisateur(); c.ts = Date.now();
   stkEcrire("mv", nid2, c);
   if (m.t === "E" && m.cf && S.cf[m.cf] && S.cf[m.cf].st === "soldee" && S.cf[m.cf].solde){ var c2 = JSON.parse(JSON.stringify(S.cf[m.cf])); if (Object.keys(cfReliquats(c2)).length){ c2.st = "commandee"; delete c2.solde; stkEcrire("cf", c2.id, c2); } }
 }
@@ -2341,23 +2503,22 @@ function ficheStockImporter(sheets, nomFichierSrc){
   return {importes:importes, inchanges:inchanges, erreurs:erreurs, nonTrouves:ap.nonTrouves};
 }
 
-/* ---------- Stock complet : export de tous les articles pour modification hors-ligne, puis rechargement ----------
-   Contrairement à l'import ci-dessus (réservé aux articles PERCKO, apparié par nom exact), celui-ci couvre
-   TOUS les articles de la nomenclature et s'apparie par Référence (déjà une clé unique et stable) : Propriétaire,
-   Famille(s) produit, Visible client, Fournisseur, Seuil et Stock physique compté sont mis à jour si la colonne
-   est reconnue ; une référence absente de la nomenclature est seulement signalée, jamais créée ou devinée.
-   Désignation / Famille (matière) / Unité restent en lecture seule : ce fichier ne renomme jamais un article. */
-var STOCK_COMPLET_COLS = ["Référence", "Désignation", "Famille matière", "Unité", "Propriétaire", "Famille(s) produit", "Visible client", "Fournisseur", "Seuil", "Stock physique compté", "Conditionnement"];
-function exportStockComplet(){
-  var phys = physiques();
-  var rows = [STOCK_COMPLET_COLS.slice()];
+/* ---------- Stock complet : export de tous les articles, puis rechargement CONTRÔLÉ (refait le 23/12/2026) ----------
+   Le fichier rechargé est d'abord analysé : chaque ligne est reconnue, nouvelle, ambiguë, en double, non reconnue ou en
+   erreur, avec les anciennes et les nouvelles valeurs. Rien n'est écrit avant la validation. Une cellule vide ne change rien.
+   Aucune quantité n'est cochée d'office ; une quantité vide, en texte ou invalide n'est jamais lue comme 0.
+   Chaque import garde les valeurs d'avant (stk_cfg « xls-… ») et peut être restauré. */
+var STOCK_COMPLET_COLS = ["Référence", "Désignation", "Famille matière", "Unité", "Propriétaire", "Famille(s) produit", "Visible client", "Fournisseur", "Seuil", "Stock physique compté", "Conditionnement", "Stock théorique (information)", "Exporté le"];
+function horodatage(){ var d = new Date(), p = function(x){ return String(x).padStart(2, "0"); }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); }
+function stockCompletGrid(){
+  var phys = physProprio(), h = horodatage(), rows = [STOCK_COMPLET_COLS.slice()];
   Object.keys(S.mat).sort(function(a, b){ return artNom(a) < artNom(b) ? -1 : 1; }).forEach(function(ref){
     var m = S.mat[ref], sp = S.sp[ref] || {};
-    rows.push([ref, m[0], m[1], m[2], sp.prop || "", pfamArr(ref).join(", "), sp.clientVisible ? "OUI" : "NON", sp.fourn || "", sp.seuil || "", phys[ref] || 0, sp.cond || ""]);
+    rows.push([ref, m[0], m[1], m[2], sp.prop || "", pfamArr(ref).join(", "), sp.clientVisible ? "OUI" : "NON", sp.fourn || "", sp.seuil || "", "", sp.cond || "", phys[ref] || 0, h]);
   });
-  var g = grilleSimple(rows, [22, 34, 14, 7, 12, 26, 10, 16, 8, 16, 16]); g.landscape = true;
-  saveFile("Stock_complet_" + today().replace(/-/g, "") + ".xlsx", xlsxBuild([{name:"Stock complet", grid:g, first:true}]));
+  var g = grilleSimple(rows, [22, 34, 14, 7, 12, 26, 10, 16, 8, 16, 16, 16, 19]); g.landscape = true; return g;
 }
+function exportStockComplet(){ saveFile("Stock_complet_" + today().replace(/-/g, "") + ".xlsx", xlsxBuild([{name:"Stock complet", grid:stockCompletGrid(), first:true}])); }
 function stockCompletEntete(rows){
   for (var ri = 0; ri < Math.min(5, rows.length); ri++){
     var row = rows[ri] || [], idx = {};
@@ -2368,88 +2529,151 @@ function stockCompletEntete(rows){
   }
   return null;
 }
-function stockCompletImporter(sheets, nomFichierSrc){
-  if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
+var XLS_ST = {ok:["Reconnu", "ok"], identique:["Reconnu, sans changement", "gris"], nouveau:["Nouveau", "info"], ambigu:["Ambigu", "warn"], doublon:["Doublon", "bad"], inconnu:["Non reconnu", "bad"], erreur:["Erreur", "bad"]};
+function stockCompletAnalyser(sheets, nomFichierSrc){
   var feuille = sheets[0]; if (!feuille || !feuille.rows.length) throw new Error("Fichier vide.");
-  var ent = stockCompletEntete(feuille.rows);
-  if (!ent) throw new Error("Colonne « Référence » introuvable dans le fichier.");
-  var idx = ent.idx, motif = "Mise à jour stock complet" + (nomFichierSrc ? " (" + nomFichierSrc + ")" : "");
-  var majFiche = 0, majQte = 0, inchanges = 0, crees = 0, nonReconnus = [], erreurs = [];
-  /* conditionnement : colonne « Conditionnement », ou à défaut une colonne sans titre placée juste après les colonnes connues
-     (ex. « 5000 m / cone ») : le premier nombre est retenu (quantité par rouleau / cône / carton) */
-  var iCond = idx["Conditionnement"];
+  var ent = stockCompletEntete(feuille.rows); if (!ent) throw new Error("Colonne « Référence » introuvable dans le fichier.");
+  var idx = ent.idx, phys = physProprio(), lignes = [], vus = {}, dates = {}, avert = [];
+  var iCond = idx["Conditionnement"];   /* à défaut, colonne sans titre placée juste après les colonnes connues (« 5000 m / cone ») */
   if (iCond === undefined){
     var maxI = -1; Object.keys(idx).forEach(function(k){ if (idx[k] > maxI) maxI = idx[k]; });
-    var entete = feuille.rows[ent.hi] || [], cand = maxI + 1;
-    if (!cleanTxt(entete[cand]) && feuille.rows.slice(ent.hi + 1).some(function(r){ return /\d/.test(String(r[cand] == null ? "" : r[cand])); })) iCond = cand;
+    var cand = maxI + 1; if (!cleanTxt((feuille.rows[ent.hi] || [])[cand]) && feuille.rows.slice(ent.hi + 1).some(function(r){ return /\d/.test(String(r[cand] == null ? "" : r[cand])); })) iCond = cand;
   }
-  feuille.rows.slice(ent.hi + 1).forEach(function(row){
-    var ref = cleanTxt(row[idx["Référence"]]); if (!ref) return;
-    if (!S.mat[ref]){
-      /* article absent de l'application : créé à partir du fichier (Désignation, Famille matière, Unité obligatoires) */
-      var des = idx["Désignation"] !== undefined ? cleanTxt(row[idx["Désignation"]]) : "", famT = idx["Famille matière"] !== undefined ? cleanTxt(row[idx["Famille matière"]]) : "";
-      var fam = FAMILLES.filter(function(x){ return x.toUpperCase() === famT.toUpperCase(); })[0], un = idx["Unité"] !== undefined ? cleanTxt(row[idx["Unité"]]) : "";
-      var refN = /^[A-Za-z0-9_-]+$/.test(ref) ? ref : slugRef(ref);
-      if (des && fam && un && refN && !S.mat[refN]){ S.mat[refN] = [des, fam, un]; ref = refN; crees++; }
-      else { if (nonReconnus.indexOf(ref) < 0) nonReconnus.push(ref); if (des && !fam) erreurs.push(ref + " : famille matière « " + famT + " » non reconnue (" + FAMILLES.join(", ") + ")"); return; }
+  var parDes = {}; Object.keys(S.mat).forEach(function(r){ var k = cleanTxt(S.mat[r][0]).toUpperCase(); (parDes[k] = parDes[k] || []).push(r); });
+  feuille.rows.slice(ent.hi + 1).forEach(function(row, j){
+    var c = function(k){ return idx[k] === undefined ? "" : cleanTxt(row[idx[k]]); }, brut = function(k){ return idx[k] === undefined ? "" : row[idx[k]]; };
+    var ref = c("Référence"); if (!ref){ if (row.some(function(x){ return cleanTxt(x); })) lignes.push({n:ent.hi + 2 + j, ref:"", des:c("Désignation"), st:"inconnu", msgs:["référence vide"], ch:[], okF:false, okQ:false}); return; }
+    var L = {n:ent.hi + 2 + j, ref:ref, des:c("Désignation"), msgs:[], ch:[], sp:null, q:null, okF:false, okQ:false, st:"ok"}; lignes.push(L);
+    if (vus[ref.toUpperCase()]){ L.st = "doublon"; L.msgs.push("même référence que la ligne " + vus[ref.toUpperCase()].n); vus[ref.toUpperCase()].dbl = 1; return; }
+    vus[ref.toUpperCase()] = L;
+    var neuf = !S.mat[ref];
+    if (neuf){
+      var famT = c("Famille matière"), fam = FAMILLES.concat(typeof stkCats === "function" ? stkCats() : []).filter(function(x){ return x.toUpperCase() === famT.toUpperCase(); })[0], un = c("Unité"), memes = parDes[L.des.toUpperCase()] || [];
+      var pch = Object.keys(S.mat).filter(function(r){ return r.toUpperCase() === ref.toUpperCase(); });
+      if (pch.length || (L.des && memes.length)){ L.st = "ambigu"; L.msgs.push("correspondance incertaine avec " + pch.concat(memes).join(", ") + " : corrigez la référence dans le fichier"); return; }
+      if (!/^[A-Za-z0-9_.\-]+$/.test(ref) || !L.des || !fam || !un){ L.st = "inconnu"; L.msgs.push(!L.des || !un ? "référence inconnue (désignation, famille et unité nécessaires pour créer l'article)" : !fam ? "famille matière « " + famT + " » non reconnue" : "référence invalide"); return; }
+      L.st = "nouveau"; L.mat = [L.des.toLocaleUpperCase("fr-FR"), fam, un];
     }
-    var sp0 = S.sp[ref] || {}, sp = Object.assign({}, sp0);
-    if (idx["Propriétaire"] !== undefined){
-      var pv = cleanTxt(row[idx["Propriétaire"]]);
-      if (pv){ var mP = PROPRIETAIRES.filter(function(x){ return x.toUpperCase() === pv.toUpperCase(); })[0]; if (mP) sp.prop = mP; else erreurs.push(ref + " : propriétaire « " + pv + " » non reconnu"); }
-      else sp.prop = "";
+    var sp0 = S.sp[ref] || {}, sp = Object.assign({}, sp0), v;
+    v = c("Propriétaire"); if (v){ var mP = PROPRIETAIRES.filter(function(x){ return x.toUpperCase() === v.toUpperCase(); })[0]; if (!mP){ L.st = "erreur"; L.msgs.push("propriétaire « " + v + " » non reconnu"); } else if (mP !== (sp0.prop || "")){ sp.prop = mP; if (!neuf) try { Object.assign(sp, changementProp(ref, mP, "contrôle")); if (sp0.prop) L.prop = true; } catch (e) { L.st = "erreur"; L.msgs.push(e.message); } } }
+    else if (neuf){ L.st = "erreur"; L.msgs.push("propriétaire obligatoire pour un nouvel article"); }
+    v = c("Famille(s) produit"); if (v){
+      var fams = [], bad = [];
+      v.split(/[,;\/]+/).map(cleanTxt).filter(Boolean).forEach(function(t){ var mF = PERCKO_FAMILLES.filter(function(x){ return x.toUpperCase() === t.toUpperCase(); })[0] || (PFAM_ALIAS[t] && PERCKO_FAMILLES.indexOf(PFAM_ALIAS[t]) >= 0 ? PFAM_ALIAS[t] : null); if (mF){ if (fams.indexOf(mF) < 0) fams.push(mF); } else bad.push(t); });
+      if (bad.length) L.msgs.push("famille(s) produit non reconnue(s) « " + bad.join(", ") + " » : ignorée(s)"); else if (JSON.stringify(fams) !== JSON.stringify(pfamArr(ref))) sp.pfam = fams;
     }
-    if (idx["Famille(s) produit"] !== undefined){
-      var fv = cleanTxt(row[idx["Famille(s) produit"]]);
-      if (fv){
-        var fams = [], bad = [];
-        fv.split(/[,;\/]+/).map(cleanTxt).filter(Boolean).forEach(function(t){
-          var mF = PERCKO_FAMILLES.filter(function(x){ return x.toUpperCase() === t.toUpperCase(); })[0] || (PFAM_ALIAS[t] && PERCKO_FAMILLES.indexOf(PFAM_ALIAS[t]) >= 0 ? PFAM_ALIAS[t] : null);
-          if (mF){ if (fams.indexOf(mF) < 0) fams.push(mF); } else bad.push(t);
-        });
-        if (bad.length) erreurs.push(ref + " : famille(s) non reconnue(s) « " + bad.join(", ") + " »");
-        sp.pfam = fams;
-      } else sp.pfam = [];
+    v = c("Visible client").toUpperCase(); if (v){ if (["OUI", "VRAI", "YES", "1", "X", "TRUE"].indexOf(v) >= 0) sp.clientVisible = true; else if (["NON", "FAUX", "NO", "0", "FALSE"].indexOf(v) >= 0) delete sp.clientVisible; else L.msgs.push("« Visible client » : " + v + " ignoré"); }
+    v = c("Fournisseur"); if (v) sp.fourn = v;
+    var sq = qteStricte(brut("Seuil")); if (sq !== null){ if (isNaN(sq) || sq < 0) L.msgs.push("seuil « " + c("Seuil") + " » illisible : ignoré"); else if (sq !== (+sp0.seuil || 0)) sp.seuil = sq; }
+    if (iCond !== undefined){ var cm = /(\d+(?:[.,]\d+)?)/.exec(String(row[iCond] == null ? "" : row[iCond]).replace(/\s(?=\d{3}\b)/g, "")); if (cm && numStk(cm[1]) !== (+sp0.cond || 0)) sp.cond = numStk(cm[1]); }
+    L.ch = histDiff(HIST_SP, sp0, sp); if (neuf) L.ch.unshift({c:"Création", a:"", n:L.mat.join(" · ")});
+    if (L.ch.length) L.sp = sp;
+    /* quantité comptée */
+    L.av = phys[ref] || 0; var q = qteStricte(brut("Stock physique compté"));
+    if (q !== null && (isNaN(q) || q < 0)) L.msgs.push("quantité « " + c("Stock physique compté") + " » invalide : ignorée (elle ne devient pas 0)");
+    else if (q !== null) L.q = neuf ? q : rU(ref, q);
+    var th = qteStricte(brut("Stock théorique (information)")), ex = brut("Exporté le"); if (typeof ex === "string" && /^\d{4}-\d\d-\d\d/.test(ex)) dates[ex] = 1;
+    if (L.q !== null && !neuf){
+      if (th === null || isNaN(th)){ L.perime = true; L.msgs.push("fichier sans stock théorique d'export : quantité peut-être ancienne"); }
+      else if (Math.abs(th - L.av) > 0.005){ L.perime = true; L.msgs.push("le stock a changé depuis l'export (" + fq(ref, th) + " → " + fq(ref, L.av) + ") : recomptez avant de valider"); }
+      if (Math.abs(L.q - L.av) < 1e-6) L.q0 = true;
     }
-    if (idx["Visible client"] !== undefined) sp.clientVisible = ["OUI", "VRAI", "YES", "1", "X"].indexOf(cleanTxt(row[idx["Visible client"]]).toUpperCase()) >= 0;
-    if (idx["Fournisseur"] !== undefined) sp.fourn = cleanTxt(row[idx["Fournisseur"]]);
-    if (idx["Seuil"] !== undefined) sp.seuil = numStk(row[idx["Seuil"]]) || 0;
-    if (iCond !== undefined){ var cm = /(\d+(?:[.,]\d+)?)/.exec(String(row[iCond] == null ? "" : row[iCond]).replace(/\s(?=\d{3}\b)/g, "")); if (cm) sp.cond = numStk(cm[1]) || 0; else if (idx["Conditionnement"] !== undefined) sp.cond = 0; }
-    Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-    if (JSON.stringify(sp) !== JSON.stringify(sp0)){ stkEcrire("sp", ref, Object.keys(sp).length ? sp : null); S.sp[ref] = sp; majFiche++; }
-    if (idx["Stock physique compté"] !== undefined){
-      var qv = row[idx["Stock physique compté"]];
-      if (qv !== "" && qv !== null && qv !== undefined){
-        try { enregistrerAjustement("I", ref, numStk(qv), today(), motif); majQte++; }
-        catch (e){ if (/Aucun écart/.test(e.message)) inchanges++; else erreurs.push(ref + " : " + e.message); }
-      }
+    if (L.st === "ok" && !L.ch.length && (L.q === null || L.q0)) L.st = "identique";
+    L.okF = L.st === "ok" && L.ch.length > 0;   /* fiche reconnue : cochée ; nouvel article et quantité : à cocher soi-même */
+  });
+  lignes.forEach(function(L){ if (L.dbl){ L.st = "doublon"; L.okF = L.okQ = false; L.sp = null; L.q = null; L.msgs.push("référence présente plusieurs fois : aucune ligne n'est reprise"); } });
+  var ds = Object.keys(dates).sort();
+  if (!ds.length) avert.push("Ce fichier n'indique pas sa date d'export : c'est peut-être un ancien fichier. Exportez un fichier neuf en cas de doute.");
+  else if (ds[0].slice(0, 10) < today()) avert.push("Fichier exporté le " + dmy(ds[0].slice(0, 10)) + " : les quantités peuvent être dépassées.");
+  if (stkDocs2("xls").some(function(d){ return d.fichier === nomFichierSrc && !d.restaure; })) avert.push("Un fichier du même nom a déjà été importé.");
+  return {nom:nomFichierSrc || "", lignes:lignes, avert:avert, exporte:ds[0] || ""};
+}
+function stkDocs2(type){ return Object.keys(S.scfg || {}).filter(function(k){ return S.scfg[k] && S.scfg[k].type === type; }).map(function(k){ return Object.assign({id:k}, S.scfg[k]); }).sort(function(a, b){ return (b.ts || 0) - (a.ts || 0); }); }
+function stockCompletAppliquer(A, motif, jeton){
+  if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
+  if (S.scfg["xls-" + jeton]) throw new Error("Cet import est déjà enregistré.");
+  var L = A.lignes.filter(function(l){ return (l.st === "ok" || l.st === "nouveau") && ((l.okF && l.sp) || (l.okQ && l.q !== null && !l.q0)); });
+  if (!L.length) throw new Error("Aucune ligne cochée.");
+  if (L.some(function(l){ return l.prop && l.okF; }) && !cleanTxt(motif)) throw new Error("Changement de propriétaire : indiquez le motif.");
+  var phys = physProprio(), iv = quarProprio();
+  L.forEach(function(l){   /* tous les contrôles avant la première écriture */
+    if (l.st === "nouveau" && l.okQ && !l.okF) throw new Error("Ligne " + l.n + " : cochez d'abord la création de l'article " + l.ref + ".");
+    if (l.st === "nouveau" && S.mat[l.ref]) throw new Error("L'article " + l.ref + " existe déjà : rechargez le fichier.");
+    if (l.st !== "nouveau" && l.okQ && Math.abs((phys[l.ref] || 0) - l.av) > 1e-6) throw new Error(artNom(l.ref) + " : le stock vient de changer. Rechargez le fichier.");
+    if (l.okQ && l.q < (iv[l.ref] || 0)) throw new Error(artNom(l.ref) + " : quantité inférieure à la quarantaine.");
+    if (l.okF && l.prop) changementProp(l.ref, l.sp.prop, motif);
+  });
+  var T = {type:"xls", ts:Date.now(), d:today(), u:utilisateur(), fichier:A.nom, motif:cleanTxt(motif), fiches:[], mvs:[], crees:[]}, m0 = "Import Excel « " + A.nom + " »" + (cleanTxt(motif) ? " : " + cleanTxt(motif) : "");
+  L.forEach(function(l, i){
+    if (l.okF && l.sp){
+      var av = S.sp[l.ref] ? JSON.stringify(S.sp[l.ref]) : "";
+      if (l.st === "nouveau"){ matEcrire(l.ref, l.mat, m0); T.crees.push(l.ref); }
+      var sp = Object.assign({}, l.sp); Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
+      spEcrire(l.ref, Object.keys(sp).length ? sp : null, m0); T.fiches.push({ref:l.ref, av:av, ap:JSON.stringify(sp)});
+    }
+    if (l.okQ && l.q !== null && !l.q0){
+      var ec = rU(l.ref, l.q - (phys[l.ref] || 0)), id = "XLS-" + jeton + "-" + i; if (!ec) return;
+      stkEcrire("mv", id, {id:id, d:today(), t:"A", st:"inventaire", ref:l.ref, q:ec, pr:propDe(l.ref), doc:"Import Excel " + A.nom, motif:"Inventaire (compté " + fq(l.ref, l.q) + ", théorique " + fq(l.ref, phys[l.ref] || 0) + ")" + (cleanTxt(motif) ? " · " + cleanTxt(motif) : "")}); T.mvs.push({id:id, ref:l.ref, av:phys[l.ref] || 0, ap:l.q});
     }
   });
-  persist();
-  return {majFiche:majFiche, majQte:majQte, inchanges:inchanges, crees:crees, nonReconnus:nonReconnus, erreurs:erreurs};
+  stkEcrire("scfg", "xls-" + jeton, T);
+  return {fiches:T.fiches.length, qte:T.mvs.length, crees:T.crees.length};
+}
+/* restauration des valeurs d'avant un import : fiches remises, quantités annulées par écriture inverse, articles créés rendus
+   inactifs (jamais effacés). Une fiche modifiée depuis n'est pas écrasée : elle est signalée. */
+function stockCompletRestaurer(id, motif){
+  var T = S.scfg[id]; if (!T || T.type !== "xls") throw new Error("Import introuvable."); if (T.restaure) throw new Error("Cet import est déjà restauré.");
+  if (!cleanTxt(motif)) throw new Error("Le motif est obligatoire.");
+  var tri = function(x){ return JSON.stringify(x, Object.keys(x || {}).sort()); }, non = [], n = 0;
+  (T.mvs || []).forEach(function(x){ var r = refusAnnulation(S.mv[x.id]); if (r){ if (!mvAnnule(x.id)) non.push(artNom(x.ref) + " (quantité) : " + r); return; } annulerMouvement(x.id, "restauration de l'import Excel · " + cleanTxt(motif)); n++; });
+  (T.fiches || []).forEach(function(x){
+    if (tri(S.sp[x.ref] || {}) !== tri(JSON.parse(x.ap || "{}"))){ non.push(artNom(x.ref) + " (fiche) : modifiée depuis l'import"); return; }
+    var av = x.av ? JSON.parse(x.av) : {}; if ((T.crees || []).indexOf(x.ref) >= 0) av = Object.assign(JSON.parse(x.ap || "{}"), {inactif:true});
+    else if ((av.prop || "") !== ((S.sp[x.ref] || {}).prop || "") && av.prop) try { changementProp(x.ref, av.prop, motif); } catch (e) { non.push(e.message); return; }
+    spEcrire(x.ref, Object.keys(av).length ? av : null, "Restauration de l'import Excel · " + cleanTxt(motif)); n++;
+  });
+  stkEcrire("scfg", id, Object.assign({}, T, {restaure:{d:today(), ts:Date.now(), u:utilisateur(), motif:cleanTxt(motif), n:n, non:non}}));
+  return {n:n, non:non};
 }
 function stockCompletCard(){
   var c = el("div", {class:"card"}, el("h2", {text:"Stock complet (export / mise à jour)"}),
-    el("p", {class:"mut", style:"margin:0 0 8px", text:"Exportez tous les articles, modifiez Propriétaire, Famille(s) produit, Visible client, Fournisseur, Seuil et Stock physique compté dans Excel, puis rechargez le fichier : les colonnes reconnues sont mises à jour (correspondance par Référence). Une référence absente de l'application est créée (Désignation, Famille matière et Unité obligatoires). Désignation, Famille et Unité d'un article existant ne sont pas modifiées. Colonne Conditionnement (ex. 5000 m par cône) : utilisée pour commander en cônes."}));
-  c.appendChild(el("div", {class:"actions"}, el("button", {class:"btn small sec", text:"📗 Exporter tout le stock", onclick:function(){ exportStockComplet(); }})));
-  var f = el("input", {type:"file", accept:".xlsx", id:"fStockComplet", style:"margin-top:8px"});
-  c.appendChild(f);
-  c.appendChild(el("p", null, el("button", {class:"btn small", text:"Importer", onclick:function(){
-    if (!f.files.length){ toast("Choisissez un fichier .xlsx"); return; }
-    var nomF = f.files[0].name;
-    readWorkbook(f.files[0]).then(function(sh){
-      var res;
-      try { res = stockCompletImporter(sh, nomF); } catch (e){ toast(e.message); return; }
-      ui.stCompletRes = res;
-      toast((res.crees || res.majFiche || res.majQte) ? (res.crees ? res.crees + " article(s) créé(s) · " : "") + res.majFiche + " fiche(s) · " + res.majQte + " quantité(s) mise(s) à jour" : (res.nonReconnus.length ? res.nonReconnus.length + " référence(s) non reconnue(s) : voir le détail" : "Aucun changement : le fichier correspond déjà au stock de l'application"));
-      render();
-    }).catch(function(e){ toast(e.message); });
-  }})));
-  if (ui.stCompletRes){
-    var r = ui.stCompletRes;
-    c.appendChild(el("p", {class:"mut", style:"margin:8px 0 0", text:(r.crees ? r.crees + " article(s) créé(s) · " : "") + r.majFiche + " fiche(s) mise(s) à jour · " + r.majQte + " quantité(s) ajustée(s) · " + r.inchanges + " déjà à jour" + (r.nonReconnus.length ? " · " + r.nonReconnus.length + " référence(s) inconnue(s)" : "") + (r.erreurs.length ? " · " + r.erreurs.length + " erreur(s)" : "")}));
-    if (r.nonReconnus.length) c.appendChild(el("div", {class:"enl-d neg", style:"margin-top:4px", text:"Références inconnues : " + r.nonReconnus.join(", ")}));
-    if (r.erreurs.length) r.erreurs.forEach(function(m){ c.appendChild(el("div", {class:"enl-d neg"}, m)); });
+    el("p", {class:"mut", style:"margin:0 0 8px", text:"Exportez tous les articles, modifiez dans Excel, puis rechargez le fichier. GTM montre d'abord les anciennes et les nouvelles valeurs : rien n'est enregistré avant votre validation. Une cellule vide ne change rien. Les quantités ne sont jamais cochées d'office."}));
+  var f = el("input", {type:"file", accept:".xlsx", id:"fStockComplet"}); f.hidden = true;
+  f.addEventListener("change", function(){ if (!f.files.length) return; var nomF = f.files[0].name; readWorkbook(f.files[0]).then(function(sh){ ui.xls = {A:stockCompletAnalyser(sh, nomF), jeton:nid("X"), f:"", motif:""}; render(true); }).catch(function(e){ toast(e.message); }); });
+  c.appendChild(el("div", {class:"actions"}, el("button", {class:"btn small sec", text:"📗 Exporter tout le stock", onclick:function(){ exportStockComplet(); }}), lectureSeule() ? null : el("button", {class:"btn small", text:"Charger un fichier…", onclick:function(){ f.click(); }}), f));
+  if (ui.xls){
+    var I = ui.xls, A = I.A, nb = function(k){ return A.lignes.filter(function(l){ return l.st === k; }).length; };
+    var bx = el("div", {class:"xls-apercu", style:"margin-top:10px"}, el("h3", {text:"Aperçu · " + A.nom}));
+    A.avert.forEach(function(x){ bx.appendChild(el("div", {class:"msg err", style:"margin:4px 0", text:x})); });
+    var sg = el("div", {class:"seg"}); [["", "Toutes (" + A.lignes.length + ")"]].concat(Object.keys(XLS_ST).filter(nb).map(function(k){ return [k, XLS_ST[k][0] + " (" + nb(k) + ")"]; })).forEach(function(x){ sg.appendChild(el("button", {class:I.f === x[0] ? "on" : "", text:x[1], onclick:function(){ I.f = x[0]; render(true); }})); }); bx.appendChild(sg);
+    var t = el("table", {class:"stk", "data-fus":"1"}), tb = el("tbody"); t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {class:"l", text:"Résultat"}), el("th", {class:"l", text:"Fiche : ancienne → nouvelle valeur"}), el("th", {class:"l", text:"Quantité : actuelle → comptée"}))));
+    var ck = function(l, k, dis){ var i = el("input", {type:"checkbox"}); i.checked = !!l[k]; i.disabled = !!dis; i.addEventListener("change", function(){ l[k] = i.checked; }); return i; };
+    A.lignes.filter(function(l){ return !I.f || l.st === I.f; }).slice(0, 800).forEach(function(l){
+      var ok = l.st === "ok" || l.st === "nouveau";
+      tb.appendChild(el("tr", null, el("td", {class:"l"}, el("b", {text:l.des || (l.ref ? artNom(l.ref) : "—")}), el("div", {class:"enl-d", text:"ligne " + l.n + " · " + (l.ref || "—")})),
+        el("td", {class:"l"}, el("span", {class:"s2-badge " + XLS_ST[l.st][1], text:XLS_ST[l.st][0]}), l.msgs.map(function(m){ return el("div", {class:"enl-d neg", text:m}); })),
+        el("td", {class:"l"}, l.sp && ok ? el("label", {style:"display:flex;gap:6px;align-items:flex-start"}, ck(l, "okF"), el("span", null, l.ch.map(function(x){ return el("div", {class:"enl-d", text:x.c + " : " + (x.a || "vide") + " → " + (x.n || "vide")}); }))) : "—"),
+        el("td", {class:"l"}, l.q !== null && l.q !== undefined && !l.q0 && ok ? el("label", {style:"display:flex;gap:6px"}, ck(l, "okQ"), el("span", {text:fmt(l.av, 2) + " → " + fmt(l.q, 2)})) : l.q0 ? "identique" : "—")));
+    });
+    t.appendChild(tb); bx.appendChild(el("div", {class:"tw"}, t));
+    var sur = A.lignes.filter(function(l){ return l.st === "ok" && l.q !== null && !l.q0 && !l.perime; });
+    var mo = el("input", {type:"text", value:I.motif, placeholder:"obligatoire si un propriétaire change"}); mo.addEventListener("input", function(){ I.motif = mo.value; });
+    bx.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Motif"}, mo)));
+    bx.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, el("button", {class:"btn sec", text:"Abandonner", onclick:function(){ ui.xls = null; render(true); }}),
+      sur.length ? el("button", {class:"btn sec", text:"Cocher les " + sur.length + " quantité(s) à jour", onclick:function(){ sur.forEach(function(l){ l.okQ = true; }); render(true); }}) : null,
+      el("button", {class:"btn", text:"Valider les lignes cochées…", onclick:function(){
+        var nF = A.lignes.filter(function(l){ return l.okF && l.sp; }).length, nQ = A.lignes.filter(function(l){ return l.okQ; }).length, nP = A.lignes.filter(function(l){ return l.okQ && l.perime; }).length;
+        if (!nF && !nQ){ toast("Aucune ligne cochée."); return; }
+        confirmerS2("Valider l'import", [["Fichier", A.nom], ["Fiches modifiées ou créées", String(nF)], ["Quantités ajustées", String(nQ)], ["Quantités peut-être dépassées", nP ? String(nP) : ""]], "Les valeurs d'avant sont gardées : l'import peut être restauré.", function(){ commit(function(){ var r = stockCompletAppliquer(A, I.motif, I.jeton); ui.xls = null; return r; }, "Import enregistré"); });
+      }})));
+    c.appendChild(bx);
+  }
+  var D = stkDocs2("xls");
+  if (D.length){
+    var h = el("div", {style:"margin-top:12px"}, el("h3", {text:"Imports enregistrés"}));
+    D.slice(0, 10).forEach(function(d){ h.appendChild(el("div", {class:"enl-d", style:"padding:6px 0"}, dmy(d.d) + " · " + d.fichier + " · " + (d.fiches || []).length + " fiche(s) · " + (d.mvs || []).length + " quantité(s) · " + (d.u || "") + " ", d.restaure ? el("span", {class:"s2-badge gris", text:"restauré le " + dmy(d.restaure.d) + ((d.restaure.non || []).length ? " · " + d.restaure.non.length + " non restauré(s)" : "")}) :
+      lectureSeule() ? null : el("button", {class:"btn small sec", text:"Restaurer les valeurs d'avant", onclick:function(){ demanderMotif("Restaurer les valeurs d'avant l'import", "Les fiches reprennent leurs anciennes valeurs et les quantités sont annulées par écriture inverse.", function(x){ var r; commit(function(){ r = stockCompletRestaurer(d.id, x); }, "Import restauré"); if (r && r.non.length) toast(r.non.length + " élément(s) non restauré(s) : " + r.non[0]); }); }}))); });
+    c.appendChild(h);
   }
   return c;
 }
@@ -2458,7 +2682,9 @@ function creerCommandeFournisseur(fourn, datePrev, lignes, note){
   fourn = cleanTxt(fourn); if (!fourn) throw new Error("Indiquez le fournisseur.");
   lignes = lignes.filter(function(l){ return l.q > 0 && S.mat[l.ref]; });
   if (!lignes.length) throw new Error("Aucune quantité à commander.");
-  var id = nid("CF"); stkEcrire("cf", id, {id:id, num:prochainNumCf(), fourn:fourn, d:today(), prev:datePrev || "", lignes:lignes.map(function(l){ return {ref:l.ref, q:r2(l.q)}; }), st:"commandee", note:note || "", u:utilisateur(), ts:Date.now()});
+  exigerProp(lignes.map(function(l){ return l.ref; }));
+  var prs = sortedUnique(lignes.map(function(l){ return propDe(l.ref); })); if (prs.length > 1) throw new Error("Une commande fournisseur concerne un seul propriétaire : séparez PERCKO et TEK-TREND.");
+  var id = nid("CF"); stkEcrire("cf", id, {id:id, num:prochainNumCf(), fourn:fourn, pr:prs[0], d:today(), prev:datePrev || "", lignes:lignes.map(function(l){ return {ref:l.ref, q:r2(l.q)}; }), st:"commandee", note:note || "", u:utilisateur(), ts:Date.now()});
   return id;
 }
 function changerStatutCf(id, st){
@@ -2522,13 +2748,17 @@ function excelBonCommande(cf){
   gset(g, r, 0, "Pour " + e.nom + " — signature et cachet", {sz:9, al:"l"}); gmerge(g, r, 0, r, 2); gset(g, r, 3, "Bon pour accord du fournisseur — signature et cachet", {sz:9, al:"l"}); gmerge(g, r, 3, r, 5);
   saveFile(nomFichier("Bon_de_commande_" + cf.num + "_" + cf.fourn) + ".xlsx", xlsxBuild([{name:"Bon de commande", grid:g, first:1}]));
 }
+/* besoin d'achat, par article donc par propriétaire (23/12/2026) :
+   besoins de production restant à sortir + stock minimum − stock utilisable (physique − quarantaine) − déjà commandé.
+   Les réservations ne sont pas déduites : elles couvrent les mêmes besoins. Rien n'est commandé automatiquement. */
 function propositionsAchat(E){
   var o = {};
   E.arts.forEach(function(a){
-    var q = r2(a.res + a.seuil - a.phys - a.att); if (q <= 0) return;
-    var f = a.fourn || "Fournisseur à préciser", cond = +((S.sp[a.ref] || {}).cond) || 0;
+    if (!S.mat[a.ref] || (S.sp[a.ref] || {}).inactif) return;
+    var brut = r4(a.besoinRest + a.seuil - a.util - a.att), q = rU(a.ref, brut); if (q <= 0) return;
+    var f = a.fourn || "Fournisseur à préciser", cond = +((S.sp[a.ref] || {}).cond) || 0, k = a.pr + "|" + f;
     if (cond > 0) q = r2(Math.ceil(q / cond - 1e-9) * cond);
-    (o[f] = o[f] || []).push({ref:a.ref, q:q, manque:a.manque});
+    (o[k] = o[k] || []).push({ref:a.ref, pr:a.pr, fourn:f, q:q, net:rU(a.ref, brut), manque:a.manque, besoin:a.besoinRest, seuil:a.seuil, util:a.util, att:a.att});
   });
   return o;
 }
@@ -2599,7 +2829,7 @@ function stkTableau(v, E){
     tuile("Sous le seuil", sous.length, sous.length ? "warn" : ""), tuile("Ruptures", rup.length, rup.length ? "bad" : ""),
     tuile("Besoins non couverts", manq.length, manq.length ? "bad" : ""), tuile("Commandes bloquées", bloq.length, bloq.length ? "bad" : "ok"),
     tuile("Achats en attente", cfs.length, "", function(){ ui.stSec = "ach"; render(); })));
-  if (!lectureSeule()) v.appendChild(ficheStockImportCard());
+  /* « Importer la fiche de stock » (rapprochement par nom) masqué le 23/12/2026 : seul l'import du stock initial est conservé */
   if (!lectureSeule()) v.appendChild(stockCompletCard());
   /* commandes */
   var c1 = el("div", {class:"card"}, el("h2", {text:"Commandes : matières"}));
@@ -2733,6 +2963,8 @@ function stkAffectation(v, E){
   t.appendChild(tb);
   c.appendChild(el("div", {class:"stk-scroll", style:"max-height:520px;overflow:auto"}, t));
   if (!lectureSeule()){
+    var iMo = el("input", {type:"text", id:"aff-motif", placeholder:"obligatoire si un propriétaire change"});
+    c.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Motif du changement de propriétaire"}, iMo)));
     c.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, el("button", {class:"btn", text:"✔ Enregistrer", onclick:function(){
       var n = 0, erreurs = [];
       refs.forEach(function(ref){
@@ -2743,7 +2975,7 @@ function stkAffectation(v, E){
         if ((sp0.prop || "") === prop && memePfam && !!sp0.clientVisible === clientVisible) return;
         var sp = Object.assign({}, sp0, {prop:prop, pfam:pfam, clientVisible:clientVisible});
         Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-        try { stkEcrire("sp", ref, Object.keys(sp).length ? sp : null); S.sp[ref] = sp; n++; }
+        try { if ((sp0.prop || "") !== prop) Object.assign(sp, changementProp(ref, prop, iMo.value)); spEcrire(ref, Object.keys(sp).length ? sp : null, cleanTxt(iMo.value)); n++; }
         catch (e){ erreurs.push(artNom(ref) + " : " + e.message); }
       });
       if (n) persist();
@@ -2781,7 +3013,9 @@ function stkSorties(v, E){
   var sg = el("div", {class:"seg"});
   etapesSortie().forEach(function(d){ sg.appendChild(el("button", {class:ui.stDest === d[0] ? "on" : "", text:d[1], onclick:function(){ ui.stDest = d[0]; ui.stQ = {}; render(true); }})); });
   c1.appendChild(sg);
-  var bes = besoinsMatieres(ui.stLot), sor = sortiesLot(ui.stLot), refs = [], ins = {}, det = besoinsDetail(ui.stLot);
+  var bes = besoinsMatieres(ui.stLot), sor = sortiesLot(ui.stLot), refs = [], ins = {}, det = besoinsDetail(ui.stLot), dsp = dispoPourLot(ui.stLot), refuse = refusLot(ui.stLot), inconnues = taillesInconnues(ui.stLot);
+  if (refuse) c1.appendChild(el("div", {class:"msg err", style:"margin:6px 0", text:refuse}));
+  if (inconnues.length) c1.appendChild(el("div", {class:"msg err", style:"margin:6px 0", text:"Taille(s) absente(s) de la nomenclature : " + inconnues.join(", ") + ". Leurs matières ne sont pas comptées ci-dessous : complétez la nomenclature."}));
   Object.keys(bes).forEach(function(r){ if (bes[r][ui.stDest]) refs.push(r); });
   Object.keys(sor).forEach(function(r){ if (sor[r][ui.stDest] && refs.indexOf(r) < 0) refs.push(r); });
   refs.sort(function(a, b){ var fa = FAMILLES.indexOf(art(a).fam), fb = FAMILLES.indexOf(art(b).fam); return fa - fb || (artNom(a) < artNom(b) ? -1 : 1); });
@@ -2792,14 +3026,14 @@ function stkSorties(v, E){
     if (ui.stT === "S") c1.appendChild(el("p", {class:"mut", style:"margin:6px 0", text:"Quantités proposées = reste théorique de la commande pour cette étape (pièces à couper × consommation unitaire − déjà sorti). Modifiez-les si besoin avant de valider."}));
     t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article · besoin de la commande"}), el("th", {text:ui.stT === "S" ? "À sortir (proposé)" : "Retour"}))));
     refs.forEach(function(ref){
-      var b = (bes[ref] || {})[ui.stDest] || 0, dj = (sor[ref] || {})[ui.stDest] || 0, reste = r2(Math.max(0, b - dj)), st = E.phys[ref] || 0;
+      var b = (bes[ref] || {})[ui.stDest] || 0, dj = (sor[ref] || {})[ui.stDest] || 0, sansEt = (sor[ref] || {})["?"] || 0, reste = rU(ref, resteEtape(bes[ref], sor[ref], ui.stDest)), st = dsp[ref] || 0, ph = E.phys[ref] || 0;
       /* sortie : quantité théorique restante proposée d'office, modifiable (29/11/2026) */
       var inp = el("input", {type:"number", inputmode:"decimal", step:"0.01", min:"0", class:"ed", value:ui.stQ[ref] === undefined ? (ui.stT === "S" && reste ? String(reste) : "") : ui.stQ[ref], placeholder:"0"});
       inp.addEventListener("input", function(){ ui.stQ[ref] = inp.value; });
       ins[ref] = inp;
       tb.appendChild(el("tr", {class:reste || ui.stT === "R" ? "" : "ok"}, el("td", {class:"l"}, el("b", {text:artNom(ref)}),
-          el("div", {class:"enl-d"}, "Besoin " + fq(ref, b) + " · sorti " + fq(ref, dj) + " · ", ui.stT === "S" ? el("b", {class:reste ? "" : "okc", text:reste ? "reste " + fq(ref, reste) : "✔ complet"}) : null),
-          el("div", {class:"enl-d" + (st < 0 ? " neg" : "")}, "En stock : " + fq(ref, st)), consoDetail(ref, (det[ref] || {})[ui.stDest])),
+          el("div", {class:"enl-d"}, "Besoin " + fq(ref, b) + " · sorti " + fq(ref, dj) + (sansEt ? " (+ " + fq(ref, sansEt) + " sans étape)" : "") + " · ", ui.stT === "S" ? el("b", {class:reste ? "" : "okc", text:reste ? "reste " + fq(ref, reste) : "✔ complet"}) : null),
+          el("div", {class:"enl-d" + (st < reste && ui.stT === "S" ? " neg" : "")}, propDe(ref) + " · en stock " + fq(ref, ph) + " · disponible pour cette commande " + fq(ref, Math.max(0, st))), consoDetail(ref, (det[ref] || {})[ui.stDest])),
         el("td", null, inp)));
     });
     t.appendChild(tb); c1.appendChild(el("div", {class:"tw"}, t));
@@ -2814,23 +3048,22 @@ function stkSorties(v, E){
   if (refs.length){
     var dt = el("input", {type:"date", value:ui.stDate || today()}); dt.addEventListener("change", function(){ ui.stDate = dt.value; });
     var nd = el("input", {type:"text", placeholder:"N° bon de sortie… (facultatif)", value:ui.stDoc || ""}); nd.addEventListener("input", function(){ ui.stDoc = nd.value; });
-    var nm = el("input", {type:"text", placeholder:ui.stT === "R" ? "Motif du retour" : "Motif (facultatif)", value:ui.stMotif || ""}); nm.addEventListener("input", function(){ ui.stMotif = nm.value; });
+    var nm = el("input", {type:"text", placeholder:ui.stT === "R" ? "Motif du retour" : "Motif (obligatoire si la sortie dépasse le besoin)", value:ui.stMotif || ""}); nm.addEventListener("input", function(){ ui.stMotif = nm.value; });
     c1.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Date"}, dt), el("label", {text:"Document"}, nd)));
     c1.appendChild(el("div", {class:"row", style:"margin-top:6px"}, el("label", {text:"Motif"}, nm)));
-    var force = el("input", {type:"checkbox"});
-    if (ui.stT === "S") c1.appendChild(el("label", {class:"mut", style:"display:flex;align-items:center;gap:8px;margin:8px 0 0"}, force, "autoriser la sortie même si le stock est insuffisant (réception pas encore saisie)"));
     var bv = el("button", {class:"btn", text:ui.stT === "S" ? "✔ Valider la sortie" : "✔ Valider le retour", onclick:function(){
-      var qs = {}; Object.keys(ins).forEach(function(r){ qs[r] = numStk(ins[r].value); });
+      var qs = {}, faux = ""; Object.keys(ins).forEach(function(r){ if (isNaN(qteStricte(ins[r].value) || 0) || (ins[r].validity && ins[r].validity.badInput)) faux = r; qs[r] = numStk(ins[r].value); });
+      if (faux){ toast(artNom(faux) + " : quantité illisible."); return; }
       var lot = ui.stLot, et = ui.stDest, t2 = ui.stT, jeton = ui.stTok;
       bv.disabled = true;
-      var ok = commit(function(){ enregistrerSortie(t2, lot, et, ui.stDate || today(), ui.stDoc || "", ui.stMotif || "", qs, force.checked, jeton); ui.stQ = {}; ui.stDoc = ""; ui.stMotif = ""; ui.stXtra = null; nouveauJeton(); },
+      var ok = commit(function(){ enregistrerSortie(t2, lot, et, ui.stDate || today(), ui.stDoc || "", ui.stMotif || "", qs, false, jeton); ui.stQ = {}; ui.stDoc = ""; ui.stMotif = ""; ui.stXtra = null; nouveauJeton(); },
         (t2 === "S" ? "Sortie enregistrée (" : "Retour enregistré (") + lot + " → " + etapeNom(et) + ")");
       if (!ok) bv.disabled = false;
     }});
     c1.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, ui.stT === "S" ? el("button", {class:"btn sec", text:"Tout remettre à 0", onclick:function(){
       refs.forEach(function(r){ ui.stQ[r] = ""; ins[r].value = ""; });
     }}) : null, ui.stT === "S" ? el("button", {class:"btn sec", text:"Reproposer le théorique", onclick:function(){
-      refs.forEach(function(r){ var x = r2(Math.max(0, ((bes[r] || {})[ui.stDest] || 0) - ((sor[r] || {})[ui.stDest] || 0))); ui.stQ[r] = x ? String(x) : ""; ins[r].value = ui.stQ[r]; });
+      refs.forEach(function(r){ var x = rU(r, resteEtape(bes[r], sor[r], ui.stDest)); ui.stQ[r] = x ? String(x) : ""; ins[r].value = ui.stQ[r]; });
     }}) : null, bv));
   }
   v.appendChild(c1);
@@ -2845,7 +3078,27 @@ function consoDetail(ref, lignes){
   lignes.slice().sort(function(a, b){ return a.lib < b.lib ? -1 : a.lib > b.lib ? 1 : 0; }).forEach(function(x){ tb.appendChild(el("tr", null, el("td", {class:"l", text:x.lib}), el("td", {text:x.size}), el("td", {text:fmt(x.cut, 0)}), el("td", {text:fmt(x.cu, 3)}), el("td", {text:fq(ref, x.q)}))); });
   t.appendChild(tb); d.appendChild(t); return d;
 }
-function numStk(v){ var x = parseFloat(String(v || "").replace(",", ".")); return isNaN(x) ? 0 : x; }
+function numStk(v){ var x = qteStricte(v); return x === null || isNaN(x) ? 0 : x; }
+/* quantité lue strictement : null si vide, NaN si ce n'est pas un nombre (jamais 0 à la place d'un texte) ; « 1 500 » et « 1 500,5 » acceptés */
+function qteStricte(v){
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return isFinite(v) ? v : NaN;
+  var t = String(v).replace(/[\u00a0\u202f]/g, " ").trim(); if (!t) return null;
+  if (/^[+-]?\d{1,3}( \d{3})+([.,]\d+)?$/.test(t)) t = t.replace(/ /g, "");
+  return /^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t) ? parseFloat(t.replace(",", ".")) : NaN;
+}
+/* fenêtre de motif (annulation, réouverture, dépassement, changement de propriétaire) : le motif est obligatoire */
+function demanderMotif(titre, note, ok){
+  var o = el("div", {class:"s2-modale", role:"dialog"}), b = el("div", {class:"s2-modale-b"}), i = el("input", {type:"text", placeholder:"Motif (obligatoire)", class:"s2-motif"}), fermer = function(){ o.remove(); };
+  b.appendChild(el("h3", {text:titre})); if (note) b.appendChild(el("p", {class:"mut", text:note}));
+  b.appendChild(el("label", {class:"s2-ch"}, el("span", {text:"Motif"}), i));
+  b.appendChild(el("div", {class:"actions"}, el("button", {class:"btn sec", text:"Retour", onclick:fermer}), el("button", {class:"btn", text:"✔ Confirmer", onclick:function(e){ if (!cleanTxt(i.value)){ toast("Le motif est obligatoire."); i.focus(); return; } e.target.disabled = true; fermer(); ok(cleanTxt(i.value)); }})));
+  o.appendChild(b); o.addEventListener("click", function(e){ if (e.target === o) fermer(); }); document.body.appendChild(o); i.focus();
+}
+function demanderAnnulation(m){
+  var r = refusAnnulation(m); if (r){ toast(r); return; }
+  demanderMotif("Annuler ce mouvement", mvLibelle(m) + " · " + artNom(m.ref) + " · " + fq(m.ref, Math.abs(m.q)) + " (" + mvProp(m) + "). Une écriture inverse est ajoutée ; le mouvement d'origine reste dans l'historique.", function(x){ commit(function(){ annulerMouvement(m.id, x); }, "Écriture corrective enregistrée"); });
+}
 function stkEntrees(v, E){
   if (!ui.stTok) nouveauJeton();
   var ouvertes = cfListe().filter(function(c){ return c.st === "commandee"; });
@@ -2897,23 +3150,23 @@ function stkEntrees(v, E){
   c2.appendChild(el("div", {class:"row"}, el("label", {text:"Quantité"}, qa), el("label", {text:"Date"}, da)));
   c2.appendChild(el("div", {class:"row", style:"margin-top:6px"}, el("label", {text:"Motif"}, ma)));
   c2.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, el("button", {class:"btn", text:"✔ Enregistrer", onclick:function(){
-    var type = ui.stAj; commit(function(){ enregistrerAjustement(type, sa2.value, qa.value === "" ? NaN : numStk(qa.value), da.value, ma.value); }, "Enregistré");
+    var type = ui.stAj; commit(function(){ enregistrerAjustement(type, sa2.value, qa.value === "" ? NaN : qteStricte(qa.value), da.value, ma.value); }, "Enregistré");
   }})));
   v.appendChild(c2);
 }
 function stkAchats(v, E){
   var props = propositionsAchat(E), fs = Object.keys(props).sort();
-  var c1 = el("div", {class:"card"}, el("h2", {text:"Propositions d'achat"}), el("p", {class:"mut", style:"margin:0 0 8px", text:"Calcul : réservé + seuil minimum − stock physique − déjà commandé, arrondi au conditionnement. Les fils se commandent et se réceptionnent en cônes (le stock reste compté en mètres). Une proposition ne devient une commande fournisseur qu'après validation."}));
+  var c1 = el("div", {class:"card"}, el("h2", {text:"Propositions d'achat"}), el("p", {class:"mut", style:"margin:0 0 8px", text:"Calcul, article par article et propriétaire par propriétaire : besoins des commandes restant à sortir + stock minimum − stock utilisable (physique − quarantaine) − déjà commandé et pas encore reçu, arrondi au conditionnement. Les réservations ne sont pas comptées deux fois. Les fils se commandent et se réceptionnent en cônes (le stock reste compté en mètres). Une proposition ne devient une commande fournisseur qu'après validation."}));
   if (!fs.length) c1.appendChild(el("p", {class:"mut", text:"Rien à acheter : les besoins sont couverts."}));
   fs.forEach(function(f){
-    var box = el("div", {class:"stk-prop"}, el("h3", {text:f})), ins = {}, tb = el("tbody");
+    var box = el("div", {class:"stk-prop"}, el("h3", {text:props[f][0].fourn + " · " + props[f][0].pr})), ins = {}, tb = el("tbody");
     props[f].forEach(function(p){
       var a = art(p.ref), sp = S.sp[p.ref] || {}, cn = cone(p.ref), i = el("input", {type:"number", inputmode:"decimal", step:cn ? "1" : "0.01", min:"0", class:"ed", value:String(cn ? nbCones(p.ref, p.q) : p.q)}); ins[p.ref] = i;
-      tb.appendChild(el("tr", null, ligneArt(p.ref, (cn ? "en cônes de " + fmt(cn, 0) + " " + uBase(p.ref) + " · soit " + fmt(p.q, 0) + " " + uBase(p.ref) : a.u + (sp.cond ? " · soit " + fmt(p.q / sp.cond, 0) + " × " + fmt(sp.cond, 0) + " " + a.u : "")) + (p.manque ? " · manque " + fmt(p.manque, artDec(p.ref, p.manque)) : "") + (sp.delai ? " · délai " + sp.delai + " j" : "")), el("td", null, i, cn ? el("div", {class:"mut", style:"font-size:12px;text-align:right;font-weight:700", text:"cônes"}) : null)));
+      tb.appendChild(el("tr", null, ligneArt(p.ref, (cn ? "en cônes de " + fmt(cn, 0) + " " + uBase(p.ref) + " · soit " + fmt(p.q, 0) + " " + uBase(p.ref) : a.u + (sp.cond ? " · soit " + fmt(p.q / sp.cond, 0) + " × " + fmt(sp.cond, 0) + " " + a.u : "")) + " · besoins " + fq(p.ref, p.besoin) + " + minimum " + fq(p.ref, p.seuil) + " − utilisable " + fq(p.ref, p.util) + " − déjà commandé " + fq(p.ref, p.att) + " = " + fq(p.ref, p.net) + (sp.delai ? " · délai " + sp.delai + " j" : "")), el("td", null, i, cn ? el("div", {class:"mut", style:"font-size:12px;text-align:right;font-weight:700", text:"cônes"}) : null)));
     });
     var t = el("table", {class:"stk enl"}); t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {text:"À commander"})))); t.appendChild(tb);
     box.appendChild(el("div", {class:"tw"}, t));
-    var fi = el("input", {type:"text", value:f === "Fournisseur à préciser" ? "" : f, placeholder:"Fournisseur"});
+    var fi = el("input", {type:"text", value:props[f][0].fourn === "Fournisseur à préciser" ? "" : props[f][0].fourn, placeholder:"Fournisseur"});
     var dl = Math.max.apply(null, props[f].map(function(p){ return +((S.sp[p.ref] || {}).delai) || 0; }).concat([0]));
     var dp = el("input", {type:"date", value:dl ? isoPlus(today(), dl) : ""});
     box.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Fournisseur"}, fi), el("label", {text:"Réception prévue"}, dp)));
@@ -2931,7 +3184,7 @@ function stkAchats(v, E){
   if (!cfs.length) c2.appendChild(el("p", {class:"mut", text:"Aucune commande fournisseur."}));
   cfs.forEach(function(cf){
     var rec = cfRecu(cf), rel = cfReliquats(cf), st = cf.st === "commandee" ? (Object.keys(rec).length ? "Reçue en partie" : "Commandée") : cf.st === "soldee" ? "Soldée" : "Annulée";
-    var box = el("div", {class:"stk-prop"}, el("h3", null, cf.num + " · " + cf.fourn + " ", el("span", {class:"pill " + (cf.st === "commandee" ? "na" : cf.st === "soldee" ? "ok" : "bad"), text:st})),
+    var box = el("div", {class:"stk-prop"}, el("h3", null, cf.num + " · " + cf.fourn + (cf.pr ? " · " + cf.pr : "") + " ", el("span", {class:"pill " + (cf.st === "commandee" ? "na" : cf.st === "soldee" ? "ok" : "bad"), text:st})),
       el("div", {class:"enl-d", text:"Commandée le " + dmy(cf.d) + (cf.prev ? " · réception prévue " + dmy(cf.prev) : "") + (cf.u ? " · par " + cf.u : "")}));
     var t = el("table", {class:"stk"}), tb = el("tbody");
     t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {text:"Commandé"}), el("th", {text:"Reçu"}), el("th", {text:"Reliquat"}))));
@@ -3000,8 +3253,9 @@ function stkArticles(v, E){
           /* on garde les champs saisis dans Gestion de stock (réf. fournisseur, maximum, prix, caractéristiques…) */
           var sp = Object.assign(JSON.parse(JSON.stringify(S.sp[ref] || {})), {seuil:numStk(iS.value) || 0, fourn:cleanTxt(iF.value), empl:cleanTxt(iE.value), cond:numStk(iC.value) || 0, delai:Math.round(numStk(iD.value)) || 0, prop:iProp.value || "", sfam:cleanTxt(iSf.value), pfam:famCheckboxesValeurs(idEdit, "ed-fam-"), clientVisible:!!iCv.checked});
           Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-          if (JSON.stringify(sp) !== JSON.stringify(S.sp[ref] || {})) stkEcrire("sp", ref, Object.keys(sp).length ? sp : null);
-          S.mat[ref] = rec; ui.stEdit = null;
+          if (!neuf && (sp.prop || "") !== ((S.sp[ref] || {}).prop || "")) throw new Error("Le propriétaire se change dans la fiche article de la Gestion de stock (motif obligatoire).");
+          matEcrire(ref, rec); if (JSON.stringify(sp) !== JSON.stringify(S.sp[ref] || {})) spEcrire(ref, Object.keys(sp).length ? sp : null);
+          ui.stEdit = null;
         }, "Article enregistré");
       }})));
     v.appendChild(f);
@@ -3029,7 +3283,7 @@ function stkMouvements(v, E){
       tb.appendChild(el("tr", {class:ann || m.corr ? "barre" : ""}, el("td", {class:"l"}, el("b", {text:artNom(m.ref)}),
           el("div", {class:"enl-d", text:dmy(m.d) + " · " + mvLibelle(m) + (m.doc ? " · " + m.doc : "") + (m.motif ? " · " + m.motif : "") + (m.u ? " · " + m.u : "") + (ann ? " · annulé" : "")})),
         el("td", {class:"b" + (eff < 0 ? " neg" : ""), text:(eff >= 0 ? "+" : "−") + fq(m.ref, Math.abs(eff))}),
-        el("td", null, ann || m.corr ? null : confirmBtn("Annuler", "sec", function(){ commit(function(){ annulerMouvement(m.id, ""); }, "Écriture corrective enregistrée"); }))));
+        el("td", null, ann || m.corr ? null : el("button", {class:"btn small sec", text:"Annuler", onclick:function(){ demanderAnnulation(m); }}))));
     });
     t.appendChild(tb); c.appendChild(el("div", {class:"tw"}, t));
     if (mv.length > lim) c.appendChild(el("button", {class:"btn small sec", style:"margin-top:8px", text:"Tout afficher (" + mv.length + ")", onclick:function(){ ui.stTout = true; render(true); }}));
@@ -3177,7 +3431,7 @@ var EXO_FICHE = [
 function ficheExoDonnees(lot){
   var lignes = S.lines.filter(function(l){ return l.lot === lot && estExo(l); }), cmd = 0, prod = 0, cons = {}, besoin = {};   /* sans les brassières (15/12/2026) */
   lignes.forEach(function(l){
-    var c = cutQty(l.qty, l.model); cmd += l.qty; prod += c;
+    var c = cutQty(l.qty, l.model, l.lot); cmd += l.qty; prod += c;
     bomLignes(l.lib, l.size).forEach(function(b){ if (!(b.ref in cons)) cons[b.ref] = b.q; besoin[b.ref] = (besoin[b.ref] || 0) + c * b.q; });
   });
   var reel = stockDispo() ? sortiesLot(lot) : null, vus = {}, groupes = EXO_FICHE.map(function(G){
@@ -3242,7 +3496,7 @@ function majBrassiere(){
 function ficheBraDonnees(lot){
   var lignes = S.lines.filter(function(l){ return l.lot === lot && estBra(l); }), cmd = 0, prod = 0, parMod = {}, besoin = {}, ordre = [];
   lignes.forEach(function(l){
-    var c = cutQty(l.qty, l.model), m = String(l.lib).replace(/^BRASSI[EÈ]RE\s*/i, "") || l.lib; cmd += l.qty; prod += c;
+    var c = cutQty(l.qty, l.model, l.lot), m = String(l.lib).replace(/^BRASSI[EÈ]RE\s*/i, "") || l.lib; cmd += l.qty; prod += c;
     var pm = parMod[m] || (parMod[m] = {cmd:0, prod:0}); pm.cmd += l.qty; pm.prod += c;
     var tis = 0;
     bomLignes(l.lib, l.size).forEach(function(b){ var q = c * b.q; if (b.ref === BRA_TISSU) tis += q; if (!(b.ref in besoin)) ordre.push(b.ref); besoin[b.ref] = (besoin[b.ref] || 0) + q; });
@@ -3425,7 +3679,7 @@ function corrigerPassages(v, lot, rows, stage, prevS, names){
   var tot = stageTotals(), ncT = ncTotals(), F = ui.fcv || (ui.fcv = {}), pl = "", tb = el("tbody"), inputs = [];
   function lire(){ var vals = {}; Object.keys(F).forEach(function(k){ var id = k.slice(0, -1), c = k.slice(-1); (vals[id] = vals[id] || {})[c] = F[k]; }); return vals; }
   rows.forEach(function(l){
-    var t = tot[l.id] || {}, n = ncT[l.id] || {}, base = prevS ? (t[prevS] || 0) : cutQty(l.qty, l.model), dq = t[stage] || 0, dn = n[stage] || 0;
+    var t = tot[l.id] || {}, n = ncT[l.id] || {}, base = prevS ? (t[prevS] || 0) : cutQty(l.qty, l.model, l.lot), dq = t[stage] || 0, dn = n[stage] || 0;
     if (!base && !dq && !dn) return;   /* rien d'arrivé ni de passé : rien à corriger */
     var lk = l.lib + "|" + l.client; if (lk !== pl){ pl = lk; tb.appendChild(el("tr", {class:"gh"}, el("td", {colspan:"4", text:l.lib + " · " + l.client}))); }
     function champ(c, val0){
@@ -3669,7 +3923,7 @@ function stagePrev(stage){ var i = STG_KEYS.indexOf(stage); return i > 0 ? STG_K
 function sumStates(lines, tot){
   var ncT = ncTotals(), c2 = ch2Totals(), A = {q:0, cut:0, ord:0, rest:0, restProd:0, ch2:0, t:{}, sv:[], nc:{}, ncTot:0}, i; STG_KEYS.forEach(function(k){ A.t[k] = 0; A.nc[k] = 0; }); for (i = 0; i <= STG_KEYS.length; i++) A.sv.push(0);
   lines.forEach(function(l){
-    var t = tot[l.id] || {}, n = ncT[l.id] || {}, ord = cutQty(l.qty, l.model), eff = l.cc ? (t.cp || 0) + (n.cp || 0) : ord;
+    var t = tot[l.id] || {}, n = ncT[l.id] || {}, ord = cutQty(l.qty, l.model, l.lot), eff = l.cc ? (t.cp || 0) + (n.cp || 0) : ord;
     var qc = qteCmd(l, c2); A.q += qc; A.ch2 += c2[l.id] || 0; A.ord += ord; A.cut += eff; A.rest += Math.max(0, qc - (t.exp || 0));
     /* reste à produire (règle du 16/11/2026, comme l'état de commande) : commandée − (contrôlée, emballée ou expédiée) */
     A.restProd += Math.max(0, qc - Math.max(t.ctl || 0, t.emb || 0, t.exp || 0));
@@ -3774,7 +4028,7 @@ function vFlux(v){
   var ncT = ncTotals(), inputs = [], pl = "", tb = el("tbody"), items = [], capped = stage !== "cp";
   var XR = VUE === "gadh" && stage === "ret";   /* fiche retours GADH : on voit aussi la commande et la coupe (06/12/2026) */
   rows.forEach(function(l){
-    var t = tot[l.id] || {}, n = ncT[l.id] || {}, base = prevS ? (t[prevS] || 0) : cutQty(l.qty, l.model), done = (t[stage] || 0) + (n[stage] || 0);
+    var t = tot[l.id] || {}, n = ncT[l.id] || {}, base = prevS ? (t[prevS] || 0) : cutQty(l.qty, l.model, l.lot), done = (t[stage] || 0) + (n[stage] || 0);
     items.push({l:l, base:base, done:done, disp:(!prevS && l.cc) ? 0 : Math.max(0, base - done), cmd:l.qty || 0, cp:t.cp || 0});
   });
   /* Tableau façon Excel : ligne de titres figée, une ligne de total par modèle (mise à jour pendant la saisie),
@@ -5537,7 +5791,7 @@ function sxItems(stage, rows){
   var tot = stageTotals(), ncT = ncTotals(), prev = SX_PREV[stage], auto = SX_AUTO[stage];
   return rows.map(function(l){
     var t = tot[l.id] || {}, n = ncT[l.id] || {};
-    var base = prev ? (t[prev] || 0) - (auto ? (n[auto] || 0) : 0) : cutQty(l.qty, l.model), done = (t[stage] || 0) + (n[stage] || 0);
+    var base = prev ? (t[prev] || 0) - (auto ? (n[auto] || 0) : 0) : cutQty(l.qty, l.model, l.lot), done = (t[stage] || 0) + (n[stage] || 0);
     return {l:l, base:base, done:done, fait:t[stage] || 0, disp:(!prev && l.cc) ? 0 : Math.max(0, base - done), key:l.id + stage};
   });
 }
@@ -5920,7 +6174,7 @@ function sxModifCard(v, lot, rows, st){
     el("p", {class:"mut", style:"margin:0 0 8px", text:"Changez la quantité validée (pièces bonnes) taille par taille, puis enregistrez. Une étape ne peut pas descendre sous l'étape suivante : corrigez d'abord l'étape suivante si besoin." + (st === "ret" ? " La confection suit automatiquement." : "")}));
   var fmm = {}; FM.forEach(function(m){ fmm[m[0]] = m; });
   var gk = {}, groups = [];
-  rows.forEach(function(l){ var t = tot[l.id] || {}; if (!t[st] && !(st === "cp" ? cutQty(l.qty, l.model) : 0) && !(SX_PREV[st] && t[SX_PREV[st]])) return; var k = l.lib + "|" + l.client; if (!gk[k]){ gk[k] = {l:l, ls:[]}; groups.push(gk[k]); } gk[k].ls.push(l); });
+  rows.forEach(function(l){ var t = tot[l.id] || {}; if (!t[st] && !(st === "cp" ? cutQty(l.qty, l.model, l.lot) : 0) && !(SX_PREV[st] && t[SX_PREV[st]])) return; var k = l.lib + "|" + l.client; if (!gk[k]){ gk[k] = {l:l, ls:[]}; groups.push(gk[k]); } gk[k].ls.push(l); });
   var ins = {};
   groups.forEach(function(gr){
     var m = fmm[gr.l.lib], card = el("div", {class:"sx-art"});

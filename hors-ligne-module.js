@@ -294,7 +294,36 @@ function hlResynchroniserCle(chemin, cle){
 function hlRequete(chemin, valeur, ref, envoi){
   if(ref && !ref.sous && hlParFiche(ref.cle)) return hlRequeteParFiche(chemin, ref.cle, valeur, ref);
   if(ref && !ref.sous && hlParCle(ref.cle)) return hlRequeteParCle(chemin, ref.cle, valeur, ref, envoi);
+  if(ref && !ref.sous && hlEnFusion(ref.cle) && valeur && typeof window.gtmFusion3 === 'function') return hlRequeteFusion(chemin, ref.cle, valeur, ref);
   return fbRootRef.child(chemin).set(envoi);
+}
+// --- Document de configuration du suivi (articles, nomenclatures, commandes) : écriture par FUSION (23/12/2026) ---
+// Transaction Firebase : la valeur du serveur est relue au moment de l'écriture ; seuls les éléments changés ici
+// (par rapport à la version dont on est parti) y sont repris. Une session ancienne, ou une saisie faite hors ligne,
+// ne peut donc plus remplacer les données récentes d'un autre appareil. Voir fusion-donnees.js.
+const HL_BASE_FUSION = '__base_fusion';
+const hlBases = {};
+function hlEnFusion(cle){ return cle === 'suivi_d_cfg'; }
+function hlBaseDe(cle){ return hlBases[cle] !== undefined ? hlBases[cle] : hlValeurServeur(cle); }
+// Base gardée sur l'appareil tant qu'une écriture attend (reprise après fermeture de l'application hors ligne).
+function hlGarderBase(cle){ if(hlLS(HL_BASE_FUSION, null)) return; const b = hlBaseDe(cle); if(b) hlLSset(HL_BASE_FUSION, {cle, base:b}); }
+function hlOublierBase(){ try { window.localStorage.removeItem(CACHE_PREFIX + HL_BASE_FUSION); } catch(e) {} }
+function hlRequeteFusion(chemin, cle, valeur, ref){
+  const base = (ref && ref.baseFusion) || hlBaseDe(cle);
+  if(!base) return fbRootRef.child(chemin).set(hlPourFirebase(valeur, ref));
+  let resultat = valeur;
+  return fbRootRef.child(chemin).transaction(cur => {
+    const srv = cur === null || cur === undefined ? null : hlDepuisFirebase(cur);
+    resultat = srv ? window.gtmFusion3(base, valeur, srv) : valeur;
+    return hlPourFirebase(resultat, ref);
+  }, undefined, false).then(() => ({hlFusion:resultat}));
+}
+// Après confirmation : la version du serveur devient la nouvelle base ; si elle contient aussi des changements
+// d'un autre appareil, elle remplace la version affichée ici.
+function hlFinFusion(cle, envoyee, resultat){
+  if(Object.values(hlBoite()).some(e => e.cle === cle)){ hlBases[cle] = envoyee; return; }
+  hlBases[cle] = resultat; hlOublierBase();
+  if(!window.gtmMemeDonnee(getJSON(cle, null), resultat)){ hlAppliquerLocal(cle, null, resultat); if(typeof onFirebaseData === 'function') onFirebaseData(); }
 }
 // Pour un dossier entier reçu de Firebase ({cle: valeur, …}). depuisServeur : vrai pour les données
 // du serveur, faux pour la copie locale (IndexedDB) — seule la première renseigne l'état du serveur.
@@ -346,6 +375,7 @@ function hlEcrire(chemin, valeur, ref){
   hlLSset(HL_BOITE, boite);
   const n = e.n;
   hlMajBadge();
+  if(!ref.sous && hlEnFusion(ref.cle)) hlGarderBase(ref.cle);
   if(!firebaseReady || !fbRootRef) return;
   let requete;
   try {
@@ -365,7 +395,9 @@ function hlEcrire(chemin, valeur, ref){
     hlMajBadge();
     return;
   }
-  requete.then(function(){
+  requete.then(function(res){
+    const envoyee = valeur;
+    if(res && res.hlFusion !== undefined) valeur = res.hlFusion;
     const b = hlBoite();
     if(b[chemin]){
       if(b[chemin].n === n) delete b[chemin];
@@ -373,11 +405,22 @@ function hlEcrire(chemin, valeur, ref){
       hlLSset(HL_BOITE, b);
     }
     hlNoterServeur(ref.cle, ref.sous, valeur);
+    if(res && res.hlFusion !== undefined) hlFinFusion(ref.cle, envoyee, valeur);
+    // Stock (23/12/2026) : les mouvements d'un autre appareil reçus pendant l'attente n'étaient pas repris (la version locale restait
+    // affichée jusqu'à la modification suivante). Une fois tout confirmé, la version complète du serveur est affichée.
+    if(ref.sous && /^stk_/.test(ref.cle) && hlEstCarte(hlServeur[ref.cle]) && !Object.values(hlBoite()).some(e => e.cle === ref.cle) && hlTexteCanon(hlServeur[ref.cle]) !== hlTexteCanon(getJSON(ref.cle, null))){
+      hlAppliquerLocal(ref.cle, null, hlServeur[ref.cle]); if(typeof onFirebaseData === 'function') onFirebaseData();
+    }
     hlMajBadge();
   }).catch(function(err){
     console.error('Erreur de synchronisation Firebase :', err);
     if(err && /permission/i.test(String(err.code || err.message || ''))){
       const b = hlBoite(); delete b[chemin]; hlLSset(HL_BOITE, b); // refus définitif : inutile de réessayer
+      // stock et configuration du suivi : l'écran revient à la version du serveur (une écriture refusée n'est pas affichée comme faite)
+      if(/^stk_/.test(ref.cle) || hlEnFusion(ref.cle)){
+        const srv = hlValeurServeur(ref.cle, ref.sous); if(hlEnFusion(ref.cle)) hlOublierBase();
+        if(srv !== undefined || ref.sous){ hlAppliquerLocal(ref.cle, ref.sous, srv === undefined ? null : srv); if(typeof onFirebaseData === 'function') onFirebaseData(); }
+      }
       showToast('⚠️ Enregistrement refusé par le serveur (droits insuffisants)');
     } else {
       showToast('⚠️ Non synchronisé (vérifiez la connexion)');
@@ -515,6 +558,7 @@ function hlRecevoirDossier(dossier, data, depuisServeur, copie){
     hlServeur[k] = data[k];
     if(enAttente.has(k)) return; // tant que l'envoi n'est pas confirmé, la version locale reste affichée
     memoryCache[CACHE_PREFIX + k] = data[k];
+    if(hlEnFusion(k)) hlBases[k] = data[k];
     if(hlParFiche(k)) hlFichesLocales[k] = (data[k] && hlTextesDe.get(data[k])) || (Array.isArray(data[k]) ? hlCarteFiches(k, data[k]) || undefined : undefined);
   });
   hlDossiersCharges.add(dossier);
@@ -560,6 +604,9 @@ function hlTraiterDemarrage(dossier){
     const hS = hlEmpreinte(srv), hL = hlEmpreinte(loc);
     if(hS === hL){
       const b = hlBoite(); delete b[chemin]; hlLSset(HL_BOITE, b);
+    } else if(!e.sous && hlEnFusion(e.cle) && loc && (hlLS(HL_BASE_FUSION, null) || {}).cle === e.cle){
+      nbRenvois++;   // les changements faits hors ligne sont ajoutés à la version actuelle du serveur
+      hlEcrire(chemin, loc, Object.assign({}, e, {baseFusion: hlLS(HL_BASE_FUSION, {}).base}));
     } else if(hS === e.base){
       nbRenvois++;
       hlEcrire(chemin, loc, Object.assign({}, e, {contreServeur: true}));
@@ -800,6 +847,7 @@ function hlEtat(){
 function hlMajBadge(){
   if(typeof setSyncBadge === 'function') setSyncBadge(hlDernierEtatBadge, true);
   hlMajBandeau();
+  if(typeof stockAttenteNotifier === 'function') stockAttenteNotifier();
 }
 function hlMajBandeau(){
   let b = document.getElementById('hl-bandeau');
