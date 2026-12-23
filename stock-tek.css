@@ -207,3 +207,18 @@ table.s2-t tr.s2-sel td{background:var(--s2-clair)}
 .xls-apercu td input[type=checkbox]{width:18px;height:18px;flex:none;margin:1px 0 0}
 .xls-apercu td label{justify-content:flex-start;text-align:left;font-weight:400}
 .s2-mach-e{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+/* articles par famille et par classe */
+.aff [hidden]{display:none!important}
+.aff-t,.aff-t2{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.aff-t{margin-top:16px;padding:8px 10px;border-radius:10px;background:var(--s2-navy,#0b2c4d)}
+.aff-t h3{margin:0;color:#fff}.aff-t .mut{color:#d5e0ee}
+.aff-t2{margin:10px 0 2px}.aff-t2 h4{margin:0}
+.aff-l{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--line)}
+.aff-n small{display:block;color:var(--mut);overflow-wrap:anywhere}
+.aff-p{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.aff-p select{width:auto;min-width:130px}
+.aff-d{grid-column:1/-1;font-size:13px}.aff-d summary{cursor:pointer;color:var(--mut)}
+.aff-cv{display:flex;gap:6px;align-items:center;margin-top:6px;font-weight:400}
+.aff-d input[type=checkbox]{width:18px;height:18px}
+.aff-pied{position:sticky;bottom:0;padding:10px 0;background:var(--s2-carte,#fff)}
+@media(max-width:640px){.aff-l{grid-template-columns:1fr}.aff-p{justify-content:flex-start}}
