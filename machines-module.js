@@ -45,6 +45,8 @@ function arrParams(soc){
   return p;
 }
 function canEditArr(){ return !!currentUser && currentUser.role !== 'viewer'; }
+// marques proposées : la liste de base + celles déjà saisies (JUKI, PEGASUS… reprises de l'inventaire, 23/12/2026)
+function arrMarquesConnues(soc){ return [...new Set(ARR_MARQUES.filter(x => x !== 'Autre').concat(Object.values(arrMachines(soc)).map(m => (m.marque || '').trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'fr')); }
 function arrMachineNom(soc, id){ const m = arrMachines(soc)[id]; return m ? m.nom : '(machine supprimée)'; }
 
 // --- Temps ---
@@ -371,7 +373,8 @@ window.arrFormMachine = (id) => {
   if(!m) return;
   mgtModal(id ? 'Modifier la machine' : 'Nouvelle machine', `
     ${mgtChamp('Nom *', 'am-nom', m.nom, 'text', 'placeholder="Ex : Presse Lotus 1"')}
-    <div style="display:flex;gap:8px;"><div style="flex:1;">${mgtSelect('Type', 'am-type', Object.entries(ARR_TYPES), m.type)}</div><div style="flex:1;">${mgtSelect('Marque', 'am-marque', ARR_MARQUES.map(x => [x, x]), m.marque)}</div></div>
+    <div style="display:flex;gap:8px;"><div style="flex:1;">${mgtSelect('Type', 'am-type', Object.entries(ARR_TYPES), m.type)}</div><div style="flex:1;">${mgtChamp('Marque', 'am-marque', m.marque, 'text', 'list="am-marques" placeholder="Ex : JUKI"')}<datalist id="am-marques">${arrMarquesConnues(soc).map(x => `<option value="${esc(x)}">`).join('')}</datalist></div></div>
+    <div style="display:flex;gap:8px;"><div style="flex:1;">${mgtChamp('N° d\'inventaire', 'am-num', m.num || '')}</div><div style="flex:1;">${mgtChamp('Déclaration (douane)', 'am-decl', m.decl || '', 'text', 'placeholder="Ex : CF 318698 du 13-07-2020"')}</div></div>
     <div style="display:flex;gap:8px;"><div style="flex:1;">${mgtChamp('N° de série', 'am-serie', m.serie)}</div><div style="flex:1;">${mgtChamp('Cadence (pièces/h)', 'am-cadence', m.cadence, 'number', 'min="0" step="1" placeholder="facultatif"')}</div></div>
     ${mgtSelect('État', 'am-statut', [['service', 'En service'], ['retiree', 'Retirée du parc']], m.statut)}
     ${mgtZone('Notes', 'am-notes', m.notes)}
@@ -382,7 +385,7 @@ window.arrSauverMachine = (id) => {
   const soc = arrSoc(), nom = mgtVal('am-nom');
   if(!nom){ showToast('Le nom est obligatoire'); return; }
   const l = arrMachines(soc), nid = id || mgtId('m');
-  l[nid] = {...(l[nid] || {}), nom, type:mgtVal('am-type'), marque:mgtVal('am-marque'), serie:mgtVal('am-serie'), cadence:mgtVal('am-cadence'), statut:mgtVal('am-statut'), notes:mgtVal('am-notes')};
+  l[nid] = {...(l[nid] || {}), nom, type:mgtVal('am-type'), marque:mgtVal('am-marque'), serie:mgtVal('am-serie'), num:mgtVal('am-num'), decl:mgtVal('am-decl'), cadence:mgtVal('am-cadence'), statut:mgtVal('am-statut'), notes:mgtVal('am-notes')};
   setJSON(arrCle(soc, 'machines'), l);
   mgtFermer(); showToast('Machine enregistrée'); nav('arr-parc');
 };

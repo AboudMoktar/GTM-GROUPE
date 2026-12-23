@@ -539,26 +539,8 @@ function s2Cloture(lot){
   o.appendChild(b); o.addEventListener("click", function(e){ if (e.target === o) fermer(); }); document.body.appendChild(o);
 }
 
-/* ---------- 9. Machines · 7. Inventaires · 10. Maintenance (étapes suivantes) ---------- */
-function s2Machines(v){
-  var M = machinesTek(), c = carteS2("Machines et matériels", "cle");
-  var NOMS = {service:["En service", "ok"], maintenance:["En maintenance", "warn"], panne:["En panne", "bad"], hors:["Hors service", "gris"]};
-  c.appendChild(M.liste.length ? tableS2([["Machine"], ["Type"], ["Marque"], ["N° de série"], ["État"]], M.liste.map(function(m){ return el("tr", null, tdS2(m.nom), tdS2(m.type), tdS2(m.marque), tdS2(m.serie || "—"), tdS2(badgeS2(NOMS[m.etat][0], NOMS[m.etat][1]))); })) : videS2("Aucune machine enregistrée pour TEK-TREND."));
-  c.appendChild(etapeSuivante("Étape 7 du module", ["Fiche équipement complète : code, catégorie, modèle, date et prix d'achat, fournisseur, emplacement, responsable, documents.", "États : en service, en panne, en maintenance, hors service, réformé.", "Sorties de pièces de rechange liées à une machine : déjà possibles dans Sorties (type Maintenance)."]));
-  v.appendChild(c);
-}
+/* ---------- 9. Machines · 7. Inventaires · 10. Maintenance : voir stock-inventaire.js (23/12/2026) ---------- */
 function etapeSuivante(t, l){ return el("div", {class:"s2-suite"}, el("b", {text:t + " · prévu"}), el("ul", null, l.map(function(x){ return el("li", {text:x}); }))); }
-function s2Inventaires(v){
-  var c = carteS2("Inventaires", "doc");
-  c.appendChild(el("p", {class:"mut", text:"En attendant, un écart constaté se corrige par un ajustement d'inventaire (Mouvements › Ajustement), avec son motif."}));
-  c.appendChild(etapeSuivante("Étape 5 du module", ["Inventaire général, par catégorie, propriétaire, emplacement ou article.", "Saisie des quantités comptées, comparaison avec le stock théorique, écarts calculés.", "Validation par un responsable, régularisation automatique des écarts, historique des inventaires."]));
-  v.appendChild(c);
-}
-function s2Maintenance(v){
-  var c = carteS2("Maintenance", "cle");
-  c.appendChild(etapeSuivante("Étape 8 du module", ["Maintenance préventive et corrective, dates de dernière et prochaine intervention.", "Coût de réparation, pièces de rechange utilisées (sorties de stock liées à la machine).", "Historique des pannes (déjà suivies dans les arrêts machines) et des interventions."]));
-  v.appendChild(c);
-}
 
 /* ---------- 11. Rapports et exports (Excel, PDF : bibliothèques déjà présentes) ---------- */
 function grilleS2(titre, heads, rows, larg){

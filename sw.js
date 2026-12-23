@@ -1,6 +1,6 @@
 // GTM Groupe — Service Worker
 // Version : change à chaque publication (outil : node outils/version-fichiers.js --version).
-const CACHE_NAME = 'groupe-v444';
+const CACHE_NAME = 'groupe-v445';
 
 // Fichiers de l'application et leur empreinte (contenu), tenues à jour par outils/version-fichiers.js
 // (un test vérifie qu'elles correspondent aux fichiers). Tous mis en cache à l'installation, pour que
@@ -15,7 +15,7 @@ const FICHIERS = {
   './mgt-pdf-jspdf.js': 'abf9c35c118f',
   './mgt-pdf-autotable.js': '9b2afafc7bb0',
   './liste-choix.js': '8875f7a94ec6',
-  './suivi-commandes.html': '541ca1f13aad',
+  './suivi-commandes.html': '2c79b7a3f1fa',
   './vendor/xlsx.full.min.js': 'cc015130aa85',
   './icon-192.png': 'b65bab5d7045',
   './icon-512.png': '50236579953f',
@@ -37,8 +37,8 @@ const FICHIERS = {
   './affichage-module.js': '5126d322ee44',
   './suivi-exports.js': 'a6f59bf208ea',
   './suivi-pilotage.js': '106c3735d42a',
-  './stock-tek.js': '80e481443559',
-  './stock-tek.css': '762d2b19df4a',
+  './stock-tek.js': '1a6a63307f48',
+  './stock-tek.css': '9e6f86b1203e',
   './stock-docs.js': '13ca306ae579',
   './logo-tek.jpg': '2e940329f287',
   './ordre-modeles.js': '55ec6e55c7cf',
@@ -63,7 +63,7 @@ const FICHIERS = {
   './facturation-saisie-module.js': '3082b3d536b0',
   './factures-unicite-module.js': 'a9eae0cad56f',
   './historique-tek-module.js': 'e7154c2a0b1f',
-  './machines-module.js': '28e2902f5423',
+  './machines-module.js': 'd0ed4e53928a',
   './gadh-gc-calcul.js': 'a4b133c83fb8',
   './gadh-gc-module.js': '47d964d4d726',
   './gadh-gc-ventes.js': '3e9aae05df1f',
@@ -195,7 +195,8 @@ const FICHIERS = {
   './mgt-crm/mgt-v471-a2-js.js': '2d5ef48abb66',
   './mgt-crm/mgt-v471-a4-js.js': '145fd9425dc4',
   './mgt-crm/mgt-v471-a3-js.js': 'd8df6383dcfa',
-  './mgt-crm/mgt-v471-a6-js.js': '9f099ee9da7e'
+  './mgt-crm/mgt-v471-a6-js.js': '9f099ee9da7e',
+  './stock-inventaire.js': 'bb9a88f0d7a1'
 };
 const APP_SHELL = Object.keys(FICHIERS);
 const MANIFESTE = './__fichiers-installes.json';
