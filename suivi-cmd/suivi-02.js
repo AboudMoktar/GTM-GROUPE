@@ -1342,7 +1342,7 @@ function actualiserAvantEcriture(){
 function commit(fn, okMsg){
   if (lectureSeule()){ toast("Lecture seule : votre profil permet de consulter, pas de modifier."); return false; }
   try { actualiserAvantEcriture(); } catch (e) { console.error(e); }
-  try { fn(); } catch (e) { toast(e.message); var m = document.getElementById("view"); render(true); return false; }
+  try { fn(); } catch (e) { toast(e.message); if (!ui.gardeForm) render(true); return false; }
   persist(); if (okMsg) toast(okMsg); render(true); return true;
 }
 function sizeGrid(prefix, sizes){
