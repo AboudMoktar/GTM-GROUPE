@@ -2076,7 +2076,7 @@ function chargerStock(){
   else { try { var x = JSON.parse(localStorage.getItem("percko_stk") || "{}"); S.mv = x.mv || {}; S.cf = x.cf || {}; S.sp = x.sp || {}; S.scfg = x.scfg || {}; S.hi = x.hi || {}; } catch (e) {} }
 }
 /* aucun nouveau mouvement tant que le propriétaire de l'article n'est pas défini : il est figé dans chaque mouvement */
-function sansProp(refs){ var x = refs.filter(function(r){ return S.mat[r] && !propDefini(r); }); return x.length ? "Propriétaire non défini : " + x.slice(0, 5).map(artNom).join(", ") + (x.length > 5 ? " (+" + (x.length - 5) + ")" : "") + ". Définissez-le (PERCKO ou TEK-TREND) dans Articles › Affectation en masse." : ""; }
+function sansProp(refs){ var x = refs.filter(function(r){ return S.mat[r] && !propDefini(r); }); return x.length ? "Propriétaire non défini : " + x.slice(0, 5).map(artNom).join(", ") + (x.length > 5 ? " (+" + (x.length - 5) + ")" : "") + ". Définissez-le (PERCKO ou TEK-TREND) dans Articles › Par famille · propriétaires." : ""; }
 function exigerProp(refs){ var e = sansProp(refs); if (e) throw new Error(e); }
 function stkEcrire(coll, id, rec){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil ne permet pas de modifier le stock.");
@@ -2947,41 +2947,71 @@ function famCheckboxesValeurs(ref, idPrefix){
   PERCKO_FAMILLES.forEach(function(f, i){ var cb = document.getElementById(idPrefix + ref + "-" + i); if (cb && cb.checked) out.push(f); });
   return out;
 }
+/* propriétaire proposé quand la fiche n'en a pas (d'après les inventaires du 23/12/2026) : seulement affiché, jamais enregistré sans validation */
+function propPropose(ref){
+  if (propDefini(ref)) return "";
+  if (/^(FIL-|ADH-|ACC-BOUTONS-PRESSION|ACC-ELASTIQUE-624)/.test(ref) || (/^PAC-PACK-/.test(ref) && !/BRASSI/.test(ref))) return "TEK-TREND";
+  if (/^(TIS-|ACC-(ATTACHE|VELCRO|BOUCLE|SANGLE|AGRAFE|LAMINETTE|COQUES-P152|BORDURE|BORDAGE|AGRIPPANT|BRETELLE|ELASTIQUE-5572))/.test(ref)) return "PERCKO";
+  return "";
+}
+/* propriétaires, familles produit et visibilité client, rangés par famille puis par classe (23/12/2026). Les choix en cours
+   (ui.affV) sont gardés pendant qu'on ouvre une fiche ou qu'on ajoute un article ; rien n'est écrit avant « Enregistrer ». */
 function stkAffectation(v, E){
-  var c = el("div", {class:"card"}, el("h2", {text:"Affecter les articles : PERCKO ou TEK-TREND"}),
-    el("p", {class:"mut", style:"margin:0 0 8px", text:"Pour chaque article : le propriétaire, ses familles produit (un article peut en cocher plusieurs), et s'il doit figurer dans l'état envoyé au client PERCKO (toujours le cas pour les articles PERCKO ; à cocher pour un article TEK-TREND comme un pack, l'élastique ou les boutons pression). Puis Enregistrer en une seule fois."}));
-  var refs = Object.keys(S.mat).sort(function(a, b){ return artNom(a) < artNom(b) ? -1 : 1; });
-  var t = el("table", {class:"stk" + (PC ? "" : " enl")}), tb = el("tbody");
-  t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {text:"Propriétaire"}), el("th", {text:"Familles produit"}), el("th", {text:"Visible état client"}))));
-  refs.forEach(function(ref){
-    var sp0 = S.sp[ref] || {};
-    var selP = sel([["", "—"]].concat(PROPRIETAIRES.map(function(x){ return [x, x]; })), sp0.prop || "");
-    selP.id = "aff-prop-" + ref;
-    var cv = el("input", {type:"checkbox"}); cv.id = "aff-cv-" + ref; cv.checked = !!sp0.clientVisible;
-    tb.appendChild(el("tr", null, ligneArt(ref), el("td", null, selP), el("td", null, famCheckboxes(ref, "aff-fam-")), el("td", {style:"text-align:center"}, cv)));
+  var V = ui.affV || (ui.affV = {}), F0 = ui.affF || (ui.affF = {pr:"", q:""}), lecture = lectureSeule();
+  var val = function(ref){ var x = V[ref] || {}, sp = S.sp[ref] || {}; return {prop:x.prop !== undefined ? x.prop : propDefini(ref) ? sp.prop : propPropose(ref), pfam:x.pfam || pfamArr(ref), cv:x.cv !== undefined ? x.cv : !!sp.clientVisible}; };
+  var refs = Object.keys(S.mat).filter(function(r){ return !(S.sp[r] || {}).inactif; }), change = function(ref){ var x = val(ref), sp = S.sp[ref] || {}; return x.prop !== (propDefini(ref) ? sp.prop : "") || JSON.stringify(x.pfam) !== JSON.stringify(pfamArr(ref)) || x.cv !== !!sp.clientVisible; };
+  var c = el("div", {class:"card aff"}, el("h2", {text:"Articles par famille et par classe"})), res = el("p", {class:"s2-info"}), sg = el("div", {class:"seg"}), iMo = el("input", {type:"text", id:"aff-motif", placeholder:"obligatoire si un propriétaire change"});
+  c.appendChild(el("p", {class:"mut", style:"margin:0 0 8px", text:"Les propriétaires manquants sont déjà proposés. Vérifiez, changez si besoin, puis Enregistrer : rien n'est écrit avant."}));
+  c.appendChild(res); c.appendChild(sg);
+  var iq = el("input", {type:"search", placeholder:"Rechercher un article", value:F0.q}); c.appendChild(el("div", {class:"row", style:"margin:8px 0"}, iq));
+  var lignes = {}, blocs = [];
+  function compter(){
+    var n = {PERCKO:0, "TEK-TREND":0, "":0}, prop = 0, ch = 0; refs.forEach(function(r){ n[val(r).prop]++; if (!propDefini(r) && val(r).prop) prop++; if (change(r)) ch++; });
+    res.textContent = prop + " propriétaire(s) à confirmer · " + n[""] + " à choisir · " + ch + " modification(s) à enregistrer";
+    sg.innerHTML = ""; [["", "Tous (" + refs.length + ")"], ["PERCKO", "PERCKO (" + n.PERCKO + ")"], ["TEK-TREND", "TEK-TREND (" + n["TEK-TREND"] + ")"], ["?", "À choisir (" + n[""] + ")"]].forEach(function(x){ sg.appendChild(el("button", {class:F0.pr === x[0] ? "on" : "", text:x[1], onclick:function(){ F0.pr = x[0]; compter(); filtrer(); }})); });
+  }
+  function filtrer(){
+    var q = slugRef(F0.q || "");
+    refs.forEach(function(r){ var p = val(r).prop; lignes[r].hidden = (F0.pr && (F0.pr === "?" ? !!p : p !== F0.pr)) || (q && slugRef(r + " " + artNom(r)).indexOf(q) < 0); });
+    blocs.forEach(function(b){ var n = b.refs.filter(function(r){ return !lignes[r].hidden; }).length; b.el.hidden = !n && !!(F0.pr || q); b.nb.textContent = "(" + n + ")"; });
+  }
+  function maj(ref, k, x){ (V[ref] = V[ref] || {})[k] = x; var b = lignes[ref].querySelector(".aff-etat"); etat(ref, b); compter(); }
+  function etat(ref, b){ var x = val(ref); b.textContent = !x.prop ? "à choisir" : !propDefini(ref) ? "à confirmer" : change(ref) ? "modifié" : ""; b.className = "aff-etat s2-badge " + (!x.prop ? "bad" : "warn"); b.hidden = !b.textContent; }
+  function nouveau(cat, sf){ return lecture ? null : el("button", {class:"btn small sec", text:"+ Ajouter", title:"Nouvel article dans " + (sf || cat), onclick:function(e){ e.preventDefault(); ui.stNeuf = {cat:cat, sf:sf}; ui.stEdit = "+"; render(); }}); }
+  function ligne(ref){
+    var x = val(ref), s = sel([["", "— à choisir —"]].concat(PROPRIETAIRES.map(function(p){ return [p, p]; })), x.prop), et = el("span"), cv = el("input", {type:"checkbox"}), fam = famCheckboxes(ref, "aff-fam-"); s.id = "aff-prop-" + ref; s.disabled = lecture; cv.id = "aff-cv-" + ref; cv.checked = x.cv; cv.disabled = lecture;
+    PERCKO_FAMILLES.forEach(function(f, i){ var cb = fam.querySelectorAll("input")[i]; cb.checked = x.pfam.indexOf(f) >= 0; cb.disabled = lecture; });
+    fam.addEventListener("change", function(){ maj(ref, "pfam", famCheckboxesValeurs(ref, "aff-fam-")); }); s.addEventListener("change", function(){ maj(ref, "prop", s.value); }); cv.addEventListener("change", function(){ maj(ref, "cv", cv.checked); });
+    var l = el("div", {class:"aff-l", "data-ref":ref}, el("div", {class:"aff-n"}, el("b", {text:artNom(ref)}), el("small", {text:ref + " · " + artUnite(ref)})), el("div", {class:"aff-p"}, s, et, lecture ? null : el("button", {class:"btn small sec", text:"Modifier", onclick:function(){ ui.stEdit = ref; render(); }})),
+      el("details", {class:"aff-d"}, el("summary", {text:"Familles produit et état client"}), fam, el("label", {class:"aff-cv"}, cv, el("span", {text:"Visible dans l'état envoyé à PERCKO"}))));
+    lignes[ref] = l; etat(ref, et); return l;
+  }
+  var cats = sortedUniqueKeep(FAMILLES.concat(typeof stkCats === "function" ? stkCats() : [], refs.map(function(r){ return S.mat[r][1]; })));
+  cats.forEach(function(cat){
+    var rs = refs.filter(function(r){ return S.mat[r][1] === cat; }); if (!rs.length) return;
+    var bc = el("section", {class:"aff-cat"}), nb = el("span", {class:"mut"}); bc.appendChild(el("div", {class:"aff-t"}, el("h3", null, cat + " ", nb), nouveau(cat, "")));
+    sortedUnique(rs.map(sfamDe)).sort(function(a, b){ return sfamRang(a) - sfamRang(b) || (a < b ? -1 : 1); }).forEach(function(sf){
+      var r2s = rs.filter(function(r){ return sfamDe(r) === sf; }).sort(function(a, b){ return artNom(a) < artNom(b) ? -1 : 1; }), nb2 = el("span", {class:"mut"}), bs = el("div", {class:"aff-sf"}, el("div", {class:"aff-t2"}, el("h4", null, sf + " ", nb2), nouveau(cat, sf)));
+      r2s.forEach(function(r){ bs.appendChild(ligne(r)); }); bc.appendChild(bs); blocs.push({el:bs, nb:nb2, refs:r2s});
+    });
+    c.appendChild(bc); blocs.push({el:bc, nb:nb, refs:rs});
   });
-  t.appendChild(tb);
-  c.appendChild(el("div", {class:"stk-scroll", style:"max-height:520px;overflow:auto"}, t));
-  if (!lectureSeule()){
-    var iMo = el("input", {type:"text", id:"aff-motif", placeholder:"obligatoire si un propriétaire change"});
-    c.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Motif du changement de propriétaire"}, iMo)));
-    c.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, el("button", {class:"btn", text:"✔ Enregistrer", onclick:function(){
-      var n = 0, erreurs = [];
-      refs.forEach(function(ref){
-        var selP = document.getElementById("aff-prop-" + ref), cv = document.getElementById("aff-cv-" + ref);
-        if (!selP) return;
-        var prop = selP.value, pfam = famCheckboxesValeurs(ref, "aff-fam-"), clientVisible = !!(cv && cv.checked), sp0 = S.sp[ref] || {};
-        var memePfam = JSON.stringify(pfamArr(ref)) === JSON.stringify(pfam);
-        if ((sp0.prop || "") === prop && memePfam && !!sp0.clientVisible === clientVisible) return;
-        var sp = Object.assign({}, sp0, {prop:prop, pfam:pfam, clientVisible:clientVisible});
+  iq.addEventListener("input", function(){ F0.q = iq.value; filtrer(); });
+  compter(); filtrer();
+  if (!lecture){
+    if (refs.some(function(r){ return !propDefini(r); })) iMo.value = "Première définition du propriétaire";
+    c.appendChild(el("div", {class:"row", style:"margin-top:12px"}, el("label", {text:"Motif du changement de propriétaire"}, iMo)));
+    c.appendChild(el("div", {class:"actions aff-pied"}, el("button", {class:"btn", text:"✔ Enregistrer", onclick:function(){
+      var n = 0, erreurs = [], mo = iMo.value;
+      try { actualiserAvantEcriture(); } catch (e) {}
+      refs.filter(change).forEach(function(ref){
+        var x = val(ref), sp0 = S.sp[ref] || {}, sp = Object.assign({}, sp0, {prop:x.prop, pfam:x.pfam, clientVisible:x.cv});
         Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-        try { if ((sp0.prop || "") !== prop) Object.assign(sp, changementProp(ref, prop, iMo.value)); spEcrire(ref, Object.keys(sp).length ? sp : null, cleanTxt(iMo.value)); n++; }
+        try { if ((sp0.prop || "") !== x.prop) Object.assign(sp, changementProp(ref, x.prop, mo)); spEcrire(ref, Object.keys(sp).length ? sp : null, cleanTxt(mo)); delete V[ref]; n++; }
         catch (e){ erreurs.push(artNom(ref) + " : " + e.message); }
       });
       if (n) persist();
-      toast(n ? n + " article(s) mis à jour" : "Aucun changement");
-      if (erreurs.length) toast(erreurs[0]);
-      render();
+      render(true); toast(erreurs.length ? n + " article(s) enregistré(s), " + erreurs.length + " refusé(s) : " + erreurs[0] : n ? n + " article(s) enregistré(s)" : "Aucun changement");
     }})));
   }
   v.appendChild(c);
