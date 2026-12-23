@@ -94,6 +94,7 @@ function analyserImport(sheets){
       if (L.u && normEnt(L.u) !== normEnt(m[2]) && !(normEnt(L.u) === "piece" && normEnt(m[2]) === "pc")){ L.ok = false; L.msgs.push("unité « " + L.u + " » ≠ unité de l'article « " + m[2] + " »"); }
       if (!L.pr) L.pr = propDe(L.ref);
       else if (PROPRIETAIRES.indexOf(L.pr) < 0){ L.ok = false; L.msgs.push("propriétaire inconnu « " + L.pr + " » (PERCKO ou TEK-TREND)"); }
+      else if (!propDefini(L.ref) && L.pr !== propDe(L.ref)){ L.ok = false; L.msgs.push("propriétaire non défini dans la fiche article : définissez-le d'abord (" + L.pr + ")"); }
       else if (L.pr !== propDe(L.ref)){ L.ok = false; L.msgs.push("l'article appartient à " + propDe(L.ref) + " : créez un article séparé pour " + L.pr); }
       if (L.des && normEnt(L.des) !== normEnt(m[0])) { L.avert = true; L.msgs.push("désignation différente de la fiche (« " + m[0] + " »)"); }
       var cle = [L.ref, L.pr, normEnt(L.emp), normEnt(L.lotN)].join("|");

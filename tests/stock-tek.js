@@ -38,7 +38,7 @@ const CAP = process.env.CAPTURES || '';
     // écrans : chaque section s'affiche
     const secs = STK_SECS.map(x => x[0]), ko = [];
     secs.forEach(sec => { try { stockAller(sec); if (!document.querySelector('#view .s2-carte, #view .s2-kpis')) ko.push(sec); } catch (e) { ko.push(sec + ':' + e.message); } });
-    out.push(['les 12 sections s\'affichent', ko.length === 0 ? true : (console.log(ko), false)]);
+    out.push(['les 11 sections s\'affichent (Maintenance masquée)', ko.length === 0 ? true : (console.log(ko), false)]);
     stockAller('tb');
     out.push(['tableau de bord : KPI réels', document.querySelectorAll('.s2-k').length === 4 && /Références actives/.test(document.querySelector('.s2-kpis').textContent)]);
     out.push(['en-tête et onglets du suivi masqués', getComputedStyle(document.querySelector('#app>header')).display === 'none' && getComputedStyle(document.getElementById('tabs')).display === 'none']);
@@ -72,6 +72,8 @@ const CAP = process.env.CAPTURES || '';
     S.bom['PHARMA_HOMME COL V NOIR'].filter(b => b[0] === 'PAC-PACK-PHARMA-HOMME')[0][2] = 1; coefFiger('PK202612-1', 'retour');
     // réservations : distinctes de la sortie, sans effet sur le stock physique
     const R = 'PAC-PACK-PHARMA-HOMME', th = besoinsMatieres('PK202612-1')[R].tot;   // 100 + 40 → pièces à couper
+    { let ndf = ''; S.mv['init0'] = {id:'init0', d:'2026-11-28', t:'E', ref:R, q:1, ts:1}; try { reserverLot('PK202612-1', 'RES0', false); } catch (e) { ndf = e.message; } delete S.mv.init0; out.push(['propriétaire non défini : aucun nouveau mouvement', /Propriétaire non défini/.test(ndf)]); }
+    Object.keys(S.mat).forEach(x => { if (!propDefini(x)) S.sp[x] = Object.assign({}, S.sp[x], {prop:'PERCKO'}); });
     S.mv['init1'] = {id:'init1', d:'2026-11-28', t:'E', ref:R, q:100, ts:1};
     const ph0 = physiques()[R]; reserverLot('PK202612-1', 'RES1', false);
     out.push(['réserver : limité au stock libre, physique inchangé', reservesLot('PK202612-1')[R] === 100 && physiques()[R] === ph0 && etatStock().arts.filter(a => a.ref === R)[0].dispo === 0]);
@@ -93,13 +95,16 @@ const CAP = process.env.CAPTURES || '';
       ['INCONNU-1', '', '', '', 'm', 5, '', '', ''],
       ['ESS-TISSU-A', '', '', '', 'kg', 5, '', '', ''],
       ['ESS-TISSU-A', '', '', 'TEK-TREND', 'm', '40,5', 'Magasin', 'L-77', ''],
+      ['ESS-TISSU-A', '', '', 'PERCKO', 'm', '40,5', 'Magasin', 'L-77', ''],
       ['ESS-PIECE', '', '', '', '', -2, '', '', ''],
       ['ESS-PIECE', '', '', '', '', '', '', '', '']]}]);
     const st = A.lignes.map(l => l.statut).join(',');
-    out.push(['import : contrôles (doublon, inconnue, unité, propriétaire, négatif, vide) ' + st, st === 'ok,erreur,erreur,erreur,avert,erreur,vide' && A.lignes[4].q === 40.5]);
+    out.push(['import : contrôles (doublon, inconnue, unité, propriétaire, négatif, vide) ' + st, st === 'avert,erreur,erreur,erreur,erreur,ok,erreur,vide' && A.lignes[5].q === 40.5]);
+    out.push(['import : autre propriétaire refusé (article séparé)', /appartient à PERCKO/.test(A.lignes[4].msgs.join())]);
+    out.push(['import : ligne en double jamais validée d\'office (à cocher)', !impPrise(A.lignes[0]) && A.lignes.filter(impPrise).length === 1]); A.lignes[0].valide = true;
     const p0 = physiques()['ESS-FIL-NOIR'] || 0, n = importerStockInitial(A, 'essai.xlsx', 'IMP1');
     const mi = mvListe().filter(m => m.st === 'init');
-    out.push(['import : une entrée « Stock initial » par ligne valide, propriétaire et emplacement gardés', n === 2 && mi.length === 2 && physiques()['ESS-FIL-NOIR'] === r2(p0 + 12) && mi.some(m => m.pr === 'TEK-TREND' && m.ref === 'ESS-TISSU-A' && m.emp === 'Magasin' && m.lotN === 'L-77') && S.scfg['imp-IMP1'].lignes === 2]);
+    out.push(['import : une entrée « Stock initial » par ligne valide, propriétaire et emplacement gardés', n === 2 && mi.length === 2 && physiques()['ESS-FIL-NOIR'] === r2(p0 + 12) && mi.some(m => m.pr === 'PERCKO' && m.ref === 'ESS-TISSU-A' && m.des && m.un === 'm' && m.emp === 'Magasin' && m.lotN === 'L-77') && S.scfg['imp-IMP1'].lignes === 2]);
     let dbl = false; try { importerStockInitial(A, 'essai.xlsx', 'IMP1'); } catch (e) { dbl = true; }
     out.push(['import : pas de double import', dbl && mvListe().filter(m => m.st === 'init').length === 2]);
     const gm = modeleImportGrid(); out.push(['modèle d\'import : une ligne par article', gm.rows.length >= Object.keys(S.mat).length + 4]);
@@ -132,6 +137,8 @@ const CAP = process.env.CAPTURES || '';
   await p.click('text=Vérifier et valider');
   r.push(['sortie supérieure au disponible refusée', await p.evaluate(() => !document.querySelector('.s2-modale'))]);
   await qte.fill('5'); await p.click('text=Vérifier et valider');
+  r.push(['sortie hors commande sans motif refusée', await p.evaluate(() => !document.querySelector('.s2-modale'))]);
+  await p.locator('.s2-ch', {hasText:'Motif'}).locator('input').fill('essai atelier'); await p.click('text=Vérifier et valider');
   r.push(['confirmation avant validation', await p.locator('.s2-modale').isVisible()]);
   await p.click('.s2-modale button:has-text("Confirmer")');
   r.push(['sortie enregistrée une seule fois', await p.evaluate(() => mvListe().filter(m => m.t === 'S' && m.ref === 'ESS-FIL-NOIR' && m.q === 5 && m.pr === 'TEK-TREND' && !!m.h).length === 1 && stockLignes().filter(x => x.ref === 'ESS-FIL-NOIR')[0].phys === 29)]);   // 22 + 12 (import) − 5
@@ -164,7 +171,7 @@ const CAP = process.env.CAPTURES || '';
     await q.evaluate(() => { activeModule = 'stock'; renderShell(); nav('stock-tb'); });
     await q.waitForFunction(() => { const f = document.getElementById('stock-frame'); return f && f.contentWindow && f.contentWindow.document.querySelector('.s2-kpis'); }, null, {timeout:20000});
     if (nom === 'pc'){
-      r.push(['barre latérale : 12 sections', await q.evaluate(() => navItems().length === 12 && navItems()[0].tab === 'stock-tb')]);
+      r.push(['barre latérale : 11 sections', await q.evaluate(() => navItems().length === 11 && navItems()[0].tab === 'stock-tb')]);
       await q.evaluate(() => nav('stock-mv')); await q.waitForTimeout(300);
       r.push(['la barre change de section sans recharger l\'iframe', await q.evaluate(() => { const f = document.getElementById('stock-frame'); return f.contentWindow.ui.stk === 'mv' && !!f.contentWindow.document.querySelector('.s2-mv, .s2-vide'); })]);
       await q.evaluate(() => nav('stock-tb')); await q.waitForTimeout(300);

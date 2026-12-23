@@ -184,11 +184,11 @@ function invAnalyser(sheets){
     var c = l.doublon ? [] : l.codeGTM ? (S.mat[l.codeGTM] ? [l.codeGTM] : []) : invCandidats(l, I);
     if (l.kind === "materiel" && !c.length) (I.parDes[invNorm(l.des)] || []).forEach(function(r){ if (c.indexOf(r) < 0) c.push(r); });
     /* un article a un seul propriétaire : une correspondance chez l'autre propriétaire n'est jamais reprise */
-    var autres = c.filter(function(r){ return propDe(r) !== l.pr && !((pp[r] || {})[l.pr]); });
+    var autres = c.filter(function(r){ return propDefini(r) && propDe(r) !== l.pr && !((pp[r] || {})[l.pr]); });
     if (autres.length){ c = c.filter(function(r){ return autres.indexOf(r) < 0; }); if (!c.length){ l.msgs.push("existe chez " + propDe(autres[0]) + " (" + autres[0] + ") : article séparé pour " + l.pr); if (S.mat[l.codeNouv] || codes[l.codeNouv] !== l){ var cs = base + (l.pr === "PERCKO" ? "-PERCKO" : "-TEK"), i3 = 2; while (S.mat[cs] || codes[cs]) cs = base + (l.pr === "PERCKO" ? "-PERCKO-" : "-TEK-") + i3++; l.codeNouv = cs; codes[cs] = l; } } }
     /* correspondance incertaine (plusieurs articles, articles ressemblants, autre fournisseur) : toujours à choisir, jamais validée d'office */
     var incertain = c.length === 1 && !l.codeGTM && l.fourn && (S.sp[c[0]] || {}).fourn && invNorm(S.sp[c[0]].fourn) !== invNorm(l.fourn) && invNorm(l.code) !== invNorm(c[0]);
-    l.proches = c.length || l.codeGTM || l.doublon ? [] : invProches(l, 4).filter(function(r){ return propDe(r) === l.pr; });
+    l.proches = c.length || l.codeGTM || l.doublon ? [] : invProches(l, 4).filter(function(r){ return propDe(r) === l.pr || !propDefini(r); });
     if (l.proches.length) l.msgs.push(l.proches.length + " article(s) ressemblant(s) : choisissez, ou créez un nouvel article");
     if (incertain) l.msgs.push("même désignation mais autre fournisseur : à confirmer");
     l.cands = c; l.choix = c.length === 1 && !incertain ? c[0] : c.length || l.proches.length ? "" : "+";
@@ -234,13 +234,16 @@ function invComparer(l, pp){
   if (l.uFich && !invMemeUnite(l.uFich, m[2]) && !(fac > 1)) l.diff.push({k:"u", t:"unité : GTM " + (m[2] || "—") + " / fichier " + l.uFich + " (non modifiée)"});
   if (fac > 1 && l.qTot !== null) l.msgsC.push(fmt(l.qTot, 2) + " " + l.uFich + " × " + fmt(fac, 0) + " = " + fmt(l.qArt, 0) + " " + m[2]);
   if (m[0] !== invMaj(m[0])) l.diff.push({k:"maj", t:"désignation GTM en majuscules : « " + invMaj(m[0]) + " »", vide:true});
-  if (l.pr !== propDe(r)){ l.diff.push({k:"pr", t:"propriétaire : GTM " + propDe(r) + " / fichier " + l.pr + " (non modifié)"}); if (!((pp[r] || {})[l.pr])){ l.qArt = null; l.msgsC.push("quantité non reprise : l'article appartient à " + propDe(r)); } }
+  if (!propDefini(r)) l.diff.push({k:"prdef", t:"propriétaire : non défini dans GTM → " + l.pr, vide:true});
+  else if (l.pr !== propDe(r)){ l.diff.push({k:"pr", t:"propriétaire : GTM " + propDe(r) + " / fichier " + l.pr + " (non modifié)"}); if (!((pp[r] || {})[l.pr])){ l.qArt = null; l.msgsC.push("quantité non reprise : l'article appartient à " + propDe(r)); } }
   if (l.fourn && invNorm(sp.fourn) !== invNorm(l.fourn)) l.diff.push({k:"fourn", t:"fournisseur : GTM " + (sp.fourn || "vide") + " / fichier " + l.fourn, vide:!sp.fourn});
   if (l.des && invNorm(l.des) !== invNorm(m[0]) && invNorm(l.code) !== invNorm(m[0])) l.diff.push({k:"des", t:"désignation : GTM « " + m[0] + " » / fichier « " + l.des + " » (non modifiée)"});
   if (l.decl && sp.decl !== l.decl) l.diff.push({k:"decl", t:"déclaration : " + l.decl, vide:!sp.decl});
-  if (l.qArt !== null){ l.th = ((pp[r] || {})[l.pr]) || 0; l.ecart = rU(r, l.qArt - l.th); }
+  if (l.qArt !== null){ l.th = invTheorique(r, l.pr, pp); l.ecart = rU(r, l.qArt - l.th); }
   l.statut = l.diff.some(function(d){ return !d.vide; }) ? "diff" : "identique";
 }
+/* stock théorique au nom du propriétaire ; article sans propriétaire défini : ses anciens mouvements sans propriétaire suivront celui du fichier */
+function invTheorique(ref, pr, pp){ if (propDefini(ref) || pr === propDe(ref)) return ((pp[ref] || {})[pr]) || 0; return mvListe().reduce(function(s, m){ return m.ref === ref && (!m.pr || m.pr === pr) ? r4(s + mvEffet(m)) : s; }, 0); }
 function invTypeMachine(nom){ var n = invNorm(nom); return /PRESS/.test(n) ? "presse" : /LASER/.test(n) ? "laser" : /COUPE|PLOTTEUR/.test(n) ? "coupe" : /^MACHINE (SIMPLE|SURJET|RECOUVREMENT|BRIDEUSE|DOUBLE|ZIGZAG|INVISIBLE)/.test(n) || /PIQUEUSE|SURJET|RECOUVREMENT|BRIDEUSE/.test(n) ? "couture" : "autre"; }
 function machinesParc(){ try { return window.parent.getJSON("tek_machines", {}) || {}; } catch (e) { return {}; } }
 
@@ -255,6 +258,7 @@ function invAppliquer(A, opt, nomFichier, jeton){
   var cats = stkCats(), nouvCats = [];
   /* contrôles avant toute écriture */
   A.articles.forEach(function(l){ if (l.statut === "choisir") throw new Error("Ligne " + l.feuille + " " + l.n + " : choisissez l'article GTM correspondant (ou « nouvel article »)."); });
+  A.articles.forEach(function(l){ if (l.groupe || l.ignorer || l.choix === "+" || propDefini(l.choix)) return; if (opt.completer) changementProp(l.choix, l.pr, doc); else if (opt.qte && l.qArt !== null) throw new Error(artNom(l.choix) + " : propriétaire non défini. Cochez « Compléter les fiches existantes »."); });
   var pp = physParProp(), k = 0, refDe = {};
   var mvLigne = function(t, ref, q, x, motif){ var id = "INV-" + jeton + "-" + (k++), rec = {id:id, d:d, h:h, t:t, ref:ref, q:rU(ref, q), pr:x.pr, doc:doc, motif:motif, u:u, ts:Date.now()}; if (t === "E") rec.st = "init"; else rec.st = "inventaire"; if (x.decl) rec.com = "Déclaration " + x.decl; stkEcrire("mv", id, rec); R.qte++; };
   A.articles.forEach(function(l){
@@ -283,9 +287,10 @@ function invAppliquer(A, opt, nomFichier, jeton){
       if (x.k === "fourn" && ((x.vide && opt.completer) || (!x.vide && opt.remplacer))){ sp1.fourn = l.fourn; ch = true; }
       if (x.k === "decl" && ((x.vide && opt.completer) || (!x.vide && opt.remplacer))){ sp1.decl = l.decl; ch = true; }
     });
+    if (!propDefini(ref) && opt.completer){ Object.assign(sp1, changementProp(ref, l.pr, doc), {prop:l.pr}); ch = true; }
     if (l.refF && !sp1.refF && opt.completer){ sp1.refF = l.refF; ch = true; }
     if (l.cond > 0 && !(+sp1.cond) && opt.completer){ sp1.cond = l.cond; ch = true; }
-    if (ch){ spEcrire(ref, sp1, doc); R.fiches++; }
+    if (ch){ spEcrire(ref, sp1, doc); R.fiches++; if (sp1.prop !== sp0.prop) pp = physParProp(); }
     if (opt.majuscules !== false && S.mat[ref] && S.mat[ref][0] !== invMaj(S.mat[ref][0])){ stkMettreMajuscules(ref); R.maj = (R.maj || 0) + 1; }
     /* quantité comptée (toutes les lignes de cet article) → un ajustement d'inventaire de l'écart */
     if (opt.qte && l.qArt !== null){

@@ -2075,11 +2075,14 @@ function chargerStock(){
   if (STK){ var d = STK.lire(); S.mv = d.mv || {}; S.cf = d.cf || {}; S.sp = d.sp || {}; S.scfg = d.scfg || {}; S.hi = d.hi || {}; }
   else { try { var x = JSON.parse(localStorage.getItem("percko_stk") || "{}"); S.mv = x.mv || {}; S.cf = x.cf || {}; S.sp = x.sp || {}; S.scfg = x.scfg || {}; S.hi = x.hi || {}; } catch (e) {} }
 }
+/* aucun nouveau mouvement tant que le propriétaire de l'article n'est pas défini : il est figé dans chaque mouvement */
+function sansProp(refs){ var x = refs.filter(function(r){ return S.mat[r] && !propDefini(r); }); return x.length ? "Propriétaire non défini : " + x.slice(0, 5).map(artNom).join(", ") + (x.length > 5 ? " (+" + (x.length - 5) + ")" : "") + ". Définissez-le (PERCKO ou TEK-TREND) dans Articles › Affectation en masse." : ""; }
+function exigerProp(refs){ var e = sansProp(refs); if (e) throw new Error(e); }
 function stkEcrire(coll, id, rec){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil ne permet pas de modifier le stock.");
   /* chaque mouvement garde tout ce qui l'identifie, figé à sa création : propriétaire, désignation, unité, auteur (23/12/2026) */
   if (coll === "mv" && rec){
-    if (rec.pr !== "PERCKO" && rec.pr !== "TEK-TREND") rec.pr = propDe(rec.ref);
+    if (rec.pr !== "PERCKO" && rec.pr !== "TEK-TREND"){ if (propDefini(rec.ref)) rec.pr = propDe(rec.ref); else delete rec.pr; }
     if (!rec.des) rec.des = artNom(rec.ref); if (!rec.un) rec.un = artUnite(rec.ref);
     if (!rec.u) rec.u = utilisateur(); if (!rec.ts) rec.ts = Date.now();
     if (!rec.h && rec.d === today()) rec.h = new Date().toTimeString().slice(0, 5);
@@ -2103,7 +2106,7 @@ function matEcrire(ref, rec, motif){
 function spEcrire(ref, sp, motif){ stkEcrire.motif = motif || ""; try { stkEcrire("sp", ref, sp); } finally { stkEcrire.motif = ""; } }
 /* changement de propriétaire : refusé tant qu'il reste du stock, une réservation ou des sorties en cours chez l'ancien ;
    les anciens mouvements gardent toujours leur propriétaire. Renvoie les champs à ajouter à la fiche. */
-function changementProp(ref, nv, motif){
+function changementProp(ref, nv, motif){   /* première définition (propriétaire encore vide) : possible si aucun mouvement n'est au nom de l'autre */
   var sp = S.sp[ref] || {}, anc = propDe(ref), defini = sp.prop === "PERCKO" || sp.prop === "TEK-TREND";
   if (PROPRIETAIRES.indexOf(nv) < 0) throw new Error("Choisissez le propriétaire : PERCKO ou TEK-TREND.");
   if (defini && nv === anc) return {};
@@ -2206,6 +2209,8 @@ function reserverLot(lot, jeton, liberer){
       var reste = r4(Math.max(0, b[ref].tot - Math.max(0, (s[ref] || {}).tot || 0)) - (rl[ref] || 0)), libre = r4(Math.max(0, (phys[ref] || 0) - (qr[ref] || 0) - (rt[ref] || 0))), q = rU(ref, Math.min(reste, libre));
       if (q > 0) ops.push({ref:ref, q:q});
     });
+    var nd = ops.filter(function(o){ return !propDefini(o.ref); }).map(function(o){ return o.ref; }); if (nd.length && nd.length === ops.length) exigerProp(nd);
+    ops = ops.filter(function(o){ return propDefini(o.ref); });
   }
   if (!ops.length) throw new Error(liberer ? "Rien n'est réservé pour cette commande." : "Rien à réserver : besoins déjà couverts ou stock libre épuisé.");
   var n = 0; ops.forEach(function(o, i){ var id = (jeton || nid("K")) + "-" + i; if (S.mv[id]) return; stkEcrire("mv", id, {id:id, d:today(), t:"V", ref:o.ref, q:o.q, lot:lot, motif:liberer ? "libération" : "réservation", u:utilisateur(), ts:Date.now()}); n++; });
@@ -2264,6 +2269,7 @@ function nouveauJeton(){ ui.stTok = nid("K"); return ui.stTok; }
 function enregistrerSortie(t, lot, et, date, doc, motif, qs, forcer, jeton){
   var ref0 = refusLot(lot); if (ref0) throw new Error(ref0);
   if (!et) throw new Error("Choisissez l'étape de la commande.");
+  exigerProp(Object.keys(qs).filter(function(r){ return rU(r, qs[r]) > 0; }));
   var dispo = dispoPourLot(lot), sor = sortiesLot(lot), bes = besoinsMatieres(lot), ops = [], errs = [];
   Object.keys(qs).forEach(function(ref, i){
     var q = rU(ref, qs[ref]), pr = propDe(ref); if (!q) return;
@@ -2298,6 +2304,7 @@ function enregistrerReception(cfId, date, doc, qs, jeton){
   Object.keys(qs).forEach(function(ref, i){
     var q = rU(ref, qs[ref]); if (!q) return;
     if (q < 0){ errs.push(artNom(ref) + " : quantité négative"); return; }
+    if (sansProp([ref])) errs.push(sansProp([ref]).replace(/\.$/, ""));
     if (cf && cf.pr && cf.pr !== propDe(ref)) errs.push(artNom(ref) + " appartient à " + propDe(ref) + ", la commande fournisseur est pour " + cf.pr);
     if (!S.mv[(jeton || "") + "-" + i] && entreeDejaSaisie(ref, q, date || today(), doc)) errs.push(artNom(ref) + " : cette réception est déjà enregistrée. S'il s'agit d'une autre livraison, indiquez son numéro de bon");
     if (cf && q > (rel[ref] || 0) + 1e-9) errs.push(artNom(ref) + " : reçu (" + fq(ref, q) + ") supérieur au reliquat de la commande (" + fq(ref, rel[ref] || 0) + ")");
@@ -2315,6 +2322,7 @@ function enregistrerReception(cfId, date, doc, qs, jeton){
 function enregistrerAjustement(type, ref, q, date, motif){
   if (!S.mat[ref]) throw new Error("Choisissez l'article.");
   if (!cleanTxt(motif)) throw new Error("Le motif est obligatoire.");
+  exigerProp([ref]);
   var pr = propDe(ref), p = physProprio()[ref] || 0, iv = quarProprio()[ref] || 0, lib = dispoPourLot("")[ref] || 0, id = nid("K"), t, qq, st = "";
   if (type === "P"){ if (!(q > 0)) throw new Error("Quantité perdue manquante."); t = "P"; qq = rU(ref, q); if (qq > lib + 1e-6) throw new Error("Quantité supérieure au disponible de " + pr + " (" + fq(ref, Math.max(0, lib)) + ")."); }
   else if (type === "I"){ if (!(q >= 0)) throw new Error("Quantité comptée manquante."); if (q < iv) throw new Error("Le compté est inférieur à la quarantaine (" + fq(ref, iv) + ") : libérez-la d'abord."); t = "A"; st = "inventaire"; qq = rU(ref, q - p); if (!qq) throw new Error("Aucun écart : le stock " + pr + " est déjà de " + fq(ref, p) + "."); motif = "Inventaire (compté " + fq(ref, q) + ", théorique " + fq(ref, p) + ") — " + motif; }
@@ -2349,7 +2357,7 @@ function annulerMouvement(id, motif){
   var m = S.mv[id], ref = refusAnnulation(m); if (ref) throw new Error(ref);
   if (!cleanTxt(motif)) throw new Error("Le motif de l'annulation est obligatoire.");
   if (m.t === "E" && m.cf){ var r = cfRecu({id:m.cf})[m.ref] || 0; if (r < m.q) throw new Error("Incohérence de réception."); }
-  var nid2 = id + "-X", c = JSON.parse(JSON.stringify(m)); c.id = nid2; c.q = -m.q; c.corr = id; c.pr = mvProp(m); c.d = today(); delete c.h; c.motif = "Annulation : " + cleanTxt(motif); c.u = utilisateur(); c.ts = Date.now();
+  var nid2 = id + "-X", c = JSON.parse(JSON.stringify(m)); c.id = nid2; c.q = -m.q; c.corr = id; if (m.pr || propDefini(m.ref)) c.pr = mvProp(m); c.d = today(); delete c.h; c.motif = "Annulation : " + cleanTxt(motif); c.u = utilisateur(); c.ts = Date.now();
   stkEcrire("mv", nid2, c);
   if (m.t === "E" && m.cf && S.cf[m.cf] && S.cf[m.cf].st === "soldee" && S.cf[m.cf].solde){ var c2 = JSON.parse(JSON.stringify(S.cf[m.cf])); if (Object.keys(cfReliquats(c2)).length){ c2.st = "commandee"; delete c2.solde; stkEcrire("cf", c2.id, c2); } }
 }
@@ -2661,6 +2669,7 @@ function creerCommandeFournisseur(fourn, datePrev, lignes, note){
   fourn = cleanTxt(fourn); if (!fourn) throw new Error("Indiquez le fournisseur.");
   lignes = lignes.filter(function(l){ return l.q > 0 && S.mat[l.ref]; });
   if (!lignes.length) throw new Error("Aucune quantité à commander.");
+  exigerProp(lignes.map(function(l){ return l.ref; }));
   var prs = sortedUnique(lignes.map(function(l){ return propDe(l.ref); })); if (prs.length > 1) throw new Error("Une commande fournisseur concerne un seul propriétaire : séparez PERCKO et TEK-TREND.");
   var id = nid("CF"); stkEcrire("cf", id, {id:id, num:prochainNumCf(), fourn:fourn, pr:prs[0], d:today(), prev:datePrev || "", lignes:lignes.map(function(l){ return {ref:l.ref, q:r2(l.q)}; }), st:"commandee", note:note || "", u:utilisateur(), ts:Date.now()});
   return id;

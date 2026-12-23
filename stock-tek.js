@@ -41,6 +41,7 @@ function stkEcrireCfg(c){ stkEcrire("scfg", "cfg", c); }
 /* ---------- calculs ---------- */
 function propDe(ref){ var p = (S.sp[ref] || {}).prop; return p === "PERCKO" ? "PERCKO" : "TEK-TREND"; }
 /* propriétaire figé dans le mouvement ; pour un ancien mouvement sans propriétaire : celui de la fiche avant tout changement (prop0) */
+function propDefini(ref){ var p = (S.sp[ref] || {}).prop; return p === "PERCKO" || p === "TEK-TREND"; }
 function mvProp(m){ if (m.pr === "PERCKO" || m.pr === "TEK-TREND") return m.pr; var p0 = (S.sp[m.ref] || {}).prop0; return p0 === "PERCKO" || p0 === "TEK-TREND" ? p0 : propDe(m.ref); }
 function stkActif(ref){ return !(S.sp[ref] || {}).inactif; }
 /* {ref: {PERCKO:q, "TEK-TREND":q}} : stock physique par propriétaire */
@@ -168,6 +169,8 @@ function s2Tableau(v){
   }
   v.appendChild(k);
   var inc = []; lotsActifs().filter(lotStockOuvert).forEach(function(lot){ var t = taillesInconnues(lot); if (t.length) inc.push(lot + " : " + t.join(", ")); });
+  var sansP = Object.keys(S.mat).filter(function(r){ return stkActif(r) && !propDefini(r); }).length;
+  if (sansP) v.appendChild(el("div", {class:"msg"}, sansP + " article(s) sans propriétaire défini : ils sont comptés TEK-TREND en attendant. ", lectureSeule() ? null : el("button", {class:"btn small sec", text:"Définir les propriétaires", onclick:function(){ stockAller("art"); ui.s2Vue = "aff"; render(); }})));
   if (inc.length) v.appendChild(el("div", {class:"msg err", text:"Taille(s) absente(s) de la nomenclature, matières non calculées. " + inc.join(" · ")}));
 
   var g1 = el("div", {class:"s2-grille2"});
@@ -428,7 +431,7 @@ function s2Saisie(v, t){
     var ref = refChoisie(); info.textContent = ""; if (!ref) return;
     if (!iArt.dataset.fait || iArt.dataset.fait !== ref){ iArt.dataset.fait = ref; majProps(ref); if (!iEmp.value) iEmp.value = (S.sp[ref] || {}).empl || ""; }
     var l = stockLignes().filter(function(x){ return x.ref === ref && x.pr === iPr.value; })[0];
-    info.textContent = artNom(ref) + " · " + iPr.value + " : physique " + qS2(ref, l ? l.phys : 0) + " · disponible " + qS2(ref, l ? l.dispo : 0) + " · unité " + artUnite(ref);
+    info.textContent = artNom(ref) + " · " + iPr.value + " : physique " + qS2(ref, l ? l.phys : 0) + " · disponible " + qS2(ref, l ? l.dispo : 0) + " · unité " + artUnite(ref) + (propDefini(ref) ? "" : " · PROPRIÉTAIRE NON DÉFINI dans la fiche : définissez-le avant de saisir");
   }
   iArt.addEventListener("input", majInfo); iArt.addEventListener("change", majInfo); iPr.addEventListener("change", majInfo);
   var g = el("div", {class:"s2-champs"}, champ("Article", iArt), champ("Propriétaire", iPr), champ(t === "A" || t === "Q" ? "Quantité (+ / −)" : "Quantité", iQ), champ("Date", iD), champ("Heure", iH));
@@ -465,6 +468,7 @@ function s2Saisie(v, t){
 /* contrôles d'un mouvement saisi hors commande (refaits au moment de l'enregistrement) */
 function refusMouvement(m){
   if (!S.mat[m.ref]) return "Article inconnu.";
+  if (sansProp([m.ref])) return sansProp([m.ref]);
   var pp = (physParProp()[m.ref] || {})[m.pr] || 0, iv = Math.max(0, (indispoParProp()[m.ref] || {})[m.pr] || 0), def = propDe(m.ref), res = m.pr === def ? reservesTotales()[m.ref] || 0 : 0, dsp = r4(pp - iv - res), Q = function(x){ return qS2(m.ref, Math.max(0, x)); };
   if (m.t === "E"){
     if (m.pr !== def) return "Cet article appartient à " + def + " : pour " + m.pr + ", créez un article séparé.";

@@ -52,10 +52,17 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     ok('machines : presse Lotus sans n° de série au parc → à compléter', M(6).statut === 'completer' && M(6).choix === 'mA', M(6));
     ok('machines : nouvelle, en-tête répété ignoré, n° en double', M(5).statut === 'nouveau' && A.machines.length === 5 && M(9).doublon === 5 && M(5).type === 'couture', A.machines);
     // validation impossible tant qu'il reste une ligne « à choisir »
-    let refus = ''; try { invAppliquer(A, {creer: true, completer: true, qte: true, machines: true}, 'essai', 'J1'); } catch (e) { refus = e.message; }
+    let refus = ''; try { invAppliquer(A, {creer: true, completer: true, qte: true, machines: true, pr: 'PERCKO'}, 'essai', 'J1'); } catch (e) { refus = e.message; }
     ok('validation refusée tant qu\'une ligne est à choisir', /choisissez l'article/.test(refus), refus);
+    const flous = A.articles.filter(l => l.statut === 'choisir' && !l.cands.length);
+    ok('articles seulement ressemblants : jamais créés ni associés d\'office (à choisir)', flous.length > 0 && flous.every(l => l.choix === '' && l.proches.length && /ressemblant/.test(l.msgs.join())), flous.length);
+    flous.forEach(l => { l.choix = '+'; invComparer(l, physParProp()); (l.lignesG || []).forEach(x => invComparer(x, physParProp())); });
     const v = L('VELCRO ESSAI'); v.choix = 'ESS-DBL-1'; invComparer(v, physParProp());
-    const res = invAppliquer(A, {creer: true, completer: true, remplacer: false, qte: true, machines: true}, 'essai', 'J1');
+    let sansPr = ''; try { invAppliquer(A, {creer: true, qte: true}, 'essai', 'J0'); } catch (e) { sansPr = e.message; }
+    ok('propriétaire obligatoire', /propriétaire/.test(sansPr), sansPr);
+    const res = invAppliquer(A, {creer: true, completer: true, remplacer: false, qte: true, machines: true, pr: 'TEK-TREND'}, 'essai', 'J1');
+    ok('inventaire TEK-TREND : rien d\'écrit pour PERCKO', !S.mat['ESSAI-TISSU-ROUGE'] && physParProp()['ESS-TIS-B'].PERCKO === 40);
+    const res2 = invAppliquer(A, {creer: true, completer: true, remplacer: false, qte: true, machines: true, pr: 'PERCKO'}, 'essai', 'J1P'); res.crees += res2.crees;
     ok('articles créés (nouveaux seulement)', !!S.mat['FC-ZZ'] && !!S.mat['FC-ZZ-ZZFILDEA'] && !!S.mat['MAT-IMPRIMANTE-ESSAI'] && S.mat['ESSAI-TISSU-ROUGE'][1] === 'Tissu' && S.mat['ESSAI-TISSU-ROUGE'][0] === 'TISSU ROUGE ESSAI' && S.mat['FC-ZZ'][2] === 'm' && S.sp['FC-ZZ'].cond === 5000 && res.crees === A.articles.filter(l => l.choix === '+' && l.statut !== 'doublon').length, res);
     ok('fiches : propriétaire, fournisseur, familles PERCKO, déclaration', S.sp['FC-ZZ'].prop === 'TEK-TREND' && S.sp['FC-ZZ'].fourn === 'ZZCOATS' && S.sp['ESSAI-TISSU-ROUGE'].prop === 'PERCKO' && S.sp['ESSAI-TISSU-ROUGE'].pfam[0] === 'Sous-vêtements' && S.sp['COQUES-ESSAI-80'].pfam[0] === 'Brassière' && /SN : 2 ; SN : 3/.test(S.sp['MAT-IMPRIMANTE-ESSAI'].decl), S.sp['MAT-IMPRIMANTE-ESSAI']);
     ok('fiche existante complétée (fournisseur vide), unité inchangée, désignation en MAJUSCULES', S.sp['ESS-FIL-A'].fourn === 'ZZCOATS' && S.mat['ESS-FIL-A'][2] === 'cône' && S.mat['ESS-FIL-A'][0] === 'FIL ESSAI A 5000M' && S.mat['ESS-DBL-1'][0] === 'VELCRO ESSAI' && S.sp['ESS-TIS-B'].fourn === 'FOURN1', S.mat['ESS-FIL-A']);
@@ -66,7 +73,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     ok('nouvelles catégories ajoutées aux paramètres', stkCats().indexOf('Produits de finition') >= 0 && stkCats().indexOf('Matériel') >= 0);
     const parc = store.tek_machines, nouv = Object.values(parc).filter(m => m.serie === 'NEW-777');
     ok('machines : nouvelle ajoutée au parc, presse complétée, existante inchangée', nouv.length === 1 && nouv[0].marque === 'ZZJUKI' && nouv[0].type === 'couture' && parc.mA.serie === 'LOT-9' && parc.mB.nom === 'Surjet essai' && Object.keys(parc).length === 4, parc);
-    let deux = ''; try { invAppliquer(A, {creer: true, qte: true}, 'essai', 'J1'); } catch (e) { deux = e.message; }
+    let deux = ''; try { invAppliquer(A, {creer: true, qte: true, pr: 'TEK-TREND'}, 'essai', 'J1'); } catch (e) { deux = e.message; }
     ok('même inventaire enregistré une seule fois', /déjà enregistré/.test(deux), deux);
     // feuille de comptage : rechargée → comparée et ajustée
     let grille = null; const sv = window.xlsxBuild, sf = window.saveFile; window.xlsxBuild = (sh) => { grille = sh[0].grid; return new Blob(['x']); }; window.saveFile = () => {};
@@ -97,11 +104,15 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     [...document.querySelectorAll('.s2-modale button')].find(x => /Confirmer/.test(x.textContent)).click();
     ok('comptage à l\'écran : TEK-TREND seul, seul l\'écart est régularisé (FC-ZZ 15000 → 5)', champs > 3 && !/ESS-TIS-B/.test(document.getElementById('view').innerText) && physParProp()['FC-ZZ']['TEK-TREND'] === 5 && physParProp()['MAT-CHAISE-ESSAI']['TEK-TREND'] === 10 && localStorage.getItem('gtm_inv_brouillon') === '{}', champs);
     // écrans
-    const ecr = {}; ui.invImp = {A: invAnalyser(tek), nom: 'essai', jeton: 'J2', f: ''};
-    [['inv', 'imp'], ['inv', 'hist'], ['mach'], ['maint']].forEach(([sec, vue]) => { ui.invVue = vue; stockAller(sec); ecr[sec + (vue || '')] = document.getElementById('view').innerText; });
-    ok('écran import : comparaison, compteurs, machines', /Comparaison · essai/.test(ecr.invimp) && /nouveaux articles/.test(ecr.invimp) && /Machines \(5\)/i.test(ecr.invimp) && /aucune quantité remplie/.test(ecr.invimp), (ecr.invimp.match(/Machines[^\n]*/g) || []).join(' / '));
+    const ecr = {}; ui.invImp = {A: invAnalyser(tek), nom: 'essai', jeton: 'J2', f: '', pr: ''}; ui.invVue = 'imp'; stockAller('inv');
+    ok('écran import : propriétaire demandé avant tout', /Quel inventaire/.test(document.getElementById('view').innerText) && !/Valider l'inventaire/.test(document.getElementById('view').innerText)); ui.invImp.pr = 'TEK-TREND';
+    [['inv', 'imp'], ['inv', 'hist'], ['mach']].forEach(([sec, vue]) => { ui.invVue = vue; stockAller(sec); ecr[sec + (vue || '')] = document.getElementById('view').innerText; });
+    ok('quantités jamais cochées d\'office', ui.invImp.opt && ui.invImp.opt.qte === false);
+    ok('écran import : comparaison, compteurs, machines', /Comparaison · TEK-TREND · essai/.test(ecr.invimp) && /nouveaux articles/.test(ecr.invimp) && /Machines \(5\)/i.test(ecr.invimp) && /aucune quantité remplie/.test(ecr.invimp), (ecr.invimp.match(/Machines[^\n]*/g) || []).join(' / '));
     ok('écran historique', /Historique des inventaires/.test(ecr.invhist) && /essai/.test(ecr.invhist));
     ok('écran machines et matériels', /Machines \(4\)/.test(ecr.mach) && /NEW-777/.test(ecr.mach) && /Matériels \(2\)/.test(ecr.mach) && /IMPRIMANTE ESSAI/.test(ecr.mach), ecr.mach.slice(0, 400));
+    ok('machines : deux états seulement, bouton marche / arrêt', /En marche/.test(ecr.mach) && /À l'arrêt/.test(ecr.mach) && !/En panne|En maintenance|En service/.test(ecr.mach) && /Remettre en marche/.test(ecr.mach));
+    ok('maintenance masquée du menu, écran et données conservés', !STK_SECS.some(s => s[0] === 'maint')); { const v = document.createElement('div'); document.body.appendChild(v); s2Maintenance(v); ecr.maint = v.innerText; v.remove(); }
     ok('écran maintenance : pannes et arrêt en cours par machine', /Surjet essai/.test(ecr.maint) && /Arrêtée/.test(ecr.maint), ecr.maint.slice(0, 300));
     return out;
   });
