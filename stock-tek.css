@@ -200,3 +200,10 @@ table.s2-t tr.s2-sel td{background:var(--s2-clair)}
 .s2-inv td small{display:block;color:var(--mut);font-size:11.5px;margin-top:2px;max-width:420px;white-space:normal}
 .s2-inv select{min-width:190px;max-width:280px;font-size:12.5px}
 .s2-inv-q{width:96px;text-align:right}
+/* fiabilisation du 23/12/2026 : éléments masqués, champ motif */
+.s2-ch[hidden],.s2-badge[hidden],#s2-attente[hidden]{display:none}
+.s2-modale-b .s2-motif{width:100%}
+#s2-attente{cursor:pointer}
+.xls-apercu td input[type=checkbox]{width:18px;height:18px;flex:none;margin:1px 0 0}
+.xls-apercu td label{justify-content:flex-start;text-align:left;font-weight:400}
+.s2-mach-e{display:flex;flex-wrap:wrap;gap:6px;align-items:center}

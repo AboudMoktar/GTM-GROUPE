@@ -1,6 +1,6 @@
 // GTM Groupe — Service Worker
 // Version : change à chaque publication (outil : node outils/version-fichiers.js --version).
-const CACHE_NAME = 'groupe-v445';
+const CACHE_NAME = 'groupe-v446';
 
 // Fichiers de l'application et leur empreinte (contenu), tenues à jour par outils/version-fichiers.js
 // (un test vérifie qu'elles correspondent aux fichiers). Tous mis en cache à l'installation, pour que
@@ -8,14 +8,14 @@ const CACHE_NAME = 'groupe-v445';
 // changé sont téléchargés ; les autres sont recopiés depuis la version précédente (audit du 15/12/2026 : avant,
 // chaque version faisait retélécharger les 107 fichiers, environ 4 Mo, sur chaque appareil).
 const FICHIERS = {
-  './': 'f1b9e68d60b1',
-  './index.html': 'f1b9e68d60b1',
+  './': 'a0d5317c5d3d',
+  './index.html': 'a0d5317c5d3d',
   './manifest.json': '242e3226ac83',
   './mgt-crm-app.html': 'fe08ef109e7c',
   './mgt-pdf-jspdf.js': 'abf9c35c118f',
   './mgt-pdf-autotable.js': '9b2afafc7bb0',
   './liste-choix.js': '8875f7a94ec6',
-  './suivi-commandes.html': '2c79b7a3f1fa',
+  './suivi-commandes.html': 'b0e259c96b00',
   './vendor/xlsx.full.min.js': 'cc015130aa85',
   './icon-192.png': 'b65bab5d7045',
   './icon-512.png': '50236579953f',
@@ -33,13 +33,13 @@ const FICHIERS = {
   './logo-tek.png': '1054f2a4838d',
   './logo-gadh.png': '23974c06fadb',
   './firebase-config.js': '5e046b2302ea',
-  './roles-config.js': '495c4dc6f07f',
+  './roles-config.js': 'ea75868709c5',
   './affichage-module.js': '5126d322ee44',
-  './suivi-exports.js': 'a6f59bf208ea',
+  './suivi-exports.js': 'c024bcc8f118',
   './suivi-pilotage.js': '106c3735d42a',
-  './stock-tek.js': '1a6a63307f48',
-  './stock-tek.css': '9e6f86b1203e',
-  './stock-docs.js': '13ca306ae579',
+  './stock-tek.js': 'e25235c5d676',
+  './stock-tek.css': 'c4d3729e76d2',
+  './stock-docs.js': '82d1fc21ce9c',
   './logo-tek.jpg': '2e940329f287',
   './ordre-modeles.js': '55ec6e55c7cf',
   './suivi-fusion.js': '9e397a254eb2',
@@ -51,7 +51,7 @@ const FICHIERS = {
   './prod-module.js': '2144a06eec61',
   './commandes-module.js': '7466d1f56028',
   './groupe-module.js': '1c55cbc61db4',
-  './suivi-module.js': 'dbb52ed9ff49',
+  './suivi-module.js': '32ceb1e37d27',
   './assistant-reponses.js': '63ddd41c96da',
   './assistant-ia-module.js': 'c43c9d42bb4c',
   './pointeuse-module.js': '2798f5b1afb3',
@@ -105,7 +105,7 @@ const FICHIERS = {
   './nav-historique-module.js': '9f3bcba38692',
   './tek-dashboard-module.js': 'bb2a3439ce8e',
   './gadh-dashboard-module.js': '75aabc388e0a',
-  './hors-ligne-module.js': '4ed3d0093acb',
+  './hors-ligne-module.js': '347a348905e2',
   './transfert-rendement-module.js': '310a7c74b4b0',
   './roles-interface.js': '30d9ad408c91',
   './charte.css': '75f7e57af671',
@@ -116,7 +116,7 @@ const FICHIERS = {
   './suivi-refonte.css': 'ec89f85dec91',
   './app/principal-01.js': '9e13a61908f1',
   './suivi-cmd/suivi-01.js': 'a10b4b67667a',
-  './suivi-cmd/suivi-02.js': '8682f417f2e1',
+  './suivi-cmd/suivi-02.js': '95ddd72b46e2',
   './mgt-crm/mgt-v471-a7-tete.js': 'c4ebbbfa38e8',
   './mgt-crm/crm-02.js': 'dfc8e954c89a',
   './mgt-crm/crm-03.js': 'b76949feec5f',
@@ -196,7 +196,8 @@ const FICHIERS = {
   './mgt-crm/mgt-v471-a4-js.js': '145fd9425dc4',
   './mgt-crm/mgt-v471-a3-js.js': 'd8df6383dcfa',
   './mgt-crm/mgt-v471-a6-js.js': '9f099ee9da7e',
-  './stock-inventaire.js': 'bb9a88f0d7a1'
+  './stock-inventaire.js': 'b54e5c906e8c',
+  './fusion-donnees.js': 'a7a30829b210'
 };
 const APP_SHELL = Object.keys(FICHIERS);
 const MANIFESTE = './__fichiers-installes.json';

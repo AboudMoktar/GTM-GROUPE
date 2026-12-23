@@ -512,9 +512,8 @@ function s2Machines(v){
   rq.className = "s2-mach-q"; row.appendChild(el("label", {class:"s2-rech"}, rq)); c.appendChild(row);
   var L = M.liste.filter(function(m){ var x = parc[m.id] || {}; return !q || invNorm([m.nom, m.marque, m.serie, x.num].join(" ")).indexOf(q) >= 0; })
     .sort(function(a, b){ var na = +((parc[a.id] || {}).num) || 1e9, nb = +((parc[b.id] || {}).num) || 1e9; return na - nb || (a.nom < b.nom ? -1 : 1); });
-  c.appendChild(L.length ? tableS2([["Désignation"], ["Référence"], ["État"], [""]], L.map(function(m){ var x = parc[m.id] || {};
-    return el("tr", null, tdS2(el("b", {text:m.nom})), tdS2(m.serie || "—"), tdS2(badgeS2(m.etat === "service" ? "En marche" : "À l'arrêt", m.etat === "service" ? "ok" : "bad")),
-      tdS2(lectureSeule() || m.etat === "hors" ? null : el("button", {class:"btn small sec", text:m.etat === "service" ? "Mettre à l'arrêt" : "Remettre en marche", onclick:function(){ machineBasculer(m); }}))); })) : videS2(M.liste.length ? "Aucune machine pour cette recherche." : "Aucune machine enregistrée pour TEK-TREND : importez l'inventaire (Inventaires) ou ajoutez-les dans Machines et arrêts."));
+  c.appendChild(L.length ? tableS2([["Désignation"], ["Référence"], ["État"]], L.map(function(m){ var x = parc[m.id] || {};
+    return el("tr", null, tdS2(el("b", {text:m.nom})), tdS2(m.serie || "—"), tdS2(el("span", {class:"s2-mach-e"}, badgeS2(m.etat === "service" ? "En marche" : "À l'arrêt", m.etat === "service" ? "ok" : "bad"), lectureSeule() || m.etat === "hors" ? null : el("button", {class:"btn small sec", text:m.etat === "service" ? "Mettre à l'arrêt" : "Remettre en marche", onclick:function(){ machineBasculer(m); }})))); })) : videS2(M.liste.length ? "Aucune machine pour cette recherche." : "Aucune machine enregistrée pour TEK-TREND : importez l'inventaire (Inventaires) ou ajoutez-les dans Machines et arrêts."));
   c.appendChild(el("p", {class:"mut", text:"Mêmes machines que le module « Machines et arrêts » : les autres informations déjà saisies y sont conservées."}));
   v.appendChild(c);
   var Lm = stockLignes().filter(function(l){ return l.cat === INV_CAT_MAT; }), m2 = carteS2("Matériels (" + Lm.length + ")", "boite");
