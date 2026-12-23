@@ -406,6 +406,11 @@ function hlEcrire(chemin, valeur, ref){
     }
     hlNoterServeur(ref.cle, ref.sous, valeur);
     if(res && res.hlFusion !== undefined) hlFinFusion(ref.cle, envoyee, valeur);
+    // Stock (23/12/2026) : les mouvements d'un autre appareil reçus pendant l'attente n'étaient pas repris (la version locale restait
+    // affichée jusqu'à la modification suivante). Une fois tout confirmé, la version complète du serveur est affichée.
+    if(ref.sous && /^stk_/.test(ref.cle) && hlEstCarte(hlServeur[ref.cle]) && !Object.values(hlBoite()).some(e => e.cle === ref.cle) && hlTexteCanon(hlServeur[ref.cle]) !== hlTexteCanon(getJSON(ref.cle, null))){
+      hlAppliquerLocal(ref.cle, null, hlServeur[ref.cle]); if(typeof onFirebaseData === 'function') onFirebaseData();
+    }
     hlMajBadge();
   }).catch(function(err){
     console.error('Erreur de synchronisation Firebase :', err);

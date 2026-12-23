@@ -2178,20 +2178,33 @@ function cfListe(){ return Object.keys(S.cf).map(function(k){ return S.cf[k]; })
 /* réservations (29/11/2026) : opération distincte de la sortie (mouvements « V », + réserve, − libère, sans effet sur le stock physique).
    Réservé d'une commande = réservations − sorties nettes déjà faites (jamais négatif) ; rien pour une commande clôturée (suivi ou stock). */
 function lotStockOuvert(lot){ var L = S.lots[lot] || {}; return lotReady(lot) && !L.closed && !L.stkClos; }
+/* réservé brut d'une commande, mouvement par mouvement dans l'ordre : une sortie consomme la réservation déjà faite, un retour la
+   rétablit, une libération la retire. (Avant le 23/12/2026, les sorties faites AVANT la réservation en étaient aussi déduites.) */
+function reservesBrutes(lot){
+  var l = mvListe().filter(function(m){ return m.lot === lot && (m.t === "V" || m.t === "S" || m.t === "R"); }), res = {}, cons = {};
+  if (!l.some(function(m){ return m.t === "V"; })) return res;
+  l.sort(function(a, b){ return (a.ts || Date.parse(a.d) || 0) - (b.ts || Date.parse(b.d) || 0); }).forEach(function(m){
+    var r = m.ref, q = m.t === "R" ? -m.q : m.q, x = res[r] || 0, c = cons[r] || 0, k;
+    if (m.t === "V"){ x = Math.max(0, r4(x + q)); if (!x) c = 0; }
+    else if (q > 0){ k = Math.min(x, q); x = r4(x - k); c = r4(c + k); }
+    else { k = Math.min(c, -q); x = r4(x + k); c = r4(c - k); }
+    res[r] = x; cons[r] = c;
+  });
+  return res;
+}
 function reservesLot(lot){
-  var v = {}, o = {}; if (!lotStockOuvert(lot)) return o;
-  mvListe().forEach(function(m){ if (m.t === "V" && m.lot === lot) v[m.ref] = r4((v[m.ref] || 0) + m.q); });
-  if (!Object.keys(v).length) return o;
+  var o = {}; if (!lotStockOuvert(lot)) return o;
+  var v = reservesBrutes(lot), refs = Object.keys(v).filter(function(r){ return v[r] > 0; }); if (!refs.length) return o;
   /* jamais plus que ce que la commande doit encore sortir : une commande réduite libère d'elle-même le surplus (23/12/2026) */
   var s = sortiesLot(lot), b = besoinsMatieres(lot);
-  Object.keys(v).forEach(function(ref){ var so = Math.max(0, (s[ref] || {}).tot || 0), r = r4(Math.min(v[ref] - so, ((b[ref] || {}).tot || 0) - so)); if (r > 0) o[ref] = r; });
+  refs.forEach(function(ref){ var r = r4(Math.min(v[ref], ((b[ref] || {}).tot || 0) - Math.max(0, (s[ref] || {}).tot || 0))); if (r > 0) o[ref] = r; });
   return o;
 }
 /* réservations inscrites au-delà du besoin restant (commande réduite) : à libérer dans l'historique */
 function surplusReserve(lot){
-  var v = {}, o = {}, s = sortiesLot(lot), rl = reservesLot(lot); if (!lotStockOuvert(lot)) return o;
-  mvListe().forEach(function(m){ if (m.t === "V" && m.lot === lot) v[m.ref] = r4((v[m.ref] || 0) + m.q); });
-  Object.keys(v).forEach(function(ref){ var x = r4(v[ref] - Math.max(0, (s[ref] || {}).tot || 0) - (rl[ref] || 0)); if (x > 0.005 && v[ref] > 0) o[ref] = x; }); return o;
+  var o = {}; if (!lotStockOuvert(lot)) return o;
+  var v = reservesBrutes(lot), rl = reservesLot(lot);
+  Object.keys(v).forEach(function(ref){ var x = r4(v[ref] - (rl[ref] || 0)); if (x > 0.005) o[ref] = x; }); return o;
 }
 function ajusterReservations(lot, jeton){
   var x = surplusReserve(lot), refs = Object.keys(x); if (!refs.length) throw new Error("Les réservations correspondent déjà au besoin.");

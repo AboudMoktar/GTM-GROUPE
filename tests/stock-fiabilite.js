@@ -53,6 +53,8 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     const jt = j(); enregistrerSortie('S', 'ZK1', 'EMB', '2026-12-05', '', '', {'ZP-PACK': 100}, false, jt);
     x = non(() => enregistrerSortie('S', 'ZK1', 'EMB', '2026-12-05', '', '', {'ZP-PACK': 100}, false, jt)); T(5, 'Même sortie envoyée deux fois', 'refusée, stock 50', x + ' ; stock ' + ph('ZP-PACK', 'PERCKO'), refuse(x) && ph('ZP-PACK', 'PERCKO') === 50);
     x = non(() => enregistrerSortie('S', 'ZK1', 'EMB', '2026-12-05', '', '', {'ZP-PACK': 10}, false, j())); T(5, 'Nouvelle sortie alors que le besoin est déjà servi, sans motif', 'refusée', x, refuse(x) && /dépasse le besoin/.test(x));
+    const jt2 = j(), dbl = () => enregistrerSortie('S', 'ZK1', 'EMB', '2026-12-05', '', 'packs abîmés', {'ZP-PACK': 10}, false, jt2); dbl(); x = non(dbl);
+    T(5, 'Double appui sur « Valider » (même opération, stock suffisant)', 'une seule écriture, stock 40', x + ' ; stock ' + ph('ZP-PACK', 'PERCKO'), /Déjà enregistré/.test(x) && ph('ZP-PACK', 'PERCKO') === 40); annulerMouvement(jt2 + '-0', 'essai');
     cmd('ZK2', {M: 15}); x = refusMouvement({t: 'S', st: 'autre', ref: 'ZP-PACK', q: 5, pr: 'PERCKO', d: today(), motif: 'x'}); T(5, 'Sortie libre d\'une matière attendue par une commande', 'refusée', x, /Sortie pour une commande/.test(x));
     x = non(() => enregistrerReception('', '2026-12-02', 'BL1', {'ZP-PACK': 150}, j())); T(5, 'Même bon de livraison saisi deux fois', 'refusé', x, refuse(x));
     // 6 — retour
@@ -70,7 +72,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     // 8 — clôture
     enregistrerSortie('S', 'ZK1', 'CONF', '2026-12-07', '', '', {'ZP-VELCRO': 50}, false, j()); cloturerStockLot('ZK1', true, j());
     x = non(() => enregistrerSortie('S', 'ZK1', 'CONF', '2026-12-08', '', 'x', {'ZP-VELCRO': 1}, false, j())); T(8, 'Sortie après clôture', 'refusée', x, refuse(x) && /clôturée/.test(x));
-    const sC = mvListe().find(m => m.t === 'S' && m.lot === 'ZK1' && m.ref === 'ZP-VELCRO' && !mvAnnule(m.id)); x = non(() => annulerMouvement(sC.id, 'x')); T(8, 'Annuler une sortie d\'une commande clôturée', 'refusé', x, refuse(x));
+    const sC = mvListe().find(m => m.t === 'S' && m.lot === 'ZK1' && m.ref === 'ZP-VELCRO' && !m.corr && !mvAnnule(m.id)); x = non(() => annulerMouvement(sC.id, 'x')); T(8, 'Annuler une sortie d\'une commande clôturée', 'refusé', x, refuse(x) && /clôturée/.test(x));
     x = non(() => rouvrirStockLot('ZK1', '')); T(8, 'Réouverture sans motif', 'refusée', x, refuse(x));
     rouvrirStockLot('ZK1', 'complément oublié'); const h = S.lots.ZK1.stkClosHist[0];
     T(8, 'Réouverture motivée : date, motif et anciennes valeurs gardés', {ouvert: true, motif: 'complément oublié', conso: 50}, {ouvert: lotStockOuvert('ZK1'), motif: h.rouvert.motif, conso: h.lignes['ZP-VELCRO'].conso}); cloturerStockLot('ZK1', true, j());
@@ -83,6 +85,8 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     S.mv.zq2 = {id: 'zq2', t: 'Q', ref: 'ZP-PACK', q: 120, d: '2026-12-08', pr: 'PERCKO', ts: 3}; cmd('ZK3', {M: 45}); reserverLot('ZK3', j(), false);
     T(9, 'Réservation hors quarantaine (150 − 120 − 25 réservés = 5)', 5, reservesLot('ZK3')['ZP-PACK']); delete S.mv.zq2;
     reserverLot('ZK3', j(), true); reserverLot('ZK2', j(), true); T(9, 'Libération', 0, reservesTotales()['ZP-PACK'] || 0); delete S.lots.ZK3; S.lines = S.lines.filter(l => l.lot !== 'ZK3');
+    cmd('ZK7', {M: 95}); enregistrerSortie('S', 'ZK7', 'EMB', today(), '', '', {'ZP-PACK': 40}, false, j()); reserverLot('ZK7', j(), false); const r7 = [reservesLot('ZK7')['ZP-PACK']]; const js7 = j(); enregistrerSortie('S', 'ZK7', 'EMB', today(), '', '', {'ZP-PACK': 25}, false, js7); r7.push(reservesLot('ZK7')['ZP-PACK']); annulerMouvement(js7 + '-0', 'x'); r7.push(reservesLot('ZK7')['ZP-PACK']);
+    T(9, 'Réservation faite après une première sortie de 40 : reste 60 ; sortie de 25 → 35 ; annulée → 60', [60, 35, 60], r7); reserverLot('ZK7', j(), true); mvListe().filter(m => m.lot === 'ZK7' && m.t === 'S' && !m.corr && !mvAnnule(m.id)).forEach(m => annulerMouvement(m.id, 'x')); delete S.lots.ZK7; S.lines = S.lines.filter(l => l.lot !== 'ZK7');
     // 10 — taille à 0
     cmd('ZK4', {S: 30, M: 0}); T(10, 'Taille M à 0 : ni pièce à couper ni marge', {M: 0, S: 35, pack: 35}, {M: cutQty(0, 'ZZMOD', 'ZK4'), S: cutQty(30, 'ZZMOD', 'ZK4'), pack: bes('ZK4', 'ZP-PACK')});
     S.lines.push({id: 'ZK4X', lot: 'ZK4', year: 2026, client: 'NEOLYS', model: 'ZZMOD', lib: 'ZZ MODELE', size: 'XXXL', qty: 10, cc: 0});
