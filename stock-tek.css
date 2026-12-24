@@ -265,3 +265,5 @@ html.vue-stock .tbx,html.vue-stock .tbx td,html.vue-stock .tbx td *{text-transfo
 .cmd-det>summary{cursor:pointer;font-weight:600;padding:4px 0}
 .tbx-cmd td small{display:block;font-size:10px;color:var(--mut)}.tbx-cmd input.s2-inv-q{width:84px;min-width:84px;text-align:right;border-color:#9db4cf;background:#fff}
 .tbx-cmd tbody tr:not(.tbx-pr):not(.tbx-sec):not(.tbx-sub) td:first-child{white-space:normal;min-width:120px;max-width:170px}
+/* consommation par modèle (stock-conso.js) */
+.conso-s{display:block;color:var(--mut)}.conso-m{border-bottom:1px solid var(--line);padding:8px 0}.conso-m>summary{cursor:pointer}.conso-c{padding:6px 0 0 12px}

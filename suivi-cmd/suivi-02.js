@@ -1902,7 +1902,7 @@ var DEF_BOM = (function(){
   var l = [["ADH-VIX1711C-175", "*", 0, "GADH", "ca"], ["TIS-MONOSTRECH-NOIR", "*", 0.05, "CONF"], ["ACC-ATTACHE-NOIR", "*", 2, "CONF"]];
   return {"PHARMA_HOMME COL V NOIR": l, "PHARMA_FEMME COL V NOIR": l, "PHARMA_FEMME COL ROND NOIR": l};
 })();
-function etapeNom(e){ var E = typeof etapesSortie === "function" ? etapesSortie() : ETAPES_MAT; for (var i = 0; i < E.length; i++) if (E[i][0] === e) return E[i][1]; return e || ""; }
+function etapeNom(e){ var E = typeof etapesSortie === "function" ? etapesSortie() : ETAPES_MAT; for (var i = 0; i < E.length; i++) if (E[i][0] === e) return E[i][1]; return e === "AUTRE" ? "Autres pièces de tissu (brassière)" : e || ""; }
 function slugRef(s){ return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, ""); }
 /* chaque tissu de la nomenclature de coupe a une référence article */
 function assurerTissus(){
@@ -1970,7 +1970,7 @@ function besoinsMatieres(lot){
       add(b.ref, hg && b.et === "GADH" ? "CONF" : b.et, q);   /* assemblage chez TEK-TREND */
     });
     /* brassière : 0,6 m de tissu au total par pièce, dont la coupe MMGT (22/11/2026) */
-    if (estBra(r) && refT && r.cut * BRA_TISSU_PC > tis) add(refT, "AUTRE", r.cut * BRA_TISSU_PC - tis);
+    if (estBra(r) && refT && r.cut) add(refT, "AUTRE", r.cut * braReste(bomLignes(r.lib, r.size, lot), tis / r.cut));
   });
   Object.keys(o).forEach(function(k){ var x = o[k]; Object.keys(x).forEach(function(e){ x[e] = rU(k, x[e]); }); });
   return o;
@@ -1990,7 +1990,7 @@ function besoinsDetail(lot){
     if (r.needColle && r.cut) add(REF_COLLE_LEG, "GADH", r.lib, r.size, r.cut, r.needColle / r.cut);
     var hg = horsGadh(r), tis = 0, refT = "";
     bomLignes(r.lib, r.size, lot).forEach(function(b){ var cu = b.lien === "ca" ? r.ca : b.lien === "cc" ? r.cc : b.q; if (estBra(r) && b.ref === BRA_TISSU){ tis += cu; refT = b.ref; } add(b.ref, hg && b.et === "GADH" ? "CONF" : b.et, r.lib, r.size, r.cut, cu); });
-    if (estBra(r) && refT && BRA_TISSU_PC > tis) add(refT, "AUTRE", r.lib, r.size, r.cut, BRA_TISSU_PC - tis);
+    if (estBra(r) && refT) add(refT, "AUTRE", r.lib, r.size, r.cut, braReste(bomLignes(r.lib, r.size, lot), tis));
   });
   return o;
 }
@@ -2703,7 +2703,7 @@ function stockCompletToutCocher(A){ A.lignes.forEach(function(l){ if (l.st !== "
 function stockCompletCard(){
   var c = el("div", {class:"card"}, el("h2", {text:"Tout le stock par fichier Excel"}));
   var f = el("input", {type:"file", accept:".xlsx", id:"fStockComplet"}); f.hidden = true;
-  f.addEventListener("change", function(){ if (!f.files.length) return; var nomF = f.files[0].name; readWorkbook(f.files[0]).then(function(sh){ ui.xls = {A:stockCompletAnalyser(sh, nomF), jeton:nid("X"), f:"", motif:"Import Excel"}; render(true); }).catch(function(e){ toast(e.message); }); });
+  f.addEventListener("change", function(){ if (!f.files.length) return; var nomF = f.files[0].name; readWorkbook(f.files[0]).then(function(sh){ if (estFichierConso(sh)){ consoOuvrir(sh, nomF); render(); return; } ui.xls = {A:stockCompletAnalyser(sh, nomF), jeton:nid("X"), f:"", motif:"Import Excel"}; render(true); }).catch(function(e){ toast(e.message); }); });
   var lec = lectureSeule(), nz = razLignes().length, raz = razDerniere(), et = function(n, t, s, b){ return el("div", {class:"cmd-et"}, el("b", {class:"cmd-num", text:n}), el("div", null, el("b", {text:t}), el("small", {text:s})), b); };
   c.appendChild(f);
   if (!lec) c.appendChild(et("1", "Mettre tout le stock à zéro", nz ? nz + " article(s) n'affichent pas 0. À faire une seule fois, avant le stock de départ." : "✔ Tout est à zéro.", nz ? el("button", {class:"btn small sec", text:"Mettre à zéro…", onclick:function(){
@@ -3547,7 +3547,7 @@ function ficheBraDonnees(lot){
     var pm = parMod[m] || (parMod[m] = {cmd:0, prod:0}); pm.cmd += l.qty; pm.prod += c;
     var tis = 0;
     bomLignes(l.lib, l.size).forEach(function(b){ var q = c * b.q; if (b.ref === BRA_TISSU) tis += q; if (!(b.ref in besoin)) ordre.push(b.ref); besoin[b.ref] = (besoin[b.ref] || 0) + q; });
-    var tot = c * BRA_TISSU_PC; if (tot > tis){ if (!(BRA_TISSU in besoin)) ordre.unshift(BRA_TISSU); besoin[BRA_TISSU] = (besoin[BRA_TISSU] || 0) + tot - tis; }
+    var tot = tis + (c ? c * braReste(bomLignes(l.lib, l.size), tis / c) : 0); if (tot > tis){ if (!(BRA_TISSU in besoin)) ordre.unshift(BRA_TISSU); besoin[BRA_TISSU] = (besoin[BRA_TISSU] || 0) + tot - tis; }
   });
   var reel = stockDispo() ? sortiesLot(lot) : null;
   var rows = ordre.map(function(r){ return {ref:r, des:artNom(r), u:artUnite(r), besoin:r2(besoin[r]), reel:reel ? r2((reel[r] || {}).tot || 0) : null}; });
@@ -3565,7 +3565,7 @@ function ficheBraGrid(lot){
   var r = 4;
   function bq(mod, size, ref){ var x = bomLignes("BRASSIÈRE " + mod, size).filter(function(b){ return b.ref === ref; })[0]; return x ? x.q : null; }
   function ligne(lab, u, vals, st){ gset(g, r, 0, lab, st || LB); gset(g, r, 1, u, C); vals.forEach(function(v, i){ gset(g, r, 2 + i, v === null || v === undefined ? "" : v, V); }); g.rows[r].h = 16; r++; }
-  ligne("Renew Cult Noir (total par pièce)", "ML", MOD.map(function(){ return BRA_TISSU_PC; }));
+  ligne("Renew Cult Noir (total par pièce)", "ML", MOD.map(function(m){ var L = bomLignes("BRASSIÈRE " + m, "M"), t = L.filter(function(b){ return b.ref === BRA_TISSU; }).reduce(function(s, b){ return s + b.q; }, 0); return L.length ? r5(t + braReste(L, t)) : BRA_TISSU_PC; }));
   ligne("Renew Cult Noir — coupe MMGT", "ML", MOD.map(function(m){ var q = bq(m, "M", BRA_TISSU); return q === null ? null : String(q).replace(".", ","); }), L);
   TZ.forEach(function(z, i){ ligne(i ? "" : "Agrafe (cm)", z, MOD.map(function(m){ var q = bq(m, z, "ACC-AGRAFE"); return q === null ? null : Math.round(q * 1000) / 10; })); });
   ligne("LAMINETTE GOMME 0,5*6MM S004", "kg", MOD.map(function(m){ var q = bq(m, "M", "ACC-LAMINETTE-GOMME-0-5-6MM-S004"); return q ? "10 kg / " + fmt(Math.round(10 / q / 10) * 10) + " pcs" : null; }));
