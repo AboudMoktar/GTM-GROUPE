@@ -18,7 +18,7 @@
    ===================================================================== */
 var STOCK_VUE = /[?&]vue=stock\b/.test(location.search);
 var STK_SECS = [["tb", "Tableau de bord"], ["art", "Articles"], ["etat", "État du stock"], ["mv", "Mouvements"], ["rec", "Réceptions"], ["sor", "Sorties"],
-  ["inv", "Inventaires"], ["prod", "Stock production"], ["mach", "Machines et matériels"], ["rap", "Rapports"], ["par", "Paramètres"]];
+  ["inv", "Inventaires"], ["prod", "Commandes"], ["mach", "Machines et matériels"], ["rap", "Rapports"], ["par", "Paramètres"]];
 /* « Maintenance » (s2Maintenance) est masquée depuis le 23/12/2026 : écran et données conservés, simplement plus proposés */
 var STK_UNITES = ["pièce", "m", "kg", "g", "bobine", "cône", "rouleau", "boîte", "carton", "paire", "litre"];
 var STK_CATS_DEF = ["Fil", "Élastique", "Bouton pression", "Pièce de rechange", "Consommable"];
@@ -51,6 +51,7 @@ function indispoParProp(){ var o = {}; mvListe().forEach(function(m){ if (m.t !=
 /* une ligne par article et par propriétaire ayant du stock ou des besoins */
 function stockLignes(){
   var E = etatStock(), pp = physParProp(), ind = indispoParProp(), out = [], jc = {}; mvListe().forEach(function(m){ if ((m.t === "E" || m.t === "A") && !m.corr) jc[m.ref] = 1; });
+  Object.keys(S.scfg || {}).forEach(function(k){ var x = S.scfg[k]; if (x && x.type === "inventaire") (x.refs || []).forEach(function(r){ jc[r] = 1; }); });   /* comptés sans écart */
   E.arts.forEach(function(a){
     if (!S.mat[a.ref] && !a.phys) return;
     var props = Object.keys(pp[a.ref] || {}).filter(function(p){ return pp[a.ref][p]; }), def = propDe(a.ref);
@@ -168,10 +169,8 @@ function s2Tableau(v){
     k.classList.add("s2-kpis-sec");
   }
   v.appendChild(k);
-  var nj = L.filter(function(l){ return l.actif && l.jamais; }).length; if (nj) v.appendChild(el("div", {class:"msg"}, nj + " article(s) jamais comptés : leur stock réel n'est pas encore connu. ", lectureSeule() ? null : el("button", {class:"btn small sec", text:"Compter maintenant", onclick:function(){ ui.invVue = "compter"; stockAller("inv"); }})));
   var inc = []; lotsActifs().filter(lotStockOuvert).forEach(function(lot){ var t = taillesInconnues(lot); if (t.length) inc.push(lot + " : " + t.join(", ")); });
-  var sansP = Object.keys(S.mat).filter(function(r){ return stkActif(r) && !propDefini(r); }).length;
-  if (sansP) v.appendChild(el("div", {class:"msg"}, sansP + " article(s) dont le propriétaire est proposé mais pas encore enregistré. ", lectureSeule() ? null : el("button", {class:"btn small sec", text:"Vérifier et enregistrer", onclick:function(){ stockAller("art"); }})));
+  s2Demarrage(v);
   if (inc.length) v.appendChild(el("div", {class:"msg err", text:"Taille(s) absente(s) de la nomenclature, matières non calculées. " + inc.join(" · ")}));
 
   var g1 = el("div", {class:"s2-grille2"});
@@ -488,7 +487,7 @@ function s2Receptions(v){
 }
 function s2Sorties(v){
   if (ui.s2Form){ s2Saisie(v, ui.s2Form); return; }
-  var E = etatStock(), z = el("div", {class:"s2-ancien"}); stkSorties(z, E); v.appendChild(z);
+  var E = etatStock(), z = el("div", {class:"s2-ancien"}); stkSorties(z, E); v.appendChild(el("div", {class:"msg cmd-msg"}, el("span", {text:"Consommation d'une commande : tout se fait en une fois dans l'onglet Commandes."}), el("button", {class:"btn small", text:"Ouvrir", onclick:function(){ stockAller("prod"); }}))); v.appendChild(z);
   var c = carteS2("Autres sorties et dernières sorties", "doc", lectureSeule() ? null : el("span", {class:"s2-act"}, el("button", {class:"btn small", text:"+ Sortie hors commande", onclick:function(){ ui.s2Form = "S"; render(); }}), el("button", {class:"btn small sec", text:"Mise au rebut", onclick:function(){ ui.s2Form = "P"; render(); }})));
   var rec = mvListe().filter(function(m){ return m.t === "S" || m.t === "P"; }).sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : (b.ts || 0) - (a.ts || 0); }).slice(0, 12);
   c.appendChild(el("p", {class:"mut", text:"Sorties hors commande : consommables, maintenance, rebut, autre motif (obligatoire). Les matières d'une commande sortent uniquement ci-dessus."}));
@@ -512,8 +511,9 @@ function besoinsCommande(lot){
   return out.sort(function(a, c){ return stkCats().indexOf(art(a.ref).fam) - stkCats().indexOf(art(c.ref).fam) || (a.des < c.des ? -1 : 1); });
 }
 function cuTxt(l){ return l.cuMin === l.cuMax ? fmt(l.cuMin, 3) : fmt(l.cuMin, 3) + " – " + fmt(l.cuMax, 3); }
-function s2Production(v){
-  var tous = sortedUnique(S.lines.map(function(l){ return l.lot; })).filter(lotReady), actifs = lotsActifs();
+/* écran détaillé, sous « Détails et autres actions » (écran principal : stock-commande.js) */
+function s2ProductionDetail(v){
+  var tous = sortedUnique(S.lines.map(function(l){ return l.lot; })).filter(lotReady).filter(function(l){ return !lotAvantStock(l); }), actifs = lotsActifs().filter(lotStockOuvert);
   var c = carteS2("Besoins en matières par commande", "doc");
   if (!tous.length){ c.appendChild(videS2("Aucune commande validée.")); v.appendChild(c); return; }
   var lot = ui.s2Lot && tous.indexOf(ui.s2Lot) >= 0 ? ui.s2Lot : (actifs[0] || tous[tous.length - 1]), L = S.lots[lot] || {}, E = etatStock();
@@ -635,12 +635,14 @@ function s2Parametres(v){
   var et0 = (cfg.etapes || []).map(function(e){ return e[1]; }), taE = el("textarea", {rows:"4"}); taE.value = et0.join("\n");
   var bEt = el("label", {class:"s2-ch"}, el("span", {text:"Étapes de sortie ajoutées"}), taE, el("small", {text:"une par ligne, en plus de : " + ETAPES_MAT.map(function(e){ return e[1]; }).join(", ")}));
   var bC = bloc("Catégories ajoutées", "cats", STK_CATS_DEF, "une par ligne ; Tissu, Colle, Accessoire et Packaging existent toujours"), bU = bloc("Unités ajoutées", "unites", [], "une par ligne, en plus de : " + STK_UNITES.join(", ")), bE = bloc("Emplacements", "emps", [], "une par ligne (ex. Magasin A, Rayon 2, Atelier coupe)");
+  var an = +today().slice(0, 4), md = [["0", "toutes les commandes"]], sd; for (var y = an - 1; y <= an + 1; y++) for (var mo = 1; mo <= 12; mo++){ var kd = y + String(mo).padStart(2, "0"); md.push([kd, "la commande de " + moisTxt(kd)]); }
+  sd = sel(md, stkDebut() || "0"); c.appendChild(el("label", {class:"s2-ch"}, el("span", {text:"Gérer le stock à partir de"}), sd, el("small", {text:"les commandes d'avant sont considérées consommées ; elles ne changent pas dans le suivi"})));
   c.appendChild(el("div", {class:"s2-champs"}, bC, bU, bE, bEt));
   if (!lectureSeule()) c.appendChild(el("div", {class:"actions s2-pied-f"}, el("button", {class:"btn", text:"✔ Enregistrer les paramètres", onclick:function(){
     var lire = function(b){ return sortedUniqueKeep(b.querySelector("textarea").value.split(/\n/).map(cleanTxt).filter(Boolean)); };
     var anc = {}; (cfg.etapes || []).forEach(function(e){ anc[e[1]] = e[0]; });
     var etapes = lire(bEt).map(function(n){ return [anc[n] || "X-" + slugRef(n).slice(0, 20), n]; });
-    commit(function(){ stkEcrireCfg({cats:lire(bC), unites:lire(bU), emps:lire(bE), etapes:etapes, maj:today(), u:utilisateur()}); }, "Paramètres enregistrés");
+    commit(function(){ stkEcrireCfg({cats:lire(bC), unites:lire(bU), emps:lire(bE), etapes:etapes, debut:sd.value, maj:today(), u:utilisateur()}); }, "Paramètres enregistrés");
   }})));
   v.appendChild(c);
 }

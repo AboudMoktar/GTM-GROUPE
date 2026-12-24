@@ -297,6 +297,7 @@ function invAppliquer(A, opt, nomFichier, jeton){
       var th = ((pp[ref] || {})[l.pr]) || 0, ec = rU(ref, l.qArt - th), iv = Math.max(0, (indispoParProp()[ref] || {})[l.pr] || 0);
       if (l.qArt < iv) throw new Error(artNom(ref) + " : compté inférieur à la quarantaine (" + fq(ref, iv) + "). Libérez-la d'abord.");
       if (ec) mvLigne("A", ref, ec, {pr:l.pr}, "Inventaire (compté " + fq(ref, l.qArt) + ", théorique " + fq(ref, th) + ")");
+      (R.refs = R.refs || []).push(ref);
     }
   });
   if (nouvCats.length){ var c = JSON.parse(JSON.stringify(scfg())); c.cats = sortedUniqueKeep((c.cats && c.cats.length ? c.cats : STK_CATS_DEF).concat(nouvCats)); stkEcrireCfg(c); }
@@ -310,7 +311,7 @@ function invAppliquer(A, opt, nomFichier, jeton){
     });
     if (R.machAj || R.machMaj){ var okM = false; try { okM = window.parent.setJSON("tek_machines", parc) !== false; } catch (e) { okM = false; } if (!okM) throw new Error("Parc machines : enregistrement impossible (données pas encore chargées ou droits insuffisants). Les articles sont enregistrés ; relancez l'import pour les machines."); }
   }
-  stkEcrire("scfg", "inv-" + jeton, {type:"inventaire", pr:opt.pr, ts:Date.now(), d:d, u:u, fichier:nomFichier, crees:R.crees, fiches:R.fiches, lignes:R.qte, machines:R.machAj + R.machMaj});
+  stkEcrire("scfg", "inv-" + jeton, {type:"inventaire", pr:opt.pr, ts:Date.now(), d:d, u:u, fichier:nomFichier, crees:R.crees, fiches:R.fiches, lignes:R.qte, machines:R.machAj + R.machMaj, refs:R.refs || []});
   return R;
 }
 
@@ -478,7 +479,7 @@ function invCompter(v){
         "Chaque écart devient un ajustement d'inventaire (traçable, annulable par écriture inverse).", function(){
           var jt = nid("C");
           commit(function(){ var d = today(), u = utilisateur(), pn = physParProp(); ecarts.forEach(function(x){ if (Math.abs(((pn[x.ref] || {})[x.pr] || 0) - x.th) > 1e-6) throw new Error(artNom(x.ref) + " : le stock vient de changer. Vérifiez de nouveau l'écart."); }); ecarts.forEach(function(x, i){ var id = "CPT-" + jt + "-" + i; stkEcrire("mv", id, {id:id, d:d, t:"A", st:"inventaire", ref:x.ref, q:x.ec, pr:x.pr, doc:"Comptage du " + dmy(d), motif:"Inventaire (compté " + fq(x.ref, x.q) + ", théorique " + fq(x.ref, x.th) + ")", u:u, ts:Date.now()}); });
-            stkEcrire("scfg", "inv-" + jt, {type:"inventaire", pr:f.pr, ts:Date.now(), d:d, u:u, fichier:"Comptage à l'écran " + f.pr, lignes:ecarts.length, comptes:lignes.length}); var b2 = invBrouillon(); Object.keys(b2).forEach(function(k){ if (k.split("|")[1] === f.pr) delete b2[k]; }); invBrouillonEcrire(b2); }, "Comptage validé : " + ecarts.length + " écart(s) régularisé(s)");
+            stkEcrire("scfg", "inv-" + jt, {type:"inventaire", pr:f.pr, ts:Date.now(), d:d, u:u, fichier:"Comptage à l'écran " + f.pr, lignes:ecarts.length, comptes:lignes.length, refs:lignes.map(function(x){ return x.ref; })}); var b2 = invBrouillon(); Object.keys(b2).forEach(function(k){ if (k.split("|")[1] === f.pr) delete b2[k]; }); invBrouillonEcrire(b2); }, "Comptage validé : " + ecarts.length + " écart(s) régularisé(s)");
         });
     }})));
   v.appendChild(c);
