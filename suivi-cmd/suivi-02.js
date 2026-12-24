@@ -2179,7 +2179,7 @@ function cfListe(){ return Object.keys(S.cf).map(function(k){ return S.cf[k]; })
 /* état complet : par article, par commande */
 /* réservations (29/11/2026) : opération distincte de la sortie (mouvements « V », + réserve, − libère, sans effet sur le stock physique).
    Réservé d'une commande = réservations − sorties nettes déjà faites (jamais négatif) ; rien pour une commande clôturée (suivi ou stock). */
-function lotStockOuvert(lot){ var L = S.lots[lot] || {}; return lotReady(lot) && !L.closed && !L.stkClos; }
+function lotStockOuvert(lot){ var L = S.lots[lot] || {}; return lotReady(lot) && !L.closed && !L.stkClos && !lotAvantStock(lot); }
 /* réservé brut d'une commande, mouvement par mouvement dans l'ordre : une sortie consomme la réservation déjà faite, un retour la
    rétablit, une libération la retire. (Avant le 23/12/2026, les sorties faites AVANT la réservation en étaient aussi déduites.) */
 function reservesBrutes(lot){
@@ -2253,7 +2253,7 @@ function rouvrirStockLot(lot, motif){
   if (!cleanTxt(motif)) throw new Error("Le motif de réouverture est obligatoire.");
   (L.stkClosHist = L.stkClosHist || []).push(Object.assign({}, L.stkClos, {rouvert:{d:today(), ts:Date.now(), u:utilisateur(), motif:cleanTxt(motif)}})); delete L.stkClos;
 }
-function refusLot(lot){ var L = S.lots[lot] || {}; return !lot || !lotReady(lot) ? "La commande " + (lot || "") + " n'est pas validée." : L.stkClos ? "La consommation de " + lot + " est clôturée : rouvrez-la d'abord (Stock production), avec un motif." : L.closed ? "La commande " + lot + " est clôturée." : ""; }
+function refusLot(lot){ var L = S.lots[lot] || {}; return lot && lotAvantStock(lot) ? "La commande " + lot + " est d'avant le démarrage du stock (" + moisTxt(stkDebut()) + ") : elle est considérée consommée." : !lot || !lotReady(lot) ? "La commande " + (lot || "") + " n'est pas validée." : L.stkClos ? "La consommation de " + lot + " est clôturée : rouvrez-la d'abord (écran Commandes), avec un motif." : L.closed ? "La commande " + lot + " est clôturée." : ""; }
 function etatStock(){
   var phys = physProprio(), quar = quarProprio(), res = reservesTotales(), parLot = {}, att = {}, besoinTot = {}, besoinRest = {}, lots = lotsActifs().filter(lotStockOuvert);
   lots.forEach(function(lot){
@@ -2351,9 +2351,9 @@ function refusAnnulation(m){
   if (!m) return "Mouvement introuvable.";
   if (m.corr) return "Une écriture corrective ne s'annule pas.";
   if (mvAnnule(m.id)) return "Mouvement déjà annulé.";
-  if (m.t === "V") return "Une réservation ne s'annule pas ici : utilisez « Réserver » ou « Libérer » dans Stock production.";
+  if (m.t === "V") return "Une réservation ne s'annule pas ici : utilisez « Réserver » ou « Libérer » dans l'écran Commandes.";
   var pr = mvProp(m), ref = m.ref, L = m.lot ? S.lots[m.lot] || {} : {};
-  if (m.lot && (m.t === "S" || m.t === "R") && (L.stkClos || L.closed)) return refusLot(m.lot);
+  if (m.lot && (m.t === "S" || m.t === "R") && (L.stkClos || L.closed || lotAvantStock(m.lot))) return refusLot(m.lot);
   var phys = (physParProp()[ref] || {})[pr] || 0, iv = Math.max(0, (indispoParProp()[ref] || {})[pr] || 0), res = pr === propDe(ref) ? reservesTotales()[ref] || 0 : 0;
   if (m.t === "S"){
     /* une sortie déjà retournée (en tout ou partie) : le retour s'annule d'abord */
@@ -2842,7 +2842,7 @@ function stkTableau(v, E){
     if (c.manque.length) d.appendChild(el("div", {class:"enl-d neg", text:"Manque : " + c.manque.map(function(m){ return artNom(m.ref) + " " + fq(m.ref, m.q); }).join(" · ")}));
     c1.appendChild(d);
   });
-  c1.appendChild(el("p", {class:"mut", style:"margin:6px 0 0;font-size:12px", text:"Réservé = quantités réservées pour les commandes (bouton « Réserver » dans Gestion de stock › Stock production) − déjà sorti. Manquant : le stock libre est servi dans l'ordre des dates de livraison."}));
+  c1.appendChild(el("p", {class:"mut", style:"margin:6px 0 0;font-size:12px", text:"Réservé = quantités réservées pour les commandes (bouton « Réserver » dans Gestion de stock › Commandes) − déjà sorti. Manquant : le stock libre est servi dans l'ordre des dates de livraison."}));
   v.appendChild(c1);
   /* articles */
   var c2 = el("div", {class:"card"}, el("h2", {text:"Fiche stock par famille"}), el("div", {class:"row", style:"margin:6px 0"}, el("label", {text:"Famille"}, filtreFamille())));
@@ -2968,7 +2968,7 @@ function mvLibelle(m){
 }
 function lotsValides(){ return sortedUnique(S.lines.map(function(l){ return l.lot; })).filter(lotReady); }
 function stkSorties(v, E){
-  var lots = lotsValides();
+  var lots = lotsValides().filter(function(l){ return !lotAvantStock(l); });
   if (!ui.stLot || lots.indexOf(ui.stLot) < 0) ui.stLot = lots.indexOf(ui.lot) >= 0 ? ui.lot : (lots[lots.length - 1] || "");
   if (!ui.stDest) ui.stDest = "PROGES";
   if (!ui.stT) ui.stT = "S";
@@ -2979,7 +2979,7 @@ function stkSorties(v, E){
   var sg0 = el("div", {class:"seg"});
   [["S", "Sortie"], ["R", "Retour au magasin"]].forEach(function(x){ sg0.appendChild(el("button", {class:ui.stT === x[0] ? "on" : "", text:x[1], onclick:function(){ ui.stT = x[0]; ui.stQ = {}; render(true); }})); });
   c1.appendChild(sg0);
-  if (!lots.length){ c1.appendChild(el("p", {class:"mut", text:"Aucune commande validée pour l'instant."})); v.appendChild(c1); return; }
+  if (!lots.length){ c1.appendChild(el("p", {class:"mut", text:"Aucune commande à gérer pour l'instant" + (typeof moisTxt === "function" && moisTxt(stkDebut()) ? " (stock géré à partir de " + moisTxt(stkDebut()) + ")." : ".")})); v.appendChild(c1); return; }
   var sl = sel(lots.slice().reverse().map(function(x){ return [x, x]; }), ui.stLot);
   sl.addEventListener("change", function(){ ui.stLot = sl.value; ui.stQ = {}; render(true); });
   c1.appendChild(el("div", {class:"row", style:"margin:6px 0"}, el("label", {text:"Commande"}, sl)));

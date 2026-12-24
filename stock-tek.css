@@ -257,3 +257,11 @@ html.vue-stock .tbx,html.vue-stock .tbx td,html.vue-stock .tbx td *{text-transfo
 .tbx-art tbody tr.tbx-mod td:nth-child(2){background:#fff8df}
 .tbx-art .tbx-ref{display:block;font-size:10px;color:var(--mut);padding:0 6px;max-width:150px;overflow-wrap:anywhere}
 }
+/* démarrage et consommation d'une commande (stock-commande.js) */
+.cmd-msg{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
+.cmd-et{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.cmd-et small{display:block;color:var(--mut)}.cmd-num{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#0b2c4d;color:#fff}
+.cmd-et.ok .cmd-num{background:#1c7c46}
+.cmd-det>summary{cursor:pointer;font-weight:600;padding:4px 0}
+.tbx-cmd td small{display:block;font-size:10px;color:var(--mut)}.tbx-cmd input.s2-inv-q{width:84px;min-width:84px;text-align:right;border-color:#9db4cf;background:#fff}
+.tbx-cmd tbody tr:not(.tbx-pr):not(.tbx-sec):not(.tbx-sub) td:first-child{white-space:normal;min-width:120px;max-width:170px}
