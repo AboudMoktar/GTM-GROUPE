@@ -246,6 +246,7 @@ function s2Articles(v){
   if (ui.stEdit){ s2Fiche(v, ui.stEdit); return; }
   if (ui.s2Voir){ s2ArticleDetail(v, ui.s2Voir); return; }
   if (ui.s2Vue === "masq"){ tbMasques(v); return; }
+  if (ui.s2Vue === "conso"){ s2Conso(v); return; }
   if (ui.s2Vue === "xls"){
     v.appendChild(el("div", {class:"s2-retour"}, el("button", {class:"btn small sec", text:"← Articles", onclick:function(){ ui.s2Vue = null; render(); }})));
     var z = el("div", {class:"s2-ancien"}); z.appendChild(stockCompletCard()); v.appendChild(z); return;
