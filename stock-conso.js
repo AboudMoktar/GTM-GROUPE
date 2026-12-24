@@ -63,7 +63,7 @@ function consoEntete(rows){
   return null;
 }
 function estFichierConso(sh){ return (sh || []).some(function(s){ return !!consoEntete(s.rows || []); }); }
-function consoAnalyser(sheets, fichier){
+function consoAnalyser(sheets, fichier){ exigerChargementOuvert();
   var M = {}, ordre = [], hors = [], parNom = {}, libs = {}; libList().forEach(function(l){ libs[invNorm(l.lib)] = l; });
   Object.keys(S.mat).forEach(function(r){ [S.mat[r][0], S.mat[r][3]].forEach(function(n, i){ if (!n || (i && n === S.mat[r][0])) return; var k = invNorm(n); (parNom[k] = parNom[k] || []).push(r); }); });
   sheets.forEach(function(sh){
@@ -133,7 +133,7 @@ function consoLotsARefiger(libs){ return sortedUnique(S.lines.filter(function(l)
 function consoAppliquer(A, jeton){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
   if (S.scfg["conso-" + jeton]) throw new Error("Ce fichier est déjà enregistré.");
-  var L = A.modeles.filter(function(m){ return m.st === "modifie"; }), T = {type:"conso", d:today(), ts:Date.now(), u:utilisateur(), fichier:A.fichier, lus:A.modeles.length, libs:[]};
+  var L = A.modeles.filter(function(m){ return m.st === "modifie"; }), T = {type:"conso", d:today(), ts:Date.now(), u:utilisateur(), fichier:A.fichier, lus:A.modeles.length, ko:A.modeles.filter(function(m){ return m.st === "erreur"; }).length + A.hors.length, libs:[]};
   S.bom = S.bom || {}; L.forEach(function(m){ var av = consoEtatLib(m.lib); consoEcrireModele(m); T.libs.push({lib:m.lib, av:av, ap:consoEtatLib(m.lib)}); bomJournal("Consommation de " + m.lib + " (fichier Excel) : " + m.ch.slice(0, 6).map(function(c){ return c.t.toLowerCase() + " " + artNom(c.ref) + (c.n ? " " + c.n : ""); }).join(" ; ") + (m.ch.length > 6 ? " ; …" : "")); });
   assurerTissus(); var lots = consoLotsARefiger(L.map(function(m){ return m.lib; })); lots.forEach(function(x){ coefFiger(x, "Consommation par modèle (fichier Excel)"); }); T.lots = lots;
   stkEcrire("scfg", "conso-" + jeton, T); return T;
@@ -150,10 +150,10 @@ function consoImports(){ return Object.keys(S.scfg || {}).filter(function(k){ re
 /* ---------- écran ---------- */
 function consoOuvrir(sh, nom){ ui.conso = {A:consoAnalyser(sh, nom), jeton:nid("K")}; ui.s2Vue = "conso"; }
 function s2Conso(v){
-  var lec = lectureSeule(), c = carteS2("Articles et consommation par modèle", "doc", el("button", {class:"btn small sec", text:"← Articles", onclick:function(){ ui.s2Vue = null; render(); }}));
+  var lec = lectureSeule() || miseEnRouteFinie(), c = carteS2("Articles et consommation par modèle", "doc", el("button", {class:"btn small sec", text:"← Articles", onclick:function(){ ui.s2Vue = null; render(); }}));
   var et = function(n, t, s, b){ return el("div", {class:"cmd-et"}, el("b", {class:"cmd-num", text:n}), el("div", null, el("b", {text:t}), el("small", {text:s})), b); };
   var f = el("input", {type:"file", accept:".xlsx", id:"fConso", style:"display:none"}); f.addEventListener("change", function(){ if (!f.files.length) return; var n = f.files[0].name; readWorkbook(f.files[0]).then(function(sh){ var sc = stockCompletEntete((sh[0] || {}).rows || []); if (sc && sc.idx["Exporté le"] !== undefined){ ui.xls = {A:stockCompletAnalyser(sh, n), jeton:nid("X"), f:"", motif:"Import Excel"}; ui.s2Vue = "xls"; render(); return; } consoOuvrir(sh, n); render(true); }).catch(function(e){ toast(e.message); }); });
-  c.appendChild(f); c.appendChild(et("1", "Exporter la consommation", "3 feuilles : sous-vêtements, brassières, exosquelettes. Déjà remplies avec les valeurs actuelles.", el("button", {class:"btn small", text:"📗 Exporter", onclick:exportConso})));
+  c.appendChild(f); c.appendChild(et("1", "Exporter la consommation", "3 feuilles : sous-vêtements, brassières, exosquelettes. Remplies avec les valeurs actuelles.", el("button", {class:"btn small", text:"📗 Exporter", onclick:exportConso})));
   if (!lec){ c.appendChild(et("2", "Corriger dans Excel", "Colonnes jaunes : consommation pour UNE pièce, sans marge. « Toutes les tailles », ou une valeur par taille. Pour ajouter un article, remplissez une ligne vide du modèle ; pour le retirer, effacez sa ligne.", null));
     c.appendChild(et("3", "Charger le fichier corrigé", "L'application montre les changements avant d'enregistrer.", el("button", {class:"btn small", text:"Charger un fichier…", onclick:function(){ f.click(); }}))); }
   if (ui.conso) consoApercu(c); v.appendChild(c);

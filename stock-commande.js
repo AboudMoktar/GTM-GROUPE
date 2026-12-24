@@ -94,9 +94,22 @@ function s2Production(v){
   var d = el("details", {class:"card cmd-det"}, el("summary", {text:"Détails et autres actions (réserver, sortie partielle, coefficients, historique)"})); if (ui.cmdDet) d.open = true; d.addEventListener("toggle", function(){ ui.cmdDet = d.open; }); ui.s2Lot = lot; s2ProductionDetail(d); v.appendChild(d);
 }
 
+/* ---------- fin de la mise en route (24/12/2026) ----------
+   Dès que le fichier du stock est chargé, « Mettre à zéro » et l'import du stock initial disparaissent et sont refusés.
+   Quand le stock et la consommation sont chargés sans erreur, tous les boutons de chargement disparaissent (export et consultation restent).
+   Paramètres › « Rouvrir » les réaffiche jusqu'au prochain chargement ; la remise à zéro, elle, ne revient pas. */
+function chargeStock(){ var rz = razDerniere(); return Object.keys(S.scfg || {}).map(function(k){ return S.scfg[k]; }).filter(function(x){ return x && x.type === "xls" && !x.raz && !x.restaure && (x.refs || []).length && x.ts > rz; }); }
+function chargeConso(){ return consoImports().map(function(k){ return S.scfg[k]; }).filter(function(x){ return !x.restaure; }); }
+function stockCharge(){ return chargeStock().length > 0; }
+function miseEnRouteFinie(){
+  var der = function(L){ return L.sort(function(a, b){ return b.ts - a.ts; })[0]; }, s = der(chargeStock()), c = der(chargeConso()); if (!s || !c || s.ko || c.ko) return false;
+  return !(scfg().rouvert > Math.max(s.ts, c.ts));
+}
+function exigerChargementOuvert(){ if (miseEnRouteFinie()) throw new Error("Les fichiers de départ sont déjà chargés. Pour en charger un autre : Paramètres › Rouvrir le chargement."); }
+
 /* ---------- mise en route : affichée tant que le stock de départ n'est pas complet ---------- */
 function s2Demarrage(v){
-  if (lectureSeule()) return; var act = Object.keys(S.mat).filter(stkActif), conf = act.filter(function(r){ return !propDefini(r); }).length, L = stockLignes().filter(function(l){ return l.actif; });
+  if (lectureSeule() || miseEnRouteFinie()) return; var act = Object.keys(S.mat).filter(stkActif), conf = act.filter(function(r){ return !propDefini(r); }).length, L = stockLignes().filter(function(l){ return l.actif; });
   var et = function(p){ var x = L.filter(function(l){ return l.pr === p; }); return {n:x.length, f:x.filter(function(l){ return !l.jamais; }).length}; }, P = et("PERCKO"), T = et("TEK-TREND"); if (!conf && P.f === P.n && T.f === T.n) return;
   var c = carteS2("Mise en route du stock", "ok"), lg = function(n, fait, txt, sous, bt, go){ return el("div", {class:"cmd-et" + (fait ? " ok" : "")}, el("b", {class:"cmd-num", text:fait ? "✓" : String(n)}), el("div", null, el("b", {text:txt}), el("small", {text:sous})), fait ? null : el("button", {class:"btn small", text:bt, onclick:go})); };
   var cpt = function(p){ return function(){ ui.invVue = "compter"; ui.invF = {pr:p}; stockAller("inv"); }; };

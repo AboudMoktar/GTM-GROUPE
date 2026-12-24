@@ -1,6 +1,6 @@
 // GTM Groupe — Service Worker
 // Version : change à chaque publication (outil : node outils/version-fichiers.js --version).
-const CACHE_NAME = 'groupe-v453';
+const CACHE_NAME = 'groupe-v454';
 
 // Fichiers de l'application et leur empreinte (contenu), tenues à jour par outils/version-fichiers.js
 // (un test vérifie qu'elles correspondent aux fichiers). Tous mis en cache à l'installation, pour que
@@ -37,7 +37,7 @@ const FICHIERS = {
   './affichage-module.js': '5126d322ee44',
   './suivi-exports.js': 'c024bcc8f118',
   './suivi-pilotage.js': '106c3735d42a',
-  './stock-tek.js': '2122659cbc3a',
+  './stock-tek.js': 'fa0686980a96',
   './stock-tek.css': '041114a07250',
   './stock-docs.js': '82d1fc21ce9c',
   './logo-tek.jpg': '2e940329f287',
@@ -116,7 +116,7 @@ const FICHIERS = {
   './suivi-refonte.css': 'ec89f85dec91',
   './app/principal-01.js': '9e13a61908f1',
   './suivi-cmd/suivi-01.js': 'a10b4b67667a',
-  './suivi-cmd/suivi-02.js': '5554d65f9b81',
+  './suivi-cmd/suivi-02.js': '80e78d7905df',
   './mgt-crm/mgt-v471-a7-tete.js': 'c4ebbbfa38e8',
   './mgt-crm/crm-02.js': 'dfc8e954c89a',
   './mgt-crm/crm-03.js': 'b76949feec5f',
@@ -198,9 +198,9 @@ const FICHIERS = {
   './mgt-crm/mgt-v471-a6-js.js': '9f099ee9da7e',
   './stock-inventaire.js': '6ea55e8be882',
   './fusion-donnees.js': 'a7a30829b210',
-  './stock-tableau.js': '9118049bc072',
-  './stock-commande.js': '0931f7160127',
-  './stock-conso.js': 'cc12ebd91b0e'
+  './stock-tableau.js': 'e7f8e2bc7e1f',
+  './stock-commande.js': 'd498c9deb267',
+  './stock-conso.js': 'e9e6de6b5132'
 };
 const APP_SHELL = Object.keys(FICHIERS);
 const MANIFESTE = './__fichiers-installes.json';

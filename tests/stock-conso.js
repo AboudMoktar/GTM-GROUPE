@@ -42,8 +42,15 @@ const fs = require('fs'), os = require('os'), path = require('path'), {chromium}
   // 4. deux fois le même fichier, puis restauration
   await charger(f2); ok('même fichier rechargé : plus aucun changement', await p.evaluate(() => ui.conso.A.modeles.every(m => m.st !== 'modifie'))); await p.click('text=Fermer');
   await p.click('text=Restaurer les valeurs d\'avant'); await conf(); ok('restauration : besoins identiques à ceux d\'avant', await p.evaluate(() => JSON.stringify(besoinsMatieres('PK202702-1')) === B0 && S.nomen.filter(n => n.lib === 'Tee-shirt Sport homme noir').length === 5));
-  // 5. mauvais écran
-  await p.evaluate(() => { ui.s2Vue = 'xls'; render(); }); await p.setInputFiles('#fStockComplet', f1); await p.waitForSelector('.conso-apercu'); ok('chargé depuis l\'écran du stock : reconnu et ouvert au bon endroit', true);
+  // 5. fin de la mise en route : les boutons disparaissent
+  const btn = () => p.evaluate(() => { const o = {}; const t = () => document.getElementById('view').textContent; stockAller('art'); ui.s2Vue = 'xls'; render(); o.zero = /Mettre tout le stock à zéro/.test(t()); o.charger = /Charger un fichier/.test(t()); o.exporter = /Exporter tout le stock/.test(t()); o.restaurer = /Restaurer/.test(t()); ui.s2Vue = 'conso'; render(); o.conso = /Charger un fichier|Restaurer/.test(t()); o.voir = /Voir un modèle/.test(t()); stockAller('rec'); o.init = /stock initial/.test(t()); stockAller('tb'); o.route = /Mise en route/.test(t()); return o; }), eg = (a, z) => Object.keys(z).every(k => a[k] === z[k]);
+  await p.evaluate(() => { S.scfg['xls-deb'] = {type: 'xls', ts: Date.now(), d: today(), fichier: 'stock.xlsx', fiches: [], mvs: [], crees: [], refs: ['FIL-EPIC120-9700'], ko: 0}; }); let e5 = await btn();
+  ok('stock chargé : plus de mise à zéro ni d\'import initial, le reste encore disponible', eg(e5, {zero: false, init: false, charger: true, conso: true}) && await p.evaluate(() => { try { stockRemettreAZero('Q'); return false; } catch (e) { return /déjà chargé/.test(e.message); } }), e5);
+  await p.evaluate(() => { stockAller('art'); ui.s2Vue = 'conso'; render(); }); await charger(f1); await p.click('text=✔ Enregistrer la consommation'); await conf(); e5 = await btn();
+  ok('stock et consommation chargés : tous les boutons de chargement disparaissent, export et vue restent', eg(e5, {zero: false, init: false, charger: false, restaurer: false, conso: false, route: false, exporter: true, voir: true}), e5); await p.evaluate(() => { stockAller('art'); ui.s2Vue = 'xls'; render(); }); await cap('fini');
+  await p.evaluate(() => stockAller('par')); await p.click('text=Rouvrir le chargement'); await conf(); e5 = await btn(); ok('Paramètres › Rouvrir : le chargement revient, jamais la mise à zéro', eg(e5, {zero: false, charger: true, conso: true}), e5);
+  // 6. mauvais écran
+  await p.evaluate(() => { stockAller('art'); ui.s2Vue = 'xls'; render(); }); await p.setInputFiles('#fStockComplet', f1); await p.waitForSelector('.conso-apercu'); ok('chargé depuis l\'écran du stock : reconnu et ouvert au bon endroit', true);
   ok('page sans débordement, aucune erreur JavaScript', await p.evaluate(() => document.documentElement.scrollWidth === 390) && !err.length, err.join());
   R.forEach(r => console.log((r[1] ? 'ok   ' : 'ÉCHEC ') + r[0] + (r[1] ? '' : ' — ' + r[2]))); await b.close(); s.close(); process.exit(R.every(r => r[1]) ? 0 : 1);
 })().catch(e => { console.error(e); process.exit(1); });
