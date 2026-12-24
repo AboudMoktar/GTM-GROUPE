@@ -103,6 +103,7 @@ function s2Demarrage(v){
   c.appendChild(lg(1, !conf, "Vérifier les articles", conf ? conf + " propriétaire(s) à enregistrer" : "tous les propriétaires sont enregistrés", "Ouvrir", function(){ stockAller("art"); }));
   c.appendChild(lg(2, P.n && P.f === P.n, "Compter le stock PERCKO", P.f + " article(s) compté(s) sur " + P.n, "Compter", cpt("PERCKO")));
   c.appendChild(lg(3, T.n && T.f === T.n, "Compter le stock TEK-TREND", T.f + " article(s) compté(s) sur " + T.n, "Compter", cpt("TEK-TREND")));
+  c.appendChild(el("div", {class:"msg cmd-msg"}, el("span", {text:"Ou tout en une fois : exporter, remplir dans Excel, renvoyer."}), el("button", {class:"btn small", text:"📗 Fichier Excel", onclick:function(){ stockAller("art"); ui.s2Vue = "xls"; render(); }})));
   if (moisTxt(stkDebut())) c.appendChild(el("p", {class:"mut s2-note", text:"Ensuite, la gestion commence avec la commande de " + moisTxt(stkDebut()) + ". Les commandes d'avant ne demandent rien."}));
   v.appendChild(c);
 }
