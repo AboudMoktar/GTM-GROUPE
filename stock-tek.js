@@ -478,8 +478,8 @@ function s2Confirmer(rec, ok){
 /* ---------- 5. Réceptions · 6. Sorties ---------- */
 function s2Receptions(v){
   if (ui.s2Form){ s2Saisie(v, ui.s2Form); return; }
-  if (ui.s2Vue === "import"){ s2Import(v); return; }
-  var c = carteS2("Réceptions", "doc", lectureSeule() ? null : el("span", {class:"s2-act"}, el("button", {class:"btn small sec", text:"Importer le stock initial (Excel)", onclick:function(){ ui.s2Vue = "import"; render(); }}), el("button", {class:"btn small", text:"+ Réception libre", onclick:function(){ ui.s2Form = "E"; render(); }})));
+  if (ui.s2Vue === "import" && !stockCharge()){ s2Import(v); return; }
+  var c = carteS2("Réceptions", "doc", lectureSeule() ? null : el("span", {class:"s2-act"}, stockCharge() ? null : el("button", {class:"btn small sec", text:"Importer le stock initial (Excel)", onclick:function(){ ui.s2Vue = "import"; render(); }}), el("button", {class:"btn small", text:"+ Réception libre", onclick:function(){ ui.s2Form = "E"; render(); }})));
   var rec = mvListe().filter(function(m){ return m.t === "E"; }).sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : (b.ts || 0) - (a.ts || 0); }).slice(0, 12);
   c.appendChild(el("p", {class:"mut", text:"Une réception se fait au nom du propriétaire de l'article. Réception libre : matières fournies par PERCKO, achats sans commande, consommables. Réception d'une commande fournisseur (même partielle) : ci-dessous."}));
   c.appendChild(rec.length ? mvTable(rec) : videS2("Aucune réception."));
@@ -643,7 +643,10 @@ function s2Parametres(v){
     var lire = function(b){ return sortedUniqueKeep(b.querySelector("textarea").value.split(/\n/).map(cleanTxt).filter(Boolean)); };
     var anc = {}; (cfg.etapes || []).forEach(function(e){ anc[e[1]] = e[0]; });
     var etapes = lire(bEt).map(function(n){ return [anc[n] || "X-" + slugRef(n).slice(0, 20), n]; });
-    commit(function(){ stkEcrireCfg({cats:lire(bC), unites:lire(bU), emps:lire(bE), etapes:etapes, debut:sd.value, maj:today(), u:utilisateur()}); }, "Paramètres enregistrés");
+    commit(function(){ stkEcrireCfg({cats:lire(bC), unites:lire(bU), emps:lire(bE), etapes:etapes, debut:sd.value, rouvert:scfg().rouvert || 0, maj:today(), u:utilisateur()}); }, "Paramètres enregistrés");
   }})));
   v.appendChild(c);
+  if (!lectureSeule() && miseEnRouteFinie()) v.appendChild(el("div", {class:"msg cmd-msg"}, el("span", {text:"Mise en route terminée : les boutons de chargement des fichiers (stock et consommation) sont masqués."}), el("button", {class:"btn small sec", text:"Rouvrir le chargement", onclick:function(){
+    confirmerS2("Rouvrir le chargement", [], "Les boutons « Charger un fichier » reviennent dans Articles, jusqu'au prochain chargement. Rien ne change dans le stock.", function(){ commit(function(){ var g = JSON.parse(JSON.stringify(scfg())); g.rouvert = Date.now(); stkEcrireCfg(g); }, "Chargement rouvert"); });
+  }})));
 }

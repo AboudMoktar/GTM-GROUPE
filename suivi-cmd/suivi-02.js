@@ -2547,7 +2547,7 @@ function stockCompletEntete(rows){
 }
 function stockCompletFamille(t){ return t ? FAMILLES.concat(stkCats(), INV_CATS_NOUV).filter(function(x){ return invNorm(x) === invNorm(t); })[0] || "" : ""; }
 var XLS_ST = {ok:["Reconnu", "ok"], identique:["Reconnu, sans changement", "gris"], nouveau:["Nouveau", "info"], ambigu:["Ambigu", "warn"], doublon:["Doublon", "bad"], inconnu:["Non reconnu", "bad"], erreur:["Erreur", "bad"]};
-function stockCompletAnalyser(sheets, nomFichierSrc){
+function stockCompletAnalyser(sheets, nomFichierSrc){ exigerChargementOuvert();
   var feuille = sheets[0]; if (!feuille || !feuille.rows.length) throw new Error("Fichier vide.");
   var ent = stockCompletEntete(feuille.rows); if (!ent) throw new Error("Colonne « Référence » introuvable dans le fichier.");
   var idx = ent.idx, phys = physProprio(), lignes = [], vus = {}, dates = {}, avert = [], secT = null, sections = stockCompletSections();
@@ -2643,7 +2643,7 @@ function stockCompletAppliquer(A, motif, jeton){
     if (l.okQ && l.q < (iv[l.ref] || 0)) throw new Error(artNom(l.ref) + " : quantité inférieure à la quarantaine.");
     if (l.okF && l.prop) changementProp(l.ref, l.sp.prop, motif);
   });
-  var T = {type:"xls", ts:Date.now(), d:today(), u:utilisateur(), fichier:A.nom, motif:cleanTxt(motif), fiches:[], mvs:[], crees:[], refs:comptes}, m0 = "Import Excel « " + A.nom + " »" + (cleanTxt(motif) ? " : " + cleanTxt(motif) : "");
+  var T = {type:"xls", ts:Date.now(), d:today(), u:utilisateur(), fichier:A.nom, motif:cleanTxt(motif), fiches:[], mvs:[], crees:[], refs:comptes, ko:A.lignes.filter(function(l){ return /erreur|inconnu|ambigu|doublon/.test(l.st) || (l.perime && !l.okQ); }).length}, m0 = "Import Excel « " + A.nom + " »" + (cleanTxt(motif) ? " : " + cleanTxt(motif) : "");
   L.forEach(function(l, i){
     if (l.okF && l.sp){
       var av = S.sp[l.ref] ? JSON.stringify(S.sp[l.ref]) : "";
@@ -2692,6 +2692,7 @@ function razLignes(){
 function stockRemettreAZero(jeton){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
   if (S.scfg["xls-" + jeton]) throw new Error("Cette remise à zéro est déjà enregistrée.");
+  if (stockCharge()) throw new Error("Le stock de départ est déjà chargé : la remise à zéro n'est plus possible.");
   var iv = indispoParProp(), qz = Object.keys(iv).filter(function(r){ return Object.keys(iv[r]).some(function(p){ return iv[r][p] > 1e-6; }); });
   if (qz.length) throw new Error("Quarantaine à libérer d'abord : " + qz.slice(0, 3).map(artNom).join(", ") + ".");
   var ts = Date.now(), T = {type:"xls", raz:true, ts:ts, d:today(), u:utilisateur(), fichier:"Remise à zéro du stock", motif:"Stock de départ", fiches:[], mvs:[], crees:[]};
@@ -2704,15 +2705,15 @@ function stockCompletCard(){
   var c = el("div", {class:"card"}, el("h2", {text:"Tout le stock par fichier Excel"}));
   var f = el("input", {type:"file", accept:".xlsx", id:"fStockComplet"}); f.hidden = true;
   f.addEventListener("change", function(){ if (!f.files.length) return; var nomF = f.files[0].name; readWorkbook(f.files[0]).then(function(sh){ if (estFichierConso(sh)){ consoOuvrir(sh, nomF); render(); return; } ui.xls = {A:stockCompletAnalyser(sh, nomF), jeton:nid("X"), f:"", motif:"Import Excel"}; render(true); }).catch(function(e){ toast(e.message); }); });
-  var lec = lectureSeule(), nz = razLignes().length, raz = razDerniere(), et = function(n, t, s, b){ return el("div", {class:"cmd-et"}, el("b", {class:"cmd-num", text:n}), el("div", null, el("b", {text:t}), el("small", {text:s})), b); };
+  var lec = lectureSeule() || miseEnRouteFinie(), chg = stockCharge(), nz = razLignes().length, raz = razDerniere(), et = function(n, t, s, b){ return el("div", {class:"cmd-et"}, el("b", {class:"cmd-num", text:n}), el("div", null, el("b", {text:t}), el("small", {text:s})), b); };
   c.appendChild(f);
-  if (!lec) c.appendChild(et("1", "Mettre tout le stock à zéro", nz ? nz + " article(s) n'affichent pas 0. À faire une seule fois, avant le stock de départ." : "✔ Tout est à zéro.", nz ? el("button", {class:"btn small sec", text:"Mettre à zéro…", onclick:function(){
+  if (!lec && !chg) c.appendChild(et("1", "Mettre tout le stock à zéro", nz ? nz + " article(s) n'affichent pas 0. À faire une seule fois, avant le stock de départ." : "✔ Tout est à zéro.", nz ? el("button", {class:"btn small sec", text:"Mettre à zéro…", onclick:function(){
     confirmerS2("Mettre tout le stock à zéro", [["Articles ramenés à 0", String(nz)], ["Attention", raz ? "le stock a déjà été remis à zéro le " + dmy(new Date(raz).toISOString().slice(0, 10)) + " : les quantités saisies depuis seront perdues du stock" : ""]], "Les articles, les fournisseurs et les commandes ne changent pas. Les anciens mouvements restent dans l'historique.", function(){ var jt = nid("Z"); commit(function(){ stockRemettreAZero(jt); }, "Tout le stock est à zéro"); });
   }}) : null));
-  c.appendChild(et(lec ? "1" : "2", "Exporter tout le stock", "Tous les articles, rangés par propriétaire et par famille.", el("button", {class:"btn small", text:"📗 Exporter", onclick:function(){ exportStockComplet(); }})));
+  c.appendChild(et(lec || chg ? "1" : "2", "Exporter tout le stock", "Tous les articles, rangés par propriétaire et par famille.", el("button", {class:"btn small", text:"📗 Exporter", onclick:function(){ exportStockComplet(); }})));
   if (!lec){
-    c.appendChild(et("3", "Remplir le fichier", "Quantité dans la colonne jaune « Stock physique compté » (0 = rien en stock). Vous pouvez aussi corriger la désignation, l'unité, le propriétaire, le fournisseur, et ajouter des lignes. Ne changez pas les références existantes.", null));
-    c.appendChild(et("4", "Charger le fichier rempli", "L'application montre le résultat avant d'enregistrer.", el("button", {class:"btn small", text:"Charger un fichier…", onclick:function(){ f.click(); }})));
+    c.appendChild(et(chg ? "2" : "3", "Remplir le fichier", "Quantité dans la colonne jaune « Stock physique compté » (0 = rien en stock). Vous pouvez aussi corriger la désignation, l'unité, le propriétaire, le fournisseur, et ajouter des lignes. Ne changez pas les références existantes.", null));
+    c.appendChild(et(chg ? "3" : "4", "Charger le fichier rempli", "L'application montre le résultat avant d'enregistrer.", el("button", {class:"btn small", text:"Charger un fichier…", onclick:function(){ f.click(); }})));
   }
   if (ui.xls){
     var I = ui.xls, A = I.A, nb = function(k){ return A.lignes.filter(function(l){ return l.st === k; }).length; };
@@ -2748,7 +2749,7 @@ function stockCompletCard(){
   if (D.length){
     var h = el("div", {style:"margin-top:12px"}, el("h3", {text:"Imports enregistrés"}));
     D.slice(0, 10).forEach(function(d){ h.appendChild(el("div", {class:"enl-d", style:"padding:6px 0"}, dmy(d.d) + " · " + d.fichier + " · " + (d.fiches || []).length + " fiche(s) · " + (d.mvs || []).length + " quantité(s) · " + (d.u || "") + " ", d.restaure ? el("span", {class:"s2-badge gris", text:"restauré le " + dmy(d.restaure.d) + ((d.restaure.non || []).length ? " · " + d.restaure.non.length + " non restauré(s)" : "")}) :
-      lectureSeule() ? null : el("button", {class:"btn small sec", text:"Restaurer les valeurs d'avant", onclick:function(){ demanderMotif("Restaurer les valeurs d'avant l'import", "Les fiches reprennent leurs anciennes valeurs et les quantités sont annulées par écriture inverse.", function(x){ var r; commit(function(){ r = stockCompletRestaurer(d.id, x); }, "Import restauré"); if (r && r.non.length) toast(r.non.length + " élément(s) non restauré(s) : " + r.non[0]); }); }}))); });
+      lec ? null : el("button", {class:"btn small sec", text:"Restaurer les valeurs d'avant", onclick:function(){ demanderMotif("Restaurer les valeurs d'avant l'import", "Les fiches reprennent leurs anciennes valeurs et les quantités sont annulées par écriture inverse.", function(x){ var r; commit(function(){ r = stockCompletRestaurer(d.id, x); }, "Import restauré"); if (r && r.non.length) toast(r.non.length + " élément(s) non restauré(s) : " + r.non[0]); }); }}))); });
     c.appendChild(h);
   }
   return c;
