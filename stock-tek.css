@@ -244,3 +244,16 @@ table.s2-t tr.s2-sel td{background:var(--s2-clair)}
 html.vue-stock .tbx,html.vue-stock .tbx td,html.vue-stock .tbx td *{text-transform:none;letter-spacing:normal}
 @media(max-width:640px){.tbx th{white-space:normal;padding:5px 6px;font-size:11px;vertical-align:bottom}.tbx-etat .s2-badge{font-size:10.5px;padding:2px 6px}.tbx td.code{width:68px;min-width:68px;max-width:68px}}
 @media(min-width:641px){.tbx td.code{max-width:none;min-width:170px}}
+.tbx textarea.tbx-des{display:block;width:230px;min-height:0;padding:5px 6px;border:1px solid transparent;border-radius:3px;background:transparent;font:inherit;font-weight:600;color:inherit;resize:none;field-sizing:content;line-height:1.25}
+.tbx textarea.tbx-des:hover,.tbx textarea.tbx-des:focus{border-color:#2a6fdb;background:#fff}
+.tbx-bl{border:0;background:none;font:inherit;color:inherit;padding:4px 2px;cursor:help}
+.tbx-eq{display:block;font-size:11px;font-weight:400;color:var(--mut)}
+@media(max-width:640px){.tbx textarea.tbx-des{width:150px}}
+.tbx-ref{display:none}
+@media(max-width:640px){
+.tbx-art th:nth-child(1),.tbx-art tbody tr:not(.tbx-pr):not(.tbx-sec):not(.tbx-sub) td:nth-child(1){display:none}
+.tbx-art th:nth-child(2){position:sticky;left:0;z-index:4}
+.tbx-art tbody tr:not(.tbx-pr):not(.tbx-sec):not(.tbx-sub) td:nth-child(2){position:sticky;left:0;z-index:2;background:#f3f6fa}
+.tbx-art tbody tr.tbx-mod td:nth-child(2){background:#fff8df}
+.tbx-art .tbx-ref{display:block;font-size:10px;color:var(--mut);padding:0 6px;max-width:150px;overflow-wrap:anywhere}
+}

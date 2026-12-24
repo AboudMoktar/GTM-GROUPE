@@ -286,7 +286,7 @@ function s2Fiche(v, ref0){
   var iCat = sel(sortedUniqueKeep(stkCats().concat(m0[1] || [])).map(function(x){ return [x, x]; }), m0[1] || "Accessoire");
   var iSf = el("input", {type:"text", value:sp0.sfam || pre.sf || "", list:"s2-dl-sf"});
   var iProp = sel((!neuf && propDefini(ref0) ? [] : [["", "— à choisir —"]]).concat(PROPRIETAIRES.map(function(x){ return [x, x]; })), !neuf && propDefini(ref0) ? sp0.prop : pre.pr || "");   /* jamais choisi d'office (23/12/2026) */
-  var iU = el("input", {type:"text", value:m0[2], list:"s2-dl-u"}); if (nbMv){ iU.disabled = true; iU.title = "Unité figée : l'article a déjà des mouvements"; }
+  var iU = el("input", {type:"text", value:m0[2], list:"s2-dl-u"}); if (!neuf && refusUnite(ref0, "\u0000") && !(uniteNomen(ref0) && uniteNomen(ref0) !== m0[2])){ iU.disabled = true; iU.title = refusUnite(ref0, "\u0000"); }
   var iRF = el("input", {type:"text", value:sp0.refF || ""}), iF = el("input", {type:"text", value:sp0.fourn || ""}), iCb = el("input", {type:"text", value:sp0.cb || "", placeholder:"facultatif"});
   var iMin = el("input", {type:"number", inputmode:"decimal", step:"0.01", value:sp0.seuil || ""}), iMax = el("input", {type:"number", inputmode:"decimal", step:"0.01", value:sp0.smax || "", placeholder:"facultatif"});
   var iE = el("input", {type:"text", value:sp0.empl || "", list:"s2-dl-e"}), iP = el("input", {type:"number", inputmode:"decimal", step:"0.001", value:sp0.prix || ""});
@@ -321,7 +321,7 @@ function s2Fiche(v, ref0){
         var des = cleanTxt(iDes.value).toLocaleUpperCase("fr-FR"), u = cleanTxt(iU.value);   /* désignations en MAJUSCULES (23/12/2026) */
         if (!des) throw new Error("Désignation obligatoire."); if (!u) throw new Error("Unité obligatoire.");
         if (neuf && ui.stNeuf && ui.stNeuf.fi && iProp.value === ui.stNeuf.pr) S2_FI = ui.stNeuf.fi; else S2_FI = "";
-        if (nbMv && u !== S.mat[ref][2]) throw new Error("Unité figée (mouvements existants).");
+        if (!neuf){ var ru = refusUnite(ref, u); if (ru) throw new Error(ru); }
         var mn = numStk(iMin.value), mx = numStk(iMax.value); if (mx && mn && mx < mn) throw new Error("Le stock maximum est inférieur au minimum.");
         var car = {}; Object.keys(iCar).forEach(function(k){ if ((CAR_PAR_CAT[iCat.value] || []).indexOf(k) >= 0 && cleanTxt(iCar[k].value)) car[k] = cleanTxt(iCar[k].value); });
         /* on GARDE les autres réglages de l'article (familles produit, conditionnement, délai…) */
