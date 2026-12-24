@@ -79,7 +79,7 @@ function s2Etat(v){
   w = tbTable(TB_ETAT, tbRanger(L), function(l){
     var s = stkStatut(l), Q = function(q){ return q ? qS2(l.ref, q) : "0"; };
     return el("tr", {"data-q":l.ref + " " + l.des, class:s[1] === "bad" ? "s2-alerte" : ""}, tdS2(l.ref, "code"), tdS2(el("button", {class:"s2-nom", title:"Ouvrir la fiche", onclick:function(){ ui.s2Voir = l.ref; stockAller2("art"); }}, el("b", {text:l.des}))), tdS2(l.u), tdS2((S.sp[l.ref] || {}).fourn || ""),
-      tdS2(l.jamais && !l.phys ? "—" : Q(l.phys), "n b" + (l.phys < 0 ? " neg" : "")), tdS2(l.res ? Q(l.res) : "", "n"), tdS2(l.jamais && !l.phys ? "—" : Q(l.dispo), "n" + (l.dispo < 0 ? " neg" : "")), tdS2(l.seuil ? Q(l.seuil) : "", "n"), tdS2(badgeS2(s[0], s[1])));
+      tdS2(l.jamais && !l.phys ? "—" : el("span", null, Q(l.phys), tbCones(l.ref, l.phys)), "n b" + (l.phys < 0 ? " neg" : "")), tdS2(l.res ? Q(l.res) : "", "n"), tdS2(l.jamais && !l.phys ? "—" : Q(l.dispo), "n" + (l.dispo < 0 ? " neg" : "")), tdS2(l.seuil ? Q(l.seuil) : "", "n"), tdS2(badgeS2(s[0], s[1])));
   });
   w.firstChild.classList.add("tbx-etat"); c.appendChild(w); if (ui.tbQ) tbFiltrer(w, ui.tbQ);
   c.appendChild(el("p", {class:"mut s2-note", text:"Disponible = stock physique − réservé − quarantaine. Touchez un article pour voir sa fiche et ses mouvements."}));
@@ -103,11 +103,27 @@ function tbExport(k){
   } catch (e) { toast(e.message); }
 }
 
+/* ---------- unités ---------- */
+/* unité dans laquelle les consommations par pièce sont écrites (nomenclature) ; vide si l'article n'y est pas */
+function uniteNomen(ref){
+  var m = S.mat[ref] || [], nom = [m[0], m[3]].filter(Boolean), dans = Object.keys(S.bom || {}).some(function(l){ return (S.bom[l] || []).some(function(b){ return b[0] === ref; }); }) || (m[1] === "Tissu" && (S.nomen || []).some(function(n){ return nom.indexOf(n.t1) >= 0 || nom.indexOf(n.t2) >= 0; }));
+  return dans ? (((NOMEN_MAJ || {}).mat || {})[ref] || [])[2] || m[2] : "";
+}
+/* changer l'unité d'un article de la nomenclature fausserait les besoins (50 m de fil deviendraient 50 cônes) */
+function refusUnite(ref, u){
+  if (!S.mat[ref] || u === S.mat[ref][2]) return ""; var un = uniteNomen(ref);
+  if (un && u === un) return "";
+  if (un) return "Unité bloquée : les consommations par pièce de « " + artNom(ref) + " » sont écrites en « " + un + " ». Pour un cône ou un rouleau, indiquez son contenu dans « Contenu ».";
+  return mvListe().some(function(m){ return m.ref === ref; }) ? "Unité bloquée : « " + artNom(ref) + " » a déjà des mouvements." : "";
+}
+/* « ≈ 3 cônes » sous le stock d'un fil dont le contenu est renseigné */
+function tbCones(ref, q){ var c = +(S.sp[ref] || {}).cond || 0; return c > 1 && q > 0 && artUnite(ref) === "m" && /^(FIL|FC|FP)-/.test(ref) ? el("small", {class:"tbx-eq", text:"≈ " + fmt(q / c, 1) + " cône(s)"}) : null; }
+
 /* ---------- articles : tableau modifiable ---------- */
 /* propriétaire affiché : choix en cours, sinon celui de la fiche ; une fiche contraire aux inventaires est proposée à la correction */
 function tbProp(ref){ var x = (ui.affV || {})[ref] || {}, sp = S.sp[ref] || {}, a = propAttendu(ref); if (x.prop !== undefined) return x.prop; return !propDefini(ref) ? a : a && a !== sp.prop && !sp.pv ? a : sp.prop; }
-function tbVal(ref){ var x = (ui.affV || {})[ref] || {}, sp = S.sp[ref] || {}, m = S.mat[ref], pr = tbProp(ref); return {prop:pr, fi:pr ? tbFamille(ref, pr, x.fi) : "", des:x.des !== undefined ? x.des : m[0], fourn:x.fourn !== undefined ? x.fourn : sp.fourn || "", seuil:x.seuil !== undefined ? x.seuil : sp.seuil ? String(sp.seuil) : ""}; }
-function tbChange(ref){ var x = tbVal(ref), sp = S.sp[ref] || {}; return x.prop !== (propDefini(ref) ? sp.prop : "") || invMaj(x.des) !== invMaj(S.mat[ref][0]) || invTxt(x.fourn) !== (sp.fourn || "") || (qteStricte(x.seuil) || 0) !== (+sp.seuil || 0) || (!!((ui.affV || {})[ref] || {}).fi && x.fi !== tbFamille(ref, x.prop)); }
+function tbVal(ref){ var x = (ui.affV || {})[ref] || {}, sp = S.sp[ref] || {}, m = S.mat[ref], pr = tbProp(ref); return {prop:pr, fi:pr ? tbFamille(ref, pr, x.fi) : "", des:x.des !== undefined ? x.des : m[0], fourn:x.fourn !== undefined ? x.fourn : sp.fourn || "", seuil:x.seuil !== undefined ? x.seuil : sp.seuil ? String(sp.seuil) : "", cond:x.cond !== undefined ? x.cond : sp.cond ? String(sp.cond) : "", u:x.u !== undefined ? x.u : m[2]}; }
+function tbChange(ref){ var x = tbVal(ref), sp = S.sp[ref] || {}; return x.prop !== (propDefini(ref) ? sp.prop : "") || invMaj(x.des) !== invMaj(S.mat[ref][0]) || invTxt(x.fourn) !== (sp.fourn || "") || (qteStricte(x.seuil) || 0) !== (+sp.seuil || 0) || (qteStricte(x.cond) || 0) !== (+sp.cond || 0) || x.u !== S.mat[ref][2] || (!!((ui.affV || {})[ref] || {}).fi && x.fi !== tbFamille(ref, x.prop)); }
 function tbArticles(v){
   var V = ui.affV || (ui.affV = {}), lec = lectureSeule(), masques = Object.keys(S.mat).filter(function(r){ return !stkActif(r); }), refs = Object.keys(S.mat).filter(stkActif);
   var c = carteS2("Articles", "boite", el("span", {class:"s2-act"}, lec ? null : el("button", {class:"btn small sec", text:"Importer / exporter (Excel)", onclick:function(){ ui.s2Vue = "xls"; render(); }}), masques.length ? el("button", {class:"btn small sec", text:"Articles masqués (" + masques.length + ")", onclick:function(){ ui.s2Vue = "masq"; render(); }}) : null, lec ? null : el("button", {class:"btn small", text:"+ Nouvel article", onclick:function(){ ui.stNeuf = null; ui.stEdit = "+"; render(); }})));
@@ -119,15 +135,22 @@ function tbArticles(v){
   var L = refs.map(function(r){ return {ref:r, pr:tbProp(r), des:tbVal(r).des}; }).filter(function(l){ return !l.pr || l.pr === ui.tbArtPr; }), phys = physProprio();
   function noter(ref, k, x, tr){ (V[ref] = V[ref] || {})[k] = x; tr.classList.toggle("tbx-mod", tbChange(ref)); majInfo(); }
   function champ(ref, k, val, tr, attrs){ var i = el("input", Object.assign({type:"text", value:val, "aria-label":k}, attrs || {})); i.disabled = lec; i.addEventListener("input", function(){ noter(ref, k, i.value, tr); }); return i; }
-  w = tbTable([["Réf. article", ""], ["Désignation", ""], ["Unité", ""], ["Fournisseur", ""], ["Stock", "n"], ["Minimum", "n"], ["Propriétaire", ""], ["Famille", ""], ["", ""]], tbRanger(L, function(l){ return tbVal(l.ref).fi; }, !lec).filter(function(g){ return !g.pr || g.pr === ui.tbArtPr; }), function(l){
+  function nomCell(ref, val, tr){ var a = el("textarea", {class:"tbx-des", rows:"2", "aria-label":"des"}); a.value = val; a.disabled = lec; a.addEventListener("input", function(){ noter(ref, "des", a.value, tr); }); return el("span", null, a, el("small", {class:"tbx-ref", text:ref})); }
+  function uniteCell(ref, u, tr){
+    var un = uniteNomen(ref);
+    if (un && u !== un) return el("span", null, el("b", {class:"neg", text:u + " ⚠"}), lec ? null : el("button", {class:"btn small", text:"Remettre « " + un + " »", onclick:function(){ (V[ref] = V[ref] || {}).u = un; render(true); toast("Unité remise en « " + un + " ». Pensez à enregistrer."); }}));
+    if (lec || refusUnite(ref, "\u0000")) return el("button", {class:"tbx-bl", text:u, title:"Unité bloquée", onclick:function(){ if (!lec) toast(refusUnite(ref, "\u0000")); }});
+    var s = sel(sortedUniqueKeep([u].concat(STK_UNITES)).map(function(k){ return [k, k]; }), u); s.addEventListener("change", function(){ noter(ref, "u", s.value, tr); }); return s;
+  }
+  w = tbTable([["Réf. article", ""], ["Désignation", ""], ["Unité", ""], ["Contenu", "n"], ["Fournisseur", ""], ["Stock", "n"], ["Minimum", "n"], ["Propriétaire", ""], ["Famille", ""], ["", ""]], tbRanger(L, function(l){ return tbVal(l.ref).fi; }, !lec).filter(function(g){ return !g.pr || g.pr === ui.tbArtPr; }), function(l){
     var ref = l.ref, x = tbVal(ref), tr = el("tr", {"data-q":ref + " " + x.des, "data-ref":ref, class:tbChange(ref) ? "tbx-mod" : ""});
     var sp = sel((x.prop ? [] : [["", "— à choisir —"]]).concat(PROPRIETAIRES.map(function(p){ return [p, p]; })), x.prop); sp.id = "aff-prop-" + ref; sp.disabled = lec; sp.addEventListener("change", function(){ (V[ref] = V[ref] || {}).prop = sp.value; delete V[ref].fi; render(true); toast(artNom(ref) + " → " + sp.value + (sp.value !== ui.tbArtPr ? " (autre onglet)" : "") + ". Pensez à enregistrer."); });
     var sf = x.prop ? sel(TB_FAM[x.prop].map(function(f){ return [f[0], f[1] + (f[2] ? " · " + f[2] : "")]; }), x.fi) : el("span"); if (x.prop){ sf.disabled = lec; sf.addEventListener("change", function(){ (V[ref] = V[ref] || {}).fi = sf.value; render(true); }); }
-    [tdS2(ref, "code"), tdS2(champ(ref, "des", x.des, tr, {class:"tbx-des"})), tdS2(artUnite(ref)), tdS2(champ(ref, "fourn", x.fourn, tr)), tdS2(phys[ref] ? qS2(ref, phys[ref]) : "0", "n" + (phys[ref] < 0 ? " neg" : "")), tdS2(champ(ref, "seuil", x.seuil, tr, {inputmode:"decimal", class:"tbx-q"}), "n"), tdS2(sp), tdS2(sf),
+    [tdS2(ref, "code"), tdS2(nomCell(ref, x.des, tr)), tdS2(uniteCell(ref, x.u, tr)), tdS2(champ(ref, "cond", x.cond, tr, {inputmode:"decimal", class:"tbx-q", title:"Contenu d'un cône, rouleau ou carton (ex. 5000 m)"}), "n"), tdS2(champ(ref, "fourn", x.fourn, tr)), tdS2(phys[ref] ? qS2(ref, phys[ref]) : "0", "n" + (phys[ref] < 0 ? " neg" : "")), tdS2(champ(ref, "seuil", x.seuil, tr, {inputmode:"decimal", class:"tbx-q"}), "n"), tdS2(sp), tdS2(sf),
       tdS2(el("span", {class:"s2-act"}, el("button", {class:"btn small sec", text:"Fiche", onclick:function(){ ui.s2Voir = ref; render(); }}), lec ? null : el("button", {class:"btn small sec tbx-sup", text:"Supprimer", onclick:function(){ articleSupprimerUI(ref); }})))].forEach(function(td){ tr.appendChild(td); });
     return tr;
   }, lec ? null : function(k){ return el("button", {class:"btn small sec", text:"+ Ajouter", title:"Nouvel article : " + tbLib(k), onclick:function(){ var t = TB_CAT[k] || ["Accessoire", "pièce"]; ui.stNeuf = {cat:t[0], u:t[1], sf:"", pr:ui.tbArtPr, fi:k}; ui.stEdit = "+"; render(); }}); });
-  c.appendChild(w); if (ui.tbArtQ) tbFiltrer(w, ui.tbArtQ); majInfo();
+  w.firstChild.classList.add("tbx-art"); c.appendChild(w); if (ui.tbArtQ) tbFiltrer(w, ui.tbArtQ); majInfo();
   if (!lec) c.appendChild(el("div", {class:"actions aff-pied"}, ec.length ? el("button", {class:"btn sec", text:"Annuler", onclick:function(){ ui.affV = {}; render(true); }}) : null, el("button", {class:"btn", text:"✔ Enregistrer", onclick:tbEnregistrer})));
   v.appendChild(c);
 }
@@ -135,7 +158,7 @@ function tbEnregistrer(){
   try { actualiserAvantEcriture(); } catch (e) {}
   var refs = Object.keys(S.mat).filter(stkActif).filter(tbChange), lignes = [], err = "";
   if (!refs.length){ toast("Aucun changement."); return; }
-  refs.forEach(function(r){ var x = tbVal(r), q = qteStricte(x.seuil); if (!invTxt(x.des)) err = err || r + " : désignation vide."; if (q !== null && (isNaN(q) || q < 0)) err = err || artNom(r) + " : minimum illisible."; });
+  refs.forEach(function(r){ var x = tbVal(r), q = qteStricte(x.seuil); if (!invTxt(x.des)) err = err || r + " : désignation vide."; if (q !== null && (isNaN(q) || q < 0)) err = err || artNom(r) + " : minimum illisible."; q = qteStricte(x.cond); if (q !== null && (isNaN(q) || q < 0)) err = err || artNom(r) + " : contenu illisible."; err = err || refusUnite(r, x.u); });
   if (err){ toast(err); return; }
   var chg = refs.filter(function(r){ return propDefini(r) && tbProp(r) && tbProp(r) !== S.sp[r].prop; }), n = {PERCKO:0, "TEK-TREND":0}; refs.forEach(function(r){ if (tbProp(r) && !propDefini(r)) n[tbProp(r)]++; });
   var go = function(motif){
@@ -145,10 +168,10 @@ function tbEnregistrer(){
       try {
         if (x.prop && x.prop !== (propDefini(ref) ? sp0.prop : "")){ Object.assign(sp, changementProp(ref, x.prop, motif || "Première définition du propriétaire"), {prop:x.prop}); if (propAttendu(ref) && propAttendu(ref) !== x.prop) sp.pv = 1; else delete sp.pv; delete sp.fi; }
         else if (x.prop && propAttendu(ref) && propAttendu(ref) !== x.prop) sp.pv = 1;
-        if (fi) sp.fi = fi; sp.fourn = invTxt(x.fourn); sp.seuil = qteStricte(x.seuil) || 0;
+        if (fi) sp.fi = fi; sp.fourn = invTxt(x.fourn); sp.seuil = qteStricte(x.seuil) || 0; sp.cond = qteStricte(x.cond) || 0;
         Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
         if (JSON.stringify(sp) !== JSON.stringify(sp0)) spEcrire(ref, Object.keys(sp).length ? sp : null, motif || "");
-        if (des !== invMaj(m[0])){ if (m[1] === "Tissu" && !m[3]) m[3] = m[0]; m[0] = des; matEcrire(ref, m, motif || ""); }
+        if (des !== invMaj(m[0]) || x.u !== m[2]){ if (des !== invMaj(m[0]) && m[1] === "Tissu" && !m[3]) m[3] = m[0]; if (des !== invMaj(m[0])) m[0] = des; m[2] = x.u; matEcrire(ref, m, motif || ""); }
         delete ui.affV[ref]; ok++;
       } catch (e) { ko.push(e.message); }
     });
