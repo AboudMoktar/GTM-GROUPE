@@ -342,7 +342,9 @@ function invImport(v){
   var fi = el("input", {type:"file", accept:".xlsx,.xls", multiple:"multiple"}); fi.hidden = true;
   fi.addEventListener("change", function(){
     var fs = Array.prototype.slice.call(fi.files || []); if (!fs.length) return;
-    Promise.all(fs.map(lireInventaireXLSX)).then(function(L){ var sh = [].concat.apply([], L); ui.invImp = {A:invAnalyser(sh), nom:fs.map(function(f){ return f.name; }).join(" + "), jeton:nid("V"), f:"", pr:""}; render(); }).catch(function(e){ toast(e.message); });
+    Promise.all(fs.map(lireInventaireXLSX)).then(function(L){ var sh = [].concat.apply([], L), sc = fs.length === 1 && sh[0] && stockCompletEntete(sh[0].rows || []);
+      if (sc && sc.idx["Exporté le"] !== undefined){ ui.xls = {A:stockCompletAnalyser(sh, fs[0].name), jeton:nid("X"), f:"", motif:"Import Excel"}; stockAller("art"); ui.s2Vue = "xls"; render(); return; }   /* fichier « Exporter tout le stock » */
+      ui.invImp = {A:invAnalyser(sh), nom:fs.map(function(f){ return f.name; }).join(" + "), jeton:nid("V"), f:"", pr:""}; render(); }).catch(function(e){ toast(e.message); });
   });
   var bF = el("button", {class:"btn sec", text:"Feuilles de comptage TEK-TREND et PERCKO (Excel)", onclick:function(){ try { ui.invF = {}; invFeuilleComptage(); } catch (e) { toast(e.message); } }});
   var nMaj = stkAMajuscules().length;

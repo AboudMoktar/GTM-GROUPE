@@ -2351,6 +2351,7 @@ function refusAnnulation(m){
   if (!m) return "Mouvement introuvable.";
   if (m.corr) return "Une écriture corrective ne s'annule pas.";
   if (mvAnnule(m.id)) return "Mouvement déjà annulé.";
+  if (m.st !== "raz" && (m.ts || 0) <= razDerniere()) return "Ce mouvement est d'avant la remise à zéro du stock : l'annuler fausserait le stock de départ.";
   if (m.t === "V") return "Une réservation ne s'annule pas ici : utilisez « Réserver » ou « Libérer » dans l'écran Commandes.";
   var pr = mvProp(m), ref = m.ref, L = m.lot ? S.lots[m.lot] || {} : {};
   if (m.lot && (m.t === "S" || m.t === "R") && (L.stkClos || L.closed || lotAvantStock(m.lot))) return refusLot(m.lot);
@@ -2510,15 +2511,28 @@ function ficheStockImporter(sheets, nomFichierSrc){
    erreur, avec les anciennes et les nouvelles valeurs. Rien n'est écrit avant la validation. Une cellule vide ne change rien.
    Aucune quantité n'est cochée d'office ; une quantité vide, en texte ou invalide n'est jamais lue comme 0.
    Chaque import garde les valeurs d'avant (stk_cfg « xls-… ») et peut être restauré. */
-var STOCK_COMPLET_COLS = ["Référence", "Désignation", "Famille matière", "Unité", "Propriétaire", "Famille(s) produit", "Visible client", "Fournisseur", "Seuil", "Stock physique compté", "Conditionnement", "Stock théorique (information)", "Exporté le"];
+var STOCK_COMPLET_COLS = ["Référence", "Désignation", "Famille matière", "Unité", "Propriétaire", "Famille(s) produit", "Visible client", "Fournisseur", "Seuil", "Stock physique compté", "Compté en", "Conditionnement", "Stock théorique (information)", "Exporté le"];
 function horodatage(){ var d = new Date(), p = function(x){ return String(x).padStart(2, "0"); }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); }
+/* rangé comme les classeurs d'inventaire (propriétaire, famille), avec une ligne de titre « ■ … » par famille. Quantité proposée : 0 quand
+   le stock de GTM est à zéro (l'utilisateur ne remplit que ce qui existe), vide sinon. Les fils au contenu connu se comptent en cônes. */
+function stockCompletSections(){ var o = []; PROPRIETAIRES.forEach(function(p){ TB_FAM[p].forEach(function(f){ o.push({pr:p, k:f[0], t:"■ STOCK " + p + " · " + tbLib(f[0]).toUpperCase()}); }); }); return o; }
+function propPropose(ref){ var sp = S.sp[ref] || {}, a = propAttendu(ref); return !propDefini(ref) ? a : a && a !== sp.prop && !sp.pv ? a : sp.prop; }
 function stockCompletGrid(){
-  var phys = physProprio(), h = horodatage(), rows = [STOCK_COMPLET_COLS.slice()];
-  Object.keys(S.mat).sort(function(a, b){ return artNom(a) < artNom(b) ? -1 : 1; }).forEach(function(ref){
-    var m = S.mat[ref], sp = S.sp[ref] || {};
-    rows.push([ref, m[0], m[1], m[2], sp.prop || "", pfamArr(ref).join(", "), sp.clientVisible ? "OUI" : "NON", sp.fourn || "", sp.seuil || "", "", sp.cond || "", phys[ref] || 0, h]);
+  var phys = physProprio(), h = horodatage(), rows = [STOCK_COMPLET_COLS.slice()], titres = {}, sec = stockCompletSections();
+  tbRanger(Object.keys(S.mat).filter(stkActif).map(function(r){ return {ref:r, pr:propPropose(r) || "", des:artNom(r)}; }), null, true).forEach(function(g){
+    titres[rows.length] = 1; rows.push([g.pr ? sec.filter(function(x){ return x.pr === g.pr && x.k === g.k; })[0].t : "■ PROPRIÉTAIRE À REMPLIR (PERCKO ou TEK-TREND)"]);
+    g.items.forEach(function(l){
+      var ref = l.ref, m = S.mat[ref], sp = S.sp[ref] || {}, cond = +sp.cond || (/^m$/i.test(m[2]) && (m[1] === "Fil" || /^(FIL|FC|FP)-/.test(ref)) ? invCondDes(m[0]) : 0), cone = cond > 1 && m[2] === "m" && /^(FIL|FC|FP)-/.test(ref);
+      rows.push([ref, m[0], m[1], m[2], l.pr, pfamArr(ref).join(", "), sp.clientVisible ? "OUI" : "NON", sp.fourn || "", sp.seuil || "", phys[ref] ? "" : 0, cone ? "cône" : m[2], cond || "", phys[ref] || 0, h]);
+    });
   });
-  var g = grilleSimple(rows, [22, 34, 14, 7, 12, 26, 10, 16, 8, 16, 16, 16, 19]); g.landscape = true; return g;
+  titres[rows.length] = 1; rows.push(["■ NOUVEAUX ARTICLES (désignation, famille, unité et propriétaire obligatoires ; la référence peut rester vide)"]);
+  var g = grilleSimple(rows, [22, 34, 14, 7, 12, 26, 10, 16, 8, 16, 11, 16, 16, 19]); g.landscape = true;
+  g.rows.forEach(function(r, i){
+    if (titres[i]) for (var k = 0; k < STOCK_COMPLET_COLS.length; k++) r.cells[k] = {v:k ? "" : rows[i][0], st:{sz:10, b:1, bg:"BDD7EE", fg:"0B2C4D"}};
+    else if (i) [9, 10].forEach(function(k){ r.cells[k] = {v:rows[i][k], st:{sz:11, b:1, bg:"FFF2CC", bd:"t"}}; });
+  });
+  return g;
 }
 function exportStockComplet(){ saveFile("Stock_complet_" + today().replace(/-/g, "") + ".xlsx", xlsxBuild([{name:"Stock complet", grid:stockCompletGrid(), first:true}])); }
 function stockCompletEntete(rows){
@@ -2531,11 +2545,12 @@ function stockCompletEntete(rows){
   }
   return null;
 }
+function stockCompletFamille(t){ return t ? FAMILLES.concat(stkCats(), INV_CATS_NOUV).filter(function(x){ return invNorm(x) === invNorm(t); })[0] || "" : ""; }
 var XLS_ST = {ok:["Reconnu", "ok"], identique:["Reconnu, sans changement", "gris"], nouveau:["Nouveau", "info"], ambigu:["Ambigu", "warn"], doublon:["Doublon", "bad"], inconnu:["Non reconnu", "bad"], erreur:["Erreur", "bad"]};
 function stockCompletAnalyser(sheets, nomFichierSrc){
   var feuille = sheets[0]; if (!feuille || !feuille.rows.length) throw new Error("Fichier vide.");
   var ent = stockCompletEntete(feuille.rows); if (!ent) throw new Error("Colonne « Référence » introuvable dans le fichier.");
-  var idx = ent.idx, phys = physProprio(), lignes = [], vus = {}, dates = {}, avert = [];
+  var idx = ent.idx, phys = physProprio(), lignes = [], vus = {}, dates = {}, avert = [], secT = null, sections = stockCompletSections();
   var iCond = idx["Conditionnement"];   /* à défaut, colonne sans titre placée juste après les colonnes connues (« 5000 m / cone ») */
   if (iCond === undefined){
     var maxI = -1; Object.keys(idx).forEach(function(k){ if (idx[k] > maxI) maxI = idx[k]; });
@@ -2544,21 +2559,35 @@ function stockCompletAnalyser(sheets, nomFichierSrc){
   var parDes = {}; Object.keys(S.mat).forEach(function(r){ var k = cleanTxt(S.mat[r][0]).toUpperCase(); (parDes[k] = parDes[k] || []).push(r); });
   feuille.rows.slice(ent.hi + 1).forEach(function(row, j){
     var c = function(k){ return idx[k] === undefined ? "" : cleanTxt(row[idx[k]]); }, brut = function(k){ return idx[k] === undefined ? "" : row[idx[k]]; };
-    var ref = c("Référence"); if (!ref){ if (row.some(function(x){ return cleanTxt(x); })) lignes.push({n:ent.hi + 2 + j, ref:"", des:c("Désignation"), st:"inconnu", msgs:["référence vide"], ch:[], okF:false, okQ:false}); return; }
+    var ref = c("Référence"), auto = false, sec0 = null;
+    if (/^■/.test(ref)){ secT = sections.filter(function(x){ return x.t === ref; })[0] || null; return; }   /* titre de famille */
+    if (!ref && c("Désignation")){ ref = invCode(c("Désignation")); auto = true; }   /* nouvel article sans référence : elle est fabriquée */
+    if (!ref){ if (row.some(function(x){ return cleanTxt(x); })) lignes.push({n:ent.hi + 2 + j, ref:"", des:c("Désignation"), st:"inconnu", msgs:["référence vide"], ch:[], okF:false, okQ:false}); return; }
     var L = {n:ent.hi + 2 + j, ref:ref, des:c("Désignation"), msgs:[], ch:[], sp:null, q:null, okF:false, okQ:false, st:"ok"}; lignes.push(L);
     if (vus[ref.toUpperCase()]){ L.st = "doublon"; L.msgs.push("même référence que la ligne " + vus[ref.toUpperCase()].n); vus[ref.toUpperCase()].dbl = 1; return; }
     vus[ref.toUpperCase()] = L;
     var neuf = !S.mat[ref];
     if (neuf){
-      var famT = c("Famille matière"), fam = FAMILLES.concat(typeof stkCats === "function" ? stkCats() : []).filter(function(x){ return x.toUpperCase() === famT.toUpperCase(); })[0], un = c("Unité"), memes = parDes[L.des.toUpperCase()] || [];
+      var famT = c("Famille matière"), fam = stockCompletFamille(famT || (secT ? (TB_CAT[secT.k] || ["Accessoire"])[0] : "")), un = c("Unité") && invUnite(c("Unité")), memes = parDes[L.des.toUpperCase()] || [];
       var pch = Object.keys(S.mat).filter(function(r){ return r.toUpperCase() === ref.toUpperCase(); });
+      sec0 = secT; if (auto) L.msgs.push("référence créée : " + ref);
       if (pch.length || (L.des && memes.length)){ L.st = "ambigu"; L.msgs.push("correspondance incertaine avec " + pch.concat(memes).join(", ") + " : corrigez la référence dans le fichier"); return; }
-      if (!/^[A-Za-z0-9_.\-]+$/.test(ref) || !L.des || !fam || !un){ L.st = "inconnu"; L.msgs.push(!L.des || !un ? "référence inconnue (désignation, famille et unité nécessaires pour créer l'article)" : !fam ? "famille matière « " + famT + " » non reconnue" : "référence invalide"); return; }
+      if (!/^[A-Za-z0-9_.\-]+$/.test(ref) || !L.des || !fam || !un){  L.st = "inconnu"; L.msgs.push(!L.des || !un ? "référence inconnue (désignation, famille et unité nécessaires pour créer l'article)" : !fam ? "famille matière « " + famT + " » non reconnue" : "référence invalide"); return; }
+      if (fam === "Fil" && un === "cône"){ un = "m"; L.uC = "cône"; }   /* fils : stock en mètres, comptés en cônes */
       L.st = "nouveau"; L.mat = [L.des.toLocaleUpperCase("fr-FR"), fam, un];
     }
-    var sp0 = S.sp[ref] || {}, sp = Object.assign({}, sp0), v;
-    v = c("Propriétaire"); if (v){ var mP = PROPRIETAIRES.filter(function(x){ return x.toUpperCase() === v.toUpperCase(); })[0]; if (!mP){ L.st = "erreur"; L.msgs.push("propriétaire « " + v + " » non reconnu"); } else if (mP !== (sp0.prop || "")){ sp.prop = mP; if (!neuf) try { Object.assign(sp, changementProp(ref, mP, "contrôle")); if (sp0.prop) L.prop = true; } catch (e) { L.st = "erreur"; L.msgs.push(e.message); } } }
+    var sp0 = S.sp[ref] || {}, sp = Object.assign({}, sp0), v, chM = [];
+    if (auto && !neuf){ L.st = "ambigu"; L.msgs.push("référence vide mais l'article existe déjà : " + ref); return; }
+    if (!neuf){   /* désignation, famille et unité d'un article existant */
+      var m0 = S.mat[ref], mN = m0.slice(), dN = invMaj(L.des), fN = c("Famille matière"), uN = c("Unité") ? invUnite(c("Unité")) : "";
+      if (dN && dN !== invMaj(m0[0])){ if (m0[1] === "Tissu" && !m0[3]) mN[3] = m0[0]; mN[0] = dN; }
+      if (fN && upperHead(fN) !== upperHead(m0[1])){ var fk = stockCompletFamille(fN); if (!fk) L.msgs.push("famille matière « " + fN + " » non reconnue : ignorée"); else if (fk === "Tissu" || m0[1] === "Tissu") L.msgs.push("famille « Tissu » non modifiable par fichier : ignorée"); else mN[1] = fk; }
+      if (uN && uN !== invUnite(m0[2])){ var rf = refusUnite(ref, uN); if (rf) L.msgs.push(rf + " Unité gardée : " + m0[2] + "."); else mN[2] = uN; }
+      chM = histDiff({0:"Désignation", 1:"Catégorie", 2:"Unité"}, m0, mN); if (chM.length) L.matN = mN;
+    }
+    v = c("Propriétaire") || (neuf && sec0 ? sec0.pr : ""); if (v){ var mP = PROPRIETAIRES.filter(function(x){ return invNorm(x) === invNorm(v); })[0]; if (!mP){ L.st = "erreur"; L.msgs.push("propriétaire « " + v + " » non reconnu"); } else if (mP !== (sp0.prop || "")){ sp.prop = mP; if (!neuf) try { Object.assign(sp, changementProp(ref, mP, "contrôle")); if (sp0.prop) L.prop = true; } catch (e) { L.st = "erreur"; L.msgs.push(e.message); } } }
     else if (neuf){ L.st = "erreur"; L.msgs.push("propriétaire obligatoire pour un nouvel article"); }
+    if (neuf && sec0 && sp.prop === sec0.pr && !/autre/.test(sec0.k)) sp.fi = sec0.k;
     v = c("Famille(s) produit"); if (v){
       var fams = [], bad = [];
       v.split(/[,;\/]+/).map(cleanTxt).filter(Boolean).forEach(function(t){ var mF = PERCKO_FAMILLES.filter(function(x){ return x.toUpperCase() === t.toUpperCase(); })[0] || (PFAM_ALIAS[t] && PERCKO_FAMILLES.indexOf(PFAM_ALIAS[t]) >= 0 ? PFAM_ALIAS[t] : null); if (mF){ if (fams.indexOf(mF) < 0) fams.push(mF); } else bad.push(t); });
@@ -2568,13 +2597,20 @@ function stockCompletAnalyser(sheets, nomFichierSrc){
     v = c("Fournisseur"); if (v) sp.fourn = v;
     var sq = qteStricte(brut("Seuil")); if (sq !== null){ if (isNaN(sq) || sq < 0) L.msgs.push("seuil « " + c("Seuil") + " » illisible : ignoré"); else if (sq !== (+sp0.seuil || 0)) sp.seuil = sq; }
     if (iCond !== undefined){ var cm = /(\d+(?:[.,]\d+)?)/.exec(String(row[iCond] == null ? "" : row[iCond]).replace(/\s(?=\d{3}\b)/g, "")); if (cm && numStk(cm[1]) !== (+sp0.cond || 0)) sp.cond = numStk(cm[1]); }
-    L.ch = histDiff(HIST_SP, sp0, sp); if (neuf) L.ch.unshift({c:"Création", a:"", n:L.mat.join(" · ")});
+    L.ch = chM.concat(histDiff(HIST_SP, sp0, sp)); if (neuf) L.ch.unshift({c:"Création", a:"", n:L.mat.join(" · ")});
     if (L.ch.length) L.sp = sp;
     /* quantité comptée */
     L.av = phys[ref] || 0; var q = qteStricte(brut("Stock physique compté"));
     if (q !== null && (isNaN(q) || q < 0)) L.msgs.push("quantité « " + c("Stock physique compté") + " » invalide : ignorée (elle ne devient pas 0)");
-    else if (q !== null) L.q = neuf ? q : rU(ref, q);
+    else if (q !== null){
+      var uC = c("Compté en") ? invUnite(c("Compté en")) : L.uC || "", uG = invUnite((L.matN || L.mat || S.mat[ref])[2]), fc = 1;
+      if (uC && uC !== uG){ fc = /^(cône|rouleau|bobine|carton|boîte|paire)$/.test(uC) ? +sp.cond || (uC === "cône" ? invCondDes(L.des || artNom(ref)) : 0) : 0; if (!fc && q) L.msgs.push("compté en « " + uC + " » : remplissez « Conditionnement » (combien de " + uG + " par " + uC + ") ; quantité ignorée"); else if (fc && q) L.msgs.push(fmt(q, 2) + " " + uC + " × " + fmt(fc, 0) + " = " + fmt(q * fc, 0) + " " + uG); }
+      if (!neuf && !propDefini(ref) && !sp.prop){ L.msgs.push("propriétaire à remplir : quantité ignorée"); if (q) L.st = "erreur"; }
+      else if (fc || !q) L.q = neuf || L.matN ? r4(q * (fc || 1)) : rU(ref, q * (fc || 1));
+      else L.st = "erreur";
+    }
     var th = qteStricte(brut("Stock théorique (information)")), ex = brut("Exporté le"); if (typeof ex === "string" && /^\d{4}-\d\d-\d\d/.test(ex)) dates[ex] = 1;
+    if (neuf && L.q === 0) L.q0 = true;
     if (L.q !== null && !neuf){
       if (th === null || isNaN(th)){ L.perime = true; L.msgs.push("fichier sans stock théorique d'export : quantité peut-être ancienne"); }
       else if (Math.abs(th - L.av) > 0.005){ L.perime = true; L.msgs.push("le stock a changé depuis l'export (" + fq(ref, th) + " → " + fq(ref, L.av) + ") : recomptez avant de valider"); }
@@ -2595,7 +2631,9 @@ function stockCompletAppliquer(A, motif, jeton){
   if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
   if (S.scfg["xls-" + jeton]) throw new Error("Cet import est déjà enregistré.");
   var L = A.lignes.filter(function(l){ return (l.st === "ok" || l.st === "nouveau") && ((l.okF && l.sp) || (l.okQ && l.q !== null && !l.q0)); });
-  if (!L.length) throw new Error("Aucune ligne cochée.");
+  /* articles comptés (même à 0 ou sans écart) : ils ne sont plus « à compter » */
+  var comptes = A.lignes.filter(function(l){ return (l.st === "ok" || l.st === "identique" || l.st === "nouveau" && l.okF) && l.q !== null && (l.okQ || l.q0) && !(l.perime && !l.okQ); }).map(function(l){ return l.ref; });
+  if (!L.length && !comptes.length) throw new Error("Aucune ligne cochée.");
   if (L.some(function(l){ return l.prop && l.okF; }) && !cleanTxt(motif)) throw new Error("Changement de propriétaire : indiquez le motif.");
   var phys = physProprio(), iv = quarProprio();
   L.forEach(function(l){   /* tous les contrôles avant la première écriture */
@@ -2605,19 +2643,22 @@ function stockCompletAppliquer(A, motif, jeton){
     if (l.okQ && l.q < (iv[l.ref] || 0)) throw new Error(artNom(l.ref) + " : quantité inférieure à la quarantaine.");
     if (l.okF && l.prop) changementProp(l.ref, l.sp.prop, motif);
   });
-  var T = {type:"xls", ts:Date.now(), d:today(), u:utilisateur(), fichier:A.nom, motif:cleanTxt(motif), fiches:[], mvs:[], crees:[]}, m0 = "Import Excel « " + A.nom + " »" + (cleanTxt(motif) ? " : " + cleanTxt(motif) : "");
+  var T = {type:"xls", ts:Date.now(), d:today(), u:utilisateur(), fichier:A.nom, motif:cleanTxt(motif), fiches:[], mvs:[], crees:[], refs:comptes}, m0 = "Import Excel « " + A.nom + " »" + (cleanTxt(motif) ? " : " + cleanTxt(motif) : "");
   L.forEach(function(l, i){
     if (l.okF && l.sp){
       var av = S.sp[l.ref] ? JSON.stringify(S.sp[l.ref]) : "";
       if (l.st === "nouveau"){ matEcrire(l.ref, l.mat, m0); T.crees.push(l.ref); }
+      var matAv = ""; if (l.matN){ matAv = JSON.stringify(S.mat[l.ref]); matEcrire(l.ref, l.matN, m0); }
       var sp = Object.assign({}, l.sp); Object.keys(sp).forEach(function(k){ if (!sp[k] || (Array.isArray(sp[k]) && !sp[k].length)) delete sp[k]; });
-      spEcrire(l.ref, Object.keys(sp).length ? sp : null, m0); T.fiches.push({ref:l.ref, av:av, ap:JSON.stringify(sp)});
+      if (JSON.stringify(sp) !== (av || "{}")) spEcrire(l.ref, Object.keys(sp).length ? sp : null, m0); T.fiches.push({ref:l.ref, av:av, ap:JSON.stringify(sp), matAv:matAv, matAp:l.matN ? JSON.stringify(l.matN) : ""});
     }
     if (l.okQ && l.q !== null && !l.q0){
       var ec = rU(l.ref, l.q - (phys[l.ref] || 0)), id = "XLS-" + jeton + "-" + i; if (!ec) return;
       stkEcrire("mv", id, {id:id, d:today(), t:"A", st:"inventaire", ref:l.ref, q:ec, pr:propDe(l.ref), doc:"Import Excel " + A.nom, motif:"Inventaire (compté " + fq(l.ref, l.q) + ", théorique " + fq(l.ref, phys[l.ref] || 0) + ")" + (cleanTxt(motif) ? " · " + cleanTxt(motif) : "")}); T.mvs.push({id:id, ref:l.ref, av:phys[l.ref] || 0, ap:l.q});
     }
   });
+  var nc = []; L.forEach(function(l){ var m = l.okF && (l.matN || (l.st === "nouveau" && l.mat)); if (m && stkCats().indexOf(m[1]) < 0 && nc.indexOf(m[1]) < 0) nc.push(m[1]); });
+  if (nc.length){ var cg = JSON.parse(JSON.stringify(scfg())); cg.cats = sortedUniqueKeep((cg.cats && cg.cats.length ? cg.cats : STK_CATS_DEF).concat(nc)); stkEcrireCfg(cg); }
   stkEcrire("scfg", "xls-" + jeton, T);
   return {fiches:T.fiches.length, qte:T.mvs.length, crees:T.crees.length};
 }
@@ -2625,11 +2666,14 @@ function stockCompletAppliquer(A, motif, jeton){
    inactifs (jamais effacés). Une fiche modifiée depuis n'est pas écrasée : elle est signalée. */
 function stockCompletRestaurer(id, motif){
   var T = S.scfg[id]; if (!T || T.type !== "xls") throw new Error("Import introuvable."); if (T.restaure) throw new Error("Cet import est déjà restauré.");
+  if (T.raz && mvListe().some(function(m){ return m.st !== "raz" && (m.ts || 0) > T.ts; })) throw new Error("Des quantités ont été enregistrées depuis la remise à zéro : elle ne peut plus être annulée.");
+  if (!T.raz && T.ts <= razDerniere()) throw new Error("Cet import est d'avant la remise à zéro du stock.");
   if (!cleanTxt(motif)) throw new Error("Le motif est obligatoire.");
   var tri = function(x){ return JSON.stringify(x, Object.keys(x || {}).sort()); }, non = [], n = 0;
   (T.mvs || []).forEach(function(x){ var r = refusAnnulation(S.mv[x.id]); if (r){ if (!mvAnnule(x.id)) non.push(artNom(x.ref) + " (quantité) : " + r); return; } annulerMouvement(x.id, "restauration de l'import Excel · " + cleanTxt(motif)); n++; });
   (T.fiches || []).forEach(function(x){
     if (tri(S.sp[x.ref] || {}) !== tri(JSON.parse(x.ap || "{}"))){ non.push(artNom(x.ref) + " (fiche) : modifiée depuis l'import"); return; }
+    if (x.matAv){ if (JSON.stringify(S.mat[x.ref]) !== x.matAp) non.push(artNom(x.ref) + " (désignation, unité) : modifiée depuis l'import"); else matEcrire(x.ref, JSON.parse(x.matAv), "Restauration de l'import Excel · " + cleanTxt(motif)); }
     var av = x.av ? JSON.parse(x.av) : {}; if ((T.crees || []).indexOf(x.ref) >= 0) av = Object.assign(JSON.parse(x.ap || "{}"), {inactif:true});
     else if ((av.prop || "") !== ((S.sp[x.ref] || {}).prop || "") && av.prop) try { changementProp(x.ref, av.prop, motif); } catch (e) { non.push(e.message); return; }
     spEcrire(x.ref, Object.keys(av).length ? av : null, "Restauration de l'import Excel · " + cleanTxt(motif)); n++;
@@ -2637,20 +2681,50 @@ function stockCompletRestaurer(id, motif){
   stkEcrire("scfg", id, Object.assign({}, T, {restaure:{d:today(), ts:Date.now(), u:utilisateur(), motif:cleanTxt(motif), n:n, non:non}}));
   return {n:n, non:non};
 }
+/* ---------- remise à zéro avant le stock de départ (24/12/2026) ----------
+   Une écriture de correction par article ramène chaque quantité à 0 ; aucun mouvement n'est effacé. Enregistrée comme un import :
+   elle peut être restaurée. Après elle, tous les articles sont de nouveau « à compter ». */
+function razDerniere(){ var t = 0; Object.keys(S.scfg || {}).forEach(function(k){ var x = S.scfg[k]; if (x && x.raz && !x.restaure && x.ts > t) t = x.ts; }); return t; }
+function razLignes(){
+  var o = {}; mvListe().forEach(function(m){ var e = mvEffet(m); if (!e) return; var k = m.ref + "|" + (m.pr || (propDefini(m.ref) ? mvProp(m) : "")); o[k] = r4((o[k] || 0) + e); });
+  return Object.keys(o).filter(function(k){ return o[k]; }).map(function(k){ var i = k.lastIndexOf("|"); return {ref:k.slice(0, i), pr:k.slice(i + 1), q:o[k]}; });
+}
+function stockRemettreAZero(jeton){
+  if (lectureSeule()) throw new Error("Lecture seule : votre profil permet de consulter, pas de modifier.");
+  if (S.scfg["xls-" + jeton]) throw new Error("Cette remise à zéro est déjà enregistrée.");
+  var iv = indispoParProp(), qz = Object.keys(iv).filter(function(r){ return Object.keys(iv[r]).some(function(p){ return iv[r][p] > 1e-6; }); });
+  if (qz.length) throw new Error("Quarantaine à libérer d'abord : " + qz.slice(0, 3).map(artNom).join(", ") + ".");
+  var ts = Date.now(), T = {type:"xls", raz:true, ts:ts, d:today(), u:utilisateur(), fichier:"Remise à zéro du stock", motif:"Stock de départ", fiches:[], mvs:[], crees:[]};
+  razLignes().forEach(function(l, i){ var id = "RAZ-" + jeton + "-" + i, m = {id:id, d:today(), t:"A", st:"raz", ref:l.ref, q:r4(-l.q), doc:"Remise à zéro", motif:"Remise à zéro avant le stock de départ (stock affiché : " + fq(l.ref, l.q) + ")", ts:ts}; if (l.pr) m.pr = l.pr; stkEcrire("mv", id, m); T.mvs.push({id:id, ref:l.ref, av:l.q, ap:0}); });
+  stkEcrire("scfg", "xls-" + jeton, T); return T.mvs.length;
+}
+/* tout ce qui est lisible dans le fichier, en une fois */
+function stockCompletToutCocher(A){ A.lignes.forEach(function(l){ if (l.st !== "ok" && l.st !== "nouveau") return; if (l.sp) l.okF = true; if (l.q !== null && l.q !== undefined && !l.q0 && !l.perime) l.okQ = true; }); }
 function stockCompletCard(){
-  var c = el("div", {class:"card"}, el("h2", {text:"Stock complet (export / mise à jour)"}),
-    el("p", {class:"mut", style:"margin:0 0 8px", text:"Exportez tous les articles, modifiez dans Excel, puis rechargez le fichier. GTM montre d'abord les anciennes et les nouvelles valeurs : rien n'est enregistré avant votre validation. Une cellule vide ne change rien. Les quantités ne sont jamais cochées d'office."}));
+  var c = el("div", {class:"card"}, el("h2", {text:"Tout le stock par fichier Excel"}));
   var f = el("input", {type:"file", accept:".xlsx", id:"fStockComplet"}); f.hidden = true;
-  f.addEventListener("change", function(){ if (!f.files.length) return; var nomF = f.files[0].name; readWorkbook(f.files[0]).then(function(sh){ ui.xls = {A:stockCompletAnalyser(sh, nomF), jeton:nid("X"), f:"", motif:""}; render(true); }).catch(function(e){ toast(e.message); }); });
-  c.appendChild(el("div", {class:"actions"}, el("button", {class:"btn small sec", text:"📗 Exporter tout le stock", onclick:function(){ exportStockComplet(); }}), lectureSeule() ? null : el("button", {class:"btn small", text:"Charger un fichier…", onclick:function(){ f.click(); }}), f));
+  f.addEventListener("change", function(){ if (!f.files.length) return; var nomF = f.files[0].name; readWorkbook(f.files[0]).then(function(sh){ ui.xls = {A:stockCompletAnalyser(sh, nomF), jeton:nid("X"), f:"", motif:"Import Excel"}; render(true); }).catch(function(e){ toast(e.message); }); });
+  var lec = lectureSeule(), nz = razLignes().length, raz = razDerniere(), et = function(n, t, s, b){ return el("div", {class:"cmd-et"}, el("b", {class:"cmd-num", text:n}), el("div", null, el("b", {text:t}), el("small", {text:s})), b); };
+  c.appendChild(f);
+  if (!lec) c.appendChild(et("1", "Mettre tout le stock à zéro", nz ? nz + " article(s) n'affichent pas 0. À faire une seule fois, avant le stock de départ." : "✔ Tout est à zéro.", nz ? el("button", {class:"btn small sec", text:"Mettre à zéro…", onclick:function(){
+    confirmerS2("Mettre tout le stock à zéro", [["Articles ramenés à 0", String(nz)], ["Attention", raz ? "le stock a déjà été remis à zéro le " + dmy(new Date(raz).toISOString().slice(0, 10)) + " : les quantités saisies depuis seront perdues du stock" : ""]], "Les articles, les fournisseurs et les commandes ne changent pas. Les anciens mouvements restent dans l'historique.", function(){ var jt = nid("Z"); commit(function(){ stockRemettreAZero(jt); }, "Tout le stock est à zéro"); });
+  }}) : null));
+  c.appendChild(et(lec ? "1" : "2", "Exporter tout le stock", "Tous les articles, rangés par propriétaire et par famille.", el("button", {class:"btn small", text:"📗 Exporter", onclick:function(){ exportStockComplet(); }})));
+  if (!lec){
+    c.appendChild(et("3", "Remplir le fichier", "Quantité dans la colonne jaune « Stock physique compté » (0 = rien en stock). Vous pouvez aussi corriger la désignation, l'unité, le propriétaire, le fournisseur, et ajouter des lignes. Ne changez pas les références existantes.", null));
+    c.appendChild(et("4", "Charger le fichier rempli", "L'application montre le résultat avant d'enregistrer.", el("button", {class:"btn small", text:"Charger un fichier…", onclick:function(){ f.click(); }})));
+  }
   if (ui.xls){
     var I = ui.xls, A = I.A, nb = function(k){ return A.lignes.filter(function(l){ return l.st === k; }).length; };
     var bx = el("div", {class:"xls-apercu", style:"margin-top:10px"}, el("h3", {text:"Aperçu · " + A.nom}));
     A.avert.forEach(function(x){ bx.appendChild(el("div", {class:"msg err", style:"margin:4px 0", text:x})); });
+    var pb = A.lignes.filter(function(l){ return /erreur|inconnu|ambigu|doublon/.test(l.st); }).length, nq = A.lignes.filter(function(l){ return (l.st === "ok" || l.st === "nouveau") && l.q !== null && l.q !== undefined && !l.q0; }).length;
+    bx.appendChild(el("p", {class:"s2-info", text:A.lignes.length + " ligne(s) lues · " + nq + " quantité(s) à enregistrer · " + nb("nouveau") + " nouvel(s) article(s) · " + (pb ? pb + " ligne(s) à corriger dans le fichier (en haut du tableau) : elles ne seront pas enregistrées" : "aucune erreur")}));
+    bx.appendChild(el("div", {class:"actions", style:"margin:8px 0"}, el("button", {class:"btn", text:"✔ Enregistrer tout le fichier", onclick:function(){ enr(true); }})));
     var sg = el("div", {class:"seg"}); [["", "Toutes (" + A.lignes.length + ")"]].concat(Object.keys(XLS_ST).filter(nb).map(function(k){ return [k, XLS_ST[k][0] + " (" + nb(k) + ")"]; })).forEach(function(x){ sg.appendChild(el("button", {class:I.f === x[0] ? "on" : "", text:x[1], onclick:function(){ I.f = x[0]; render(true); }})); }); bx.appendChild(sg);
     var t = el("table", {class:"stk", "data-fus":"1"}), tb = el("tbody"); t.appendChild(el("thead", null, el("tr", null, el("th", {class:"l", text:"Article"}), el("th", {class:"l", text:"Résultat"}), el("th", {class:"l", text:"Fiche : ancienne → nouvelle valeur"}), el("th", {class:"l", text:"Quantité : actuelle → comptée"}))));
     var ck = function(l, k, dis){ var i = el("input", {type:"checkbox"}); i.checked = !!l[k]; i.disabled = !!dis; i.addEventListener("change", function(){ l[k] = i.checked; }); return i; };
-    A.lignes.filter(function(l){ return !I.f || l.st === I.f; }).slice(0, 800).forEach(function(l){
+    A.lignes.filter(function(l){ return !I.f || l.st === I.f; }).sort(function(x, y){ var g = function(l){ return /erreur|inconnu|ambigu|doublon/.test(l.st) ? 0 : l.st === "identique" ? 2 : 1; }; return g(x) - g(y) || x.n - y.n; }).slice(0, 800).forEach(function(l){
       var ok = l.st === "ok" || l.st === "nouveau";
       tb.appendChild(el("tr", null, el("td", {class:"l"}, el("b", {text:l.des || (l.ref ? artNom(l.ref) : "—")}), el("div", {class:"enl-d", text:"ligne " + l.n + " · " + (l.ref || "—")})),
         el("td", {class:"l"}, el("span", {class:"s2-badge " + XLS_ST[l.st][1], text:XLS_ST[l.st][0]}), l.msgs.map(function(m){ return el("div", {class:"enl-d neg", text:m}); })),
@@ -2658,17 +2732,17 @@ function stockCompletCard(){
         el("td", {class:"l"}, l.q !== null && l.q !== undefined && !l.q0 && ok ? el("label", {style:"display:flex;gap:6px"}, ck(l, "okQ"), el("span", {text:fmt(l.av, 2) + " → " + fmt(l.q, 2)})) : l.q0 ? "identique" : "—")));
     });
     t.appendChild(tb); bx.appendChild(el("div", {class:"tw"}, t));
-    var sur = A.lignes.filter(function(l){ return l.st === "ok" && l.q !== null && !l.q0 && !l.perime; });
     var mo = el("input", {type:"text", value:I.motif, placeholder:"obligatoire si un propriétaire change"}); mo.addEventListener("input", function(){ I.motif = mo.value; });
     bx.appendChild(el("div", {class:"row", style:"margin-top:8px"}, el("label", {text:"Motif"}, mo)));
     bx.appendChild(el("div", {class:"actions", style:"margin-top:8px"}, el("button", {class:"btn sec", text:"Abandonner", onclick:function(){ ui.xls = null; render(true); }}),
-      sur.length ? el("button", {class:"btn sec", text:"Cocher les " + sur.length + " quantité(s) à jour", onclick:function(){ sur.forEach(function(l){ l.okQ = true; }); render(true); }}) : null,
-      el("button", {class:"btn", text:"Valider les lignes cochées…", onclick:function(){
-        var nF = A.lignes.filter(function(l){ return l.okF && l.sp; }).length, nQ = A.lignes.filter(function(l){ return l.okQ; }).length, nP = A.lignes.filter(function(l){ return l.okQ && l.perime; }).length;
-        if (!nF && !nQ){ toast("Aucune ligne cochée."); return; }
-        confirmerS2("Valider l'import", [["Fichier", A.nom], ["Fiches modifiées ou créées", String(nF)], ["Quantités ajustées", String(nQ)], ["Quantités peut-être dépassées", nP ? String(nP) : ""]], "Les valeurs d'avant sont gardées : l'import peut être restauré.", function(){ commit(function(){ var r = stockCompletAppliquer(A, I.motif, I.jeton); ui.xls = null; return r; }, "Import enregistré"); });
-      }})));
+      el("button", {class:"btn sec", text:"Seulement les lignes cochées…", onclick:function(){ enr(false); }})));
     c.appendChild(bx);
+    var enr = function(tout){
+        if (tout) stockCompletToutCocher(A);
+        var nF = A.lignes.filter(function(l){ return l.okF && l.sp; }).length, nQ = A.lignes.filter(function(l){ return l.okQ; }).length, nP = A.lignes.filter(function(l){ return l.okQ && l.perime; }).length;
+        var n0 = A.lignes.filter(function(l){ return l.q0 && !l.perime; }).length; if (!nF && !nQ && !(tout && n0)){ toast("Aucune ligne à enregistrer."); return; }
+        confirmerS2("Valider l'import", [["Fichier", A.nom], ["Fiches modifiées ou créées", String(nF)], ["Quantités enregistrées", String(nQ)], ["Quantités sans changement", n0 ? String(n0) : ""], ["Lignes à corriger, non reprises", pb ? String(pb) : ""], ["Quantités peut-être dépassées", nP ? String(nP) : ""]], "Les valeurs d'avant sont gardées : l'import peut être restauré.", function(){ commit(function(){ var r = stockCompletAppliquer(A, I.motif, I.jeton); ui.xls = null; return r; }, "Import enregistré"); });
+    };
   }
   var D = stkDocs2("xls");
   if (D.length){

@@ -50,8 +50,8 @@ function physParProp(){ var o = {}; mvListe().forEach(function(m){ var e = mvEff
 function indispoParProp(){ var o = {}; mvListe().forEach(function(m){ if (m.t !== "Q") return; var x = o[m.ref] || (o[m.ref] = {}), p = mvProp(m); x[p] = r4((x[p] || 0) + m.q); }); return o; }
 /* une ligne par article et par propriétaire ayant du stock ou des besoins */
 function stockLignes(){
-  var E = etatStock(), pp = physParProp(), ind = indispoParProp(), out = [], jc = {}; mvListe().forEach(function(m){ if ((m.t === "E" || m.t === "A") && !m.corr) jc[m.ref] = 1; });
-  Object.keys(S.scfg || {}).forEach(function(k){ var x = S.scfg[k]; if (x && x.type === "inventaire") (x.refs || []).forEach(function(r){ jc[r] = 1; }); });   /* comptés sans écart */
+  var E = etatStock(), pp = physParProp(), ind = indispoParProp(), out = [], jc = {}, raz = razDerniere(); mvListe().forEach(function(m){ if ((m.t === "E" || m.t === "A") && !m.corr && m.st !== "raz" && (m.ts || 0) >= raz) jc[m.ref] = 1; });
+  Object.keys(S.scfg || {}).forEach(function(k){ var x = S.scfg[k]; if (x && (x.type === "inventaire" || x.type === "xls") && !x.restaure && x.ts >= raz) (x.refs || []).forEach(function(r){ jc[r] = 1; }); });   /* comptés sans écart */
   E.arts.forEach(function(a){
     if (!S.mat[a.ref] && !a.phys) return;
     var props = Object.keys(pp[a.ref] || {}).filter(function(p){ return pp[a.ref][p]; }), def = propDe(a.ref);

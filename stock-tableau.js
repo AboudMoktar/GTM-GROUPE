@@ -114,7 +114,8 @@ function refusUnite(ref, u){
   if (!S.mat[ref] || u === S.mat[ref][2]) return ""; var un = uniteNomen(ref);
   if (un && u === un) return "";
   if (un) return "Unité bloquée : les consommations par pièce de « " + artNom(ref) + " » sont écrites en « " + un + " ». Pour un cône ou un rouleau, indiquez son contenu dans « Contenu ».";
-  return mvListe().some(function(m){ return m.ref === ref; }) ? "Unité bloquée : « " + artNom(ref) + " » a déjà des mouvements." : "";
+  var rz = razDerniere();   /* depuis la remise à zéro et avant tout nouveau mouvement, l'unité peut être corrigée */
+  return mvListe().some(function(m){ return m.ref === ref && !(rz && (m.ts || 0) <= rz); }) ? "Unité bloquée : « " + artNom(ref) + " » a déjà des mouvements." : "";
 }
 /* « ≈ 3 cônes » sous le stock d'un fil dont le contenu est renseigné */
 function tbCones(ref, q){ var c = +(S.sp[ref] || {}).cond || 0; return c > 1 && q > 0 && artUnite(ref) === "m" && /^(FIL|FC|FP)-/.test(ref) ? el("small", {class:"tbx-eq", text:"≈ " + fmt(q / c, 1) + " cône(s)"}) : null; }
