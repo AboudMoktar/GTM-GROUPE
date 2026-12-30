@@ -105,7 +105,7 @@ function ligneDe(cl, lot, lib, size){
   return own || sur;
 }
 /* pièces saisies avant l'enregistrement de leur commande : rattachées dès que la commande existe */
-function ligneItem(e, x){ return ligneDe(x[5] || e.cl, x[2], x[3], x[4]); }
+function ligneItem(e, x){ return ligneDe(x[5] || e.cl, x[2], x[3], x[4]) || ligneDe(x[5] || e.cl, lotLu(x[2]), x[3], x[4]); }
 function aRattacher(e){ var n = 0; e.cartons.forEach(function(c){ c.it.forEach(function(x){ if (!(x[0] && lineById(x[0])) && ligneItem(e, x)) n += x[1]; }); }); return n; }
 function rattacher(e){
   e.cartons.forEach(function(c){ c.it.forEach(function(x){ var l = x[0] ? lineById(x[0]) : null; if (l){ x[2] = l.lot; x[3] = l.lib; x[4] = l.size; return; } var l2 = ligneItem(e, x); x[0] = l2 ? l2.id : ""; }); });
@@ -711,8 +711,8 @@ function editeurCarton(v, e){
   var lc = el("div", {class:"xp-cmd"});
   var lotsLibres = lotsExport(e).concat(E.it.map(function(x){ return infoItem(x).lot; })).concat(E.lot ? [E.lot] : []).filter(function(l){ return l && lotsConnus.indexOf(l) < 0; });
   sortedUnique(lotsConnus.concat(lotsLibres)).reverse().forEach(function(lot){ lc.appendChild(el("button", {class:"sx-chip" + (E.lot === lot ? " on" : ""), text:(E.lot === lot ? "✓ " : "") + lot + (lotsConnus.indexOf(lot) < 0 ? " (non enregistrée)" : ""), onclick:function(){ E.lot = lot; render(true); }})); });
-  var autre = el("input", {type:"text", placeholder:"Autre N° (ex. PK202612)", style:"max-width:200px;text-transform:uppercase"});
-  function prendreAutre(){ var t = String(autre.value || "").trim().toUpperCase().replace(/\s+/g, ""); if (!t){ toast("Écrivez le N° de lot."); return; } E.lot = t; render(true); }
+  var autre = el("input", {type:"text", placeholder:"Autre N° (ex. PK202612-1)", style:"max-width:200px;text-transform:uppercase"});
+  function prendreAutre(){ var t = String(autre.value || "").trim().toUpperCase().replace(/\s+/g, ""); if (!t){ toast("Écrivez le N° de lot."); return; } var lu = lotLu(t); if (!lu){ toast(LOT_AIDE); return; } E.lot = lu; render(true); }
   autre.addEventListener("keydown", function(ev){ if (ev.key === "Enter"){ ev.preventDefault(); prendreAutre(); } });
   lc.appendChild(el("span", {style:"display:inline-flex;gap:6px;align-items:center"}, autre, el("button", {class:"btn small sec", text:"OK", onclick:prendreAutre})));
   cc.appendChild(lc);

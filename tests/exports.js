@@ -48,7 +48,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['tous les modèles du catalogue sur demande', await p.locator('.xp-mx tbody tr').count() >= 5 && await cell('Lyne Pro Homme Gris', 'S').inputValue() === '12']);
   // 3. commande pas encore enregistrée
   await p.fill('input[placeholder^="Autre N°"]', 'pk202612'); await p.click('.xp-cmd button:has-text("OK")'); await p.waitForTimeout(150);
-  r.push(['N° de lot libre accepté', await p.locator('.xp-cmd .sx-chip', {hasText: 'PK202612 (non enregistrée)'}).count() === 1 && /contient aussi 17 pièce/.test(await p.locator('#view').textContent())]);
+  r.push(['N° de lot libre accepté', await p.locator('.xp-cmd .sx-chip', {hasText: 'PK202612-1 (non enregistrée)'}).count() === 1 && /contient aussi 17 pièce/.test(await p.locator('#view').textContent())]);
   await cell('Gilet Homme Noir', 'L').fill('7');
   r.push(['total du carton (deux commandes)', (await p.locator('.xp-sticky .xp-tot').textContent()) === '24']);
   r.push(['poids automatique : 12 kg (moins de 90 pièces)', await p.inputValue('.xp-cedit .xp-kg') === '12']);
@@ -56,17 +56,17 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   await p.locator('.xp-sticky button.xp-valh2').click(); await p.waitForTimeout(300);
   ({ex: E} = await etat()); let c1 = E[0].cartons[0];
   const q = (c, id, lot, lib, sz) => c.it.filter(x => (id ? x[0] === id : (!x[0] && x[2] === lot && x[3] === lib && x[4] === sz))).reduce((a, x) => a + x[1], 0);
-  r.push(['pièces rattachées à leur commande, ou libres', q(c1, 'A_S') === 12 && q(c1, 'A_M') === 5 && q(c1, null, 'PK202612', 'Gilet homme noir', 'L') === 7]);
+  r.push(['pièces rattachées à leur commande, ou libres', q(c1, 'A_S') === 12 && q(c1, 'A_M') === 5 && q(c1, null, 'PK202612-1', 'Gilet homme noir', 'L') === 7]);
   let mv = (await etat()).mv;
   r.push(['carton : seules les pièces des commandes enregistrées vont au suivi', mv.filter(m => m.ct === c1.id && m.stage === 'emb').reduce((a, m) => a + m.qty, 0) === 17]);
-  r.push(['carton suivant ouvert (N°2, même commande)', /Carton N°2/.test(await p.locator('.xp-sticky').textContent()) && await p.locator('.xp-cmd .sx-chip.on', {hasText: 'PK202612'}).count() === 1]);
+  r.push(['carton suivant ouvert (N°2, même commande)', /Carton N°2/.test(await p.locator('.xp-sticky').textContent()) && await p.locator('.xp-cmd .sx-chip.on', {hasText: 'PK202612-1'}).count() === 1]);
   r.push(['carton vide : validation du bandeau grisée', await p.locator('.xp-sticky button.xp-valh').isDisabled()]);
   await cell('Gilet Homme Noir', 'L').fill('7');
   await p.locator('.xp-cmd .sx-chip', {hasText: /^PK202610$/}).click(); await p.waitForTimeout(150);
   await cell('Lyne Pro Homme Gris', 'M').fill('5');
   await p.click('text=✔ Valider le carton N°2'); await p.waitForTimeout(300);
   ({ex: E} = await etat()); const c2 = E[0].cartons[1];
-  r.push(['carton N°2 enregistré', E[0].cartons.length === 2 && q(c2, 'A_M') === 5 && q(c2, null, 'PK202612', 'Gilet homme noir', 'L') === 7 && !q(c2, 'A_S')]);
+  r.push(['carton N°2 enregistré', E[0].cartons.length === 2 && q(c2, 'A_M') === 5 && q(c2, null, 'PK202612-1', 'Gilet homme noir', 'L') === 7 && !q(c2, 'A_S')]);
   // modifier un carton : le tableau montre ce qui est déjà dedans
   // 21/11/2026 : cartons repliés par défaut derrière un lien ; on les affiche pour la suite du test
   { const rep = await p.evaluate(() => { const a = document.querySelector('[data-xp-cartons]'), l = document.querySelector('.xp-cartons'); return !!a && /Afficher les/.test(a.textContent) && l && l.style.display === 'none'; });
@@ -106,24 +106,24 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     for (const sc of document.querySelectorAll('script[src*="suivi-cmd/"]')) code += await (await fetch(sc.src)).text();
     return /\.etq-dest\{flex:0 1 auto;margin-left:auto/.test(st) || /etq-dest\{flex:0 1 auto;margin-left:auto/.test(code); });
   r.push(['fiches cartons : destinataire calé à droite', fe]);
-  r.push(['colisage : commande de chaque ligne', /PK202610/.test(html.col) && /PK202612/.test(html.col) && /Date d'export : le 07\/11\/2026/.test(html.col)]);
+  r.push(['colisage : commande de chaque ligne', /PK202610/.test(html.col) && /PK202612-1/.test(html.col) && /Date d'export : le 07\/11\/2026/.test(html.col)]);
   const gt = await p.evaluate(() => { const e = S.exports[0], c = pkExports.colisExport(e), tot = (g) => { const r = g.rows[g.rows.length - 1]; return [r.cells[0].v, r.cells[3].v]; };
     const gA = pkExports.totalCommandeGrid(e, c, 'PK202610'), head = gA.rows[3].cells.map(x => x.v).join('|'), lyneS = gA.rows.find(r => r.cells[1] && r.cells[1].v === 'LYNE PRO homme gris' && r.cells[2].v === 'S');
-    return {head, A: tot(gA), B: tot(pkExports.totalCommandeGrid(e, c, 'PK202612')), tout: tot(pkExports.totalCommandeGrid(e, c, null)), lot: gA.rows[1].cells[3].v, lyneS: lyneS && lyneS.cells[3].v, nRefs: gA.rows.length, vides: gA.rows.slice(4, -1).filter(r => !(r.cells[3].v > 0)).length}; });
+    return {head, A: tot(gA), B: tot(pkExports.totalCommandeGrid(e, c, 'PK202612-1')), tout: tot(pkExports.totalCommandeGrid(e, c, null)), lot: gA.rows[1].cells[3].v, lyneS: lyneS && lyneS.cells[3].v, nRefs: gA.rows.length, vides: gA.rows.slice(4, -1).filter(r => !(r.cells[3].v > 0)).length}; });
   r.push(['liste total au format de la commande', gt.head === 'Model|LIBELLE|Taille|Quantité|Total' && gt.lot === 'PK202610' && gt.lyneS === 12]);
   r.push(['liste total : seulement les modèles et tailles avec quantité', gt.nRefs === 7 && gt.vides === 0]);
-  r.push(['liste total : une par commande, ou sans lot', gt.A[1] === 22 && gt.B[1] === 14 && gt.tout[1] === 36 && /PK202610/.test(html.tot) && /PK202612/.test(html.tot)]);
+  r.push(['liste total : une par commande, ou sans lot', gt.A[1] === 22 && gt.B[1] === 14 && gt.tout[1] === 36 && /PK202610/.test(html.tot) && /PK202612-1/.test(html.tot)]);
   const rc = await p.evaluate(() => { const e = S.exports[0], c = pkExports.colisExport(e), v = (g, r) => g.rows[r].cells.map(x => x ? x.v : '');
     const g = pkExports.recapTotalGrid(e, c, false), gs = pkExports.recapTotalGrid(e, c, true), iT = g.rows.findIndex(r => r.cells[0] && r.cells[0].v === 'TOTAL'), iS = gs.rows.findIndex(r => r.cells[0] && r.cells[0].v === 'TOTAL');
     return {cl: e.cl, lots: v(g, 2).join('|'), head: v(g, 3).join('|'), tot: v(g, iT).slice(2).join('|'), ct: v(g, iT + 1).slice(2).join('|'), f: g.rows[iT].cells[4].f, headS: v(gs, 3).join('|'), totS: gs.rows[iS].cells[3].v,
       noms: pkExports.feuillesDoc(e, 'total').map(x => x.name).join('|'), html: !/Récapitulatif/.test(pkExports.totalHtml(e, c)) && /TOTAL/.test(pkExports.totalHtml(e, c, true))}; });
-  r.push(['liste total : récapitulatif par commande et destination, et total', rc.lots === '||PK202610|PK202612|' && rc.head === 'Model|LIBELLE|' + rc.cl + '|' + rc.cl + '|TOTAL' && rc.tot === '22|14|36' && rc.ct === '2|2|2' && /^SUM\(C\d+:D\d+\)$/.test(rc.f) || JSON.stringify(rc)]);
+  r.push(['liste total : récapitulatif par commande et destination, et total', rc.lots === '||PK202610|PK202612-1|' && rc.head === 'Model|LIBELLE|' + rc.cl + '|' + rc.cl + '|TOTAL' && rc.tot === '22|14|36' && rc.ct === '2|2|2' && /^SUM\(C\d+:D\d+\)$/.test(rc.f) || JSON.stringify(rc)]);
   r.push(['récapitulatif sans lot (une colonne par destination)', rc.headS === 'Model|LIBELLE|' + rc.cl + '|TOTAL' && rc.totS === 36 || JSON.stringify(rc)]);
   r.push(['liste total de l\'export seule (le récapitulatif du jour est un document à part), imprimée, en PDF et en Excel', rc.html && rc.noms === 'Liste total']);
   const etA = html.D.etat.find(x => x.lot === 'PK202610');
   const ec = await p.evaluate(() => { const e = S.exports[0], g = pkExports.etatCommandeGrid(e, 'PK202610'), v = (r) => g.rows[r].cells.map(x => x ? x.v : '');
     const iS = g.rows.findIndex(r => r.cells[2] && r.cells[2].v === 'S'), iT = g.rows.length - 1;
-    return {t0: v(0).join('|'), t1: v(1).join('|'), head: v(2).join('|'), s: v(iS).slice(1).join('|'), tot: v(iT).slice(3).join('|'), f: g.rows[iS].cells[g.rows[2].cells.map(x => x ? x.v : '').lastIndexOf('Reste')].f, gB: pkExports.etatCommandeGrid(e, 'PK202612'), noms: pkExports.feuillesDoc(e, 'etat').map(x => x.name).join('|')}; });
+    return {t0: v(0).join('|'), t1: v(1).join('|'), head: v(2).join('|'), s: v(iS).slice(1).join('|'), tot: v(iT).slice(3).join('|'), f: g.rows[iS].cells[g.rows[2].cells.map(x => x ? x.v : '').lastIndexOf('Reste')].f, gB: pkExports.etatCommandeGrid(e, 'PK202612-1'), noms: pkExports.feuillesDoc(e, 'etat').map(x => x.name).join('|')}; });
   r.push(['état des commandes au format de la commande', /^Commande: (NOVEMBRE|OCTOBRE)\|\|LOT\|ANNEE/.test(ec.t0) && /\|PK202610\|2026\|/.test(ec.t1) && ec.head === 'Model|LIBELLE|Taille|NEOLYS|Total|Total|Export prévu le 07/11\nNEOLYS|Total\nexporté|Reste' || ec.head]);   /* Statut, Emballés et clients sans quantité (ALLOGA, FLÉCHÉS, VESTIAIRES) : masqués */
     r.push(['état : quantités, exporté, reste (formule)', ec.s === 'LYNE PRO homme gris|S|20|20|30|12|12|8' && ec.tot === '30|30|30|22|22|8' && /^MAX\(0,E\d+-H\d+\)$/.test(ec.f) || JSON.stringify([ec.s, ec.tot, ec.f])]);
   const sur = await p.evaluate(() => { S.lines.push({id:'Z1', lot:'PKZ', year:2026, client:'NEOLYS', model:'M', lib:'LYNE PRO homme gris', size:'S', qty:50, cc:0}, {id:'Z2', lot:'PKZ', year:2026, client:'NEOLYS', model:'M', lib:'LYNE PRO homme gris', size:'M', qty:100, cc:0});
@@ -131,7 +131,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
     const g = pkExports.etatCommandeGrid(null, 'PKZ'), h = g.rows[2].cells.map(x => x ? x.v : ''), iR = h.lastIndexOf('Reste'), rs = g.rows.slice(3, -1).map(x => x.cells[iR].v), t = g.rows[g.rows.length - 1].cells[iR];
     S.lines = S.lines.filter(l => l.lot !== 'PKZ'); S.moves = S.moves.filter(m => !/^MZ/.test(m.id)); return {rs: rs.join('|'), t: t.v, f: t.f}; });
   r.push(['reste jamais négatif ; TOTAL = somme des restes des lignes', sur.rs === '0|100' && sur.t === 100 && /^SUM\(/.test(sur.f)]);
-  r.push(['état : une page par commande',ec.noms === 'Etat PK202610|Etat PK202612']);
+  r.push(['état : une page par commande',ec.noms === 'Etat PK202610|Etat PK202612-1']);
   r.push(['état des commandes (commandé, cet export, reste)', etA && etA.T.cde === 30 && etA.T.ce === 22 && etA.T.reste === 8]);
   const doc = (d, b) => p.locator('.xp-doc[data-doc="' + d + '"]').locator('button', {hasText: b});
   r.push(['chaque document à part : imprimer, PDF, Excel', await p.locator('.xp-doc').count() === 7 && await doc('recap', 'PDF').count() === 1 && await doc('total', 'PDF').count() === 1 && await doc('colis', 'Excel').count() === 1 && await p.locator('text=Tout en PDF').count() === 0]);
@@ -139,7 +139,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['liste total en Excel', /Fichier prêt : Liste_total_Export1_NEOLYS_20261107\.xlsx/.test(await p.locator('#toast').textContent())]);
   const sl = await p.evaluate(() => { const e = S.exports[0], c = pkExports.colisExport(e); return {col: pkExports.colisageHtml(e, c, true), tot: pkExports.totalHtml(e, c, true), g: pkExports.totalGridX(e, c, true)}; });
   r.push(['liste de colisage sans lot', !/PK2026/.test(sl.col) && /PERCKO/.test(sl.col) && /Total t-shirt pour export/.test(sl.col)]);
-  r.push(['liste total sans lot (un seul total)', /PK202610 \+ PK202612/.test(sl.tot) && />36</.test(sl.tot)]);
+  r.push(['liste total sans lot (un seul total)', /PK202610 \+ PK202612-1/.test(sl.tot) && />36</.test(sl.tot)]);
   const pdf = await p.evaluate(() => { const out = {}; const sv = window.saveFile; window.saveFile = (n, d) => { out[n] = Array.from(d).map(c => String.fromCharCode(c)).join(''); };
     ['fiches', 'colis', 'total', 'etat'].forEach(q => pkExports.pdfDoc(S.exports[0], q)); window.saveFile = sv; return Object.keys(out).map(n => ({n, ok: out[n].startsWith('%PDF-1.4'), logo: /\/Subtype \/Image/.test(out[n]) && /DCTDecode/.test(out[n])})); });
   r.push(['PDF de chaque document (fiches avec logo)', pdf.length === 4 && pdf.every(x => x.ok) && pdf.find(x => x.n === 'Fiches_cartons_Export1_NEOLYS_20261107.pdf').logo && !!pdf.find(x => x.n === 'Liste_total_Export1_NEOLYS_20261107.pdf')]);
@@ -147,7 +147,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   r.push(['choix « sans lot » pour les documents', /Cet export/.test(await p.locator('.xp-doc[data-doc="total"]').textContent()) && !/une colonne par commande/.test(await p.locator('.xp-doc[data-doc="total"]').textContent()) && await p.locator('.xp-doc[data-doc="etat"]').count() === 0]);
   await p.click('text=Avec les lots (par commande)'); await p.waitForTimeout(150);
   await doc('total', 'Imprimer').click(); await p.waitForTimeout(300);
-  r.push(['impression de la liste total seule', await p.evaluate(() => { const z = document.getElementById('pk-doc-zone'); return !!z && /LIBELLE/.test(z.innerHTML) && /PK202612/.test(z.innerHTML) && !/CARTON N°2/.test(z.innerHTML); })]);
+  r.push(['impression de la liste total seule', await p.evaluate(() => { const z = document.getElementById('pk-doc-zone'); return !!z && /LIBELLE/.test(z.innerHTML) && /PK202612-1/.test(z.innerHTML) && !/CARTON N°2/.test(z.innerHTML); })]);
   if (await p.locator('#pk-apercu').count()) await p.click('#pk-apercu [data-ap="Fermer"]');
   await doc('fiches', 'Imprimer').click(); await p.waitForTimeout(300);
   r.push(['impression des fiches cartons', await p.evaluate(() => { const z = document.getElementById('pk-doc-zone'); return !!z && /CARTON N°2/.test(z.innerHTML); })]);
@@ -179,8 +179,8 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   await p.evaluate(() => { ui.tab = 'suivi'; ui.lot = 'PK202610'; ui.smode = 'q'; render(); }); await p.waitForTimeout(150);
   r.push(['boutons « État de commande » dans le suivi', await p.locator('.xp-etat').count() === 1 && await p.locator('.xp-etat button', {hasText: 'PDF'}).count() === 1]);
   await p.evaluate(() => { ui.tab = 'arch'; ui.amodeX = 'exp'; ui.xpa = {id: S.exports[0].id}; render(); }); await p.waitForTimeout(150);
-  // la commande PK202612 est enregistrée ensuite : rattachement
-  await p.evaluate(() => { S.lines.push({id:'C_G', lot:'PK202612', year:2026, client:'NEOLYS', model:'M', lib:'Gilet homme noir', size:'L', qty:20, cc:0}); ['cp','gadh','asm','ret','conf'].forEach((st, k) => S.moves.push({id:'MC' + k, date:'2026-11-02', lineId:'C_G', stage:st, qty:20, nc:0, note:''})); render(); });
+  // la commande PK202612-1 est enregistrée ensuite : rattachement
+  await p.evaluate(() => { S.lines.push({id:'C_G', lot:'PK202612-1', year:2026, client:'NEOLYS', model:'M', lib:'Gilet homme noir', size:'L', qty:20, cc:0}); ['cp','gadh','asm','ret','conf'].forEach((st, k) => S.moves.push({id:'MC' + k, date:'2026-11-02', lineId:'C_G', stage:st, qty:20, nc:0, note:''})); render(); });
   r.push(['commande enregistrée ensuite : rattachement proposé', await p.locator('text=Rattacher aux commandes').count() === 1]);
   await p.click('text=Rattacher aux commandes'); await p.waitForTimeout(300);
   ({ex: E, mv} = await etat());
