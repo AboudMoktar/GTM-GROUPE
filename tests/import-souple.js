@@ -21,7 +21,7 @@ const {chromium} = require('playwright'); const serveur = require(__dirname + '/
   fs.writeFileSync('/tmp/import-souple.xlsx', Buffer.from(b64, 'base64'));
   await p.evaluate(() => { ui.tab = 'cmd'; ui.cmdEd = {nouveau: true, lot: '', q: {}}; render(); }); await p.waitForTimeout(200);
   await p.locator('[data-import-excel="cmd"] + input[type=file]').setInputFiles('/tmp/import-souple.xlsx'); await p.waitForTimeout(1200);
-  const L = await p.evaluate(() => S.lines.filter(l => l.lot === 'PK209903').map(l => l.client + '|' + l.lib + '|' + l.size + '|' + l.qty + '|' + l.year).sort());
+  const L = await p.evaluate(() => S.lines.filter(l => l.lot === 'PK209903-1').map(l => l.client + '|' + l.lib + '|' + l.size + '|' + l.qty + '|' + l.year).sort());
   const has = x => L.indexOf(x) >= 0;
   r.push(['NEOLYS sans titre de colonne : XS 10, M 30', has('NEOLYS|PHARMA_HOMME COL V NOIR|XS|10|2099') && has('NEOLYS|PHARMA_HOMME COL V NOIR|M|30|2099')]);
   r.push(['ALLOGA (colonne FR) : M 20, L 5', has('ALLOGA|PHARMA_HOMME COL V NOIR|M|20|2099') && has('ALLOGA|PHARMA_HOMME COL V NOIR|L|5|2099')]);

@@ -329,7 +329,7 @@ function applyDocs(docs){
       S.cartons[d.lot] = (d.cartons || []).map(function(c){ return {id:c.id, n:c.n, cl:c.cl, d:c.d, it:(c.it || []).map(function(x){ return [x[0], x[1]]; }), kg:c.kg === undefined ? null : c.kg}; });
     }
   });
-  S.lines = lines; S.moves = moves; assurerTissus();
+  S.lines = lines; S.moves = moves; dedoublerLots(); assurerTissus();
   if (ver < 2 && moves.length){   /* ancienne version : 5 étapes -> 9 étapes */
     var add = [];
     S.moves.forEach(function(m){
@@ -457,6 +457,7 @@ function importOrder(sheets, lotForce){
       if (/COMMANDE/.test(u)) titre = v;
     }
     if (!fl) fl = cleanTxt(lotForce);
+    if (fl){ var fl0 = fl; fl = lotLu(fl0); if (!fl) throw new Error("N° de commande « " + fl0 + " » : " + LOT_AIDE); }
     if (!fl){ res.push({name:sh.name, skipped:"numéro de lot introuvable"}); return; }
     if (!fy){ var my = /(20\d\d)/.exec(titre) || /^PK(20\d\d)/i.exec(fl); fy = my ? parseInt(my[1], 10) : 0; }
     if (!lot){ lot = fl; year = fy; } else if (fl !== lot){ res.push({name:sh.name, skipped:"autre lot (" + fl + ")"}); return; }
@@ -1425,6 +1426,7 @@ function vCmd(v){
 var clients = sortedUnique(S.lines.map(function(l){ return l.client; }).concat(["NEOLYS","ALLOGA"]));
   if (!ui.cmdClient) ui.cmdClient = (ui.client !== "*" && ui.client) ? ui.client : "NEOLYS";
   var cli = ui.cmdClient, libs = clientLibs(ui.lot, cli);
+  var cn = ui.cmdEd ? null : carteNumeros(); if (cn) v.appendChild(cn);
   vCmdSaisie(v, clients, cli, libs);
   if (ui.cmdEd) return;
   /* importer une commande (fichier PERCKO, ou modèle avec historique) */
@@ -1454,7 +1456,7 @@ function vCmdSaisie(v, clients, cli, libs){
   /* une saisie en cours sur une autre commande (changée en haut de l'écran) est abandonnée */
   if (E && !E.nouveau && E.lot !== ui.lot){ ui.cmdEd = E = null; toast("Modification non enregistrée abandonnée."); }
   var existe = !!ui.lot && S.lines.some(function(l){ return l.lot === ui.lot; }), RO = lectureSeule();
-  var lotV = E ? (E.nouveau ? E.lot : ui.lot) : ui.lot;
+  var lotV = E ? (E.nouveau ? E.lot : E.lotN || ui.lot) : ui.lot;
   var yr0 = (S.lines.filter(function(l){ return l.lot === ui.lot; })[0] || {}).year || (lotMonth(ui.lot) ? lotMonth(ui.lot).y : new Date().getFullYear());
   var yr = E && E.year !== undefined ? E.year : (E && E.nouveau ? (lotMonth(E.lot) ? lotMonth(E.lot).y : new Date().getFullYear()) : yr0);
   var liv = E && E.liv !== undefined ? E.liv : (E && E.nouveau ? "" : (S.lots[ui.lot] || {}).livraison || "");
@@ -1472,8 +1474,9 @@ function vCmdSaisie(v, clients, cli, libs){
       E.nouveau ? boutonImportExcel("📤 Importer un fichier Excel") : null));
     if (E.nouveau) head.appendChild(el("p", {class:"mut", style:"margin:0 0 8px", text:"Saisissez la commande ci-dessous, ou importez directement le fichier Excel (modèle, taille, quantité NEOLYS / ALLOGA) : il est lu tout seul et vérifié avant l'enregistrement."}));
     var iLot = el("input", {id:"mLot", value:lotV, placeholder:"PK202610-1"});
-    if (!E.nouveau) iLot.disabled = true;
-    iLot.addEventListener("change", function(){ E.lot = cleanTxt(iLot.value).toUpperCase(); iLot.value = E.lot; render(true); });
+    iLot.addEventListener("change", function(){   /* toujours PK202701-1, -2… : complété tout seul (30/12/2026) */
+      var t = cleanTxt(iLot.value).toUpperCase(), x = !E.nouveau && t === ui.lot ? t : lotPropose(t, E.nouveau ? "" : ui.lot); if (t && !x) toast(LOT_AIDE);
+      if (E.nouveau) E.lot = x || t; else E.lotN = (x || t) === ui.lot ? "" : x || t; render(true); });
     var iYear = el("input", {id:"mYear", type:"number", inputmode:"numeric", value:yr});
     iYear.addEventListener("change", function(){ E.year = num(iYear.value); compter(); });
     var iLiv = el("input", {id:"mLiv", type:"date", value:liv});
@@ -1638,6 +1641,7 @@ function vCmdSaisie(v, clients, cli, libs){
     Object.keys(E.q).forEach(function(k){ var a = k.split("|"), av = E.nouveau ? 0 : qEnr(a[0], a[1], a[2]); if (E.q[k] !== av) out.push({c:a[0], lib:a[1], z:a[2], a:av, n:E.q[k]}); });
     var lo = libOrder();
     out.sort(function(x, y){ return x.c < y.c ? -1 : x.c > y.c ? 1 : ((lo[x.lib] || 999) - (lo[y.lib] || 999)) || (x.lib < y.lib ? -1 : x.lib > y.lib ? 1 : sizeIdx(x.z) - sizeIdx(y.z)); });
+    if (!E.nouveau && !E.cpl && E.lotN) out.push({info:"N° de commande : " + ui.lot + " → " + E.lotN});
     if (!E.nouveau && E.year !== undefined && E.year !== yr0) out.push({info:"Année : " + yr0 + " → " + E.year});
     Object.keys(E.st || {}).forEach(function(lib){ var av = ((S.lots[ui.lot] || {}).statuts || {})[lib] || ""; if (!E.nouveau && E.st[lib] !== av) out.push({info:"Statut " + lib + " : « " + (av || "—") + " » → « " + (E.st[lib] || "—") + " »"}); });
     if (E.mois !== undefined && String(E.mois || "") !== (E.nouveau ? "" : String((S.lots[ui.lot] || {}).mois || ""))){ var am = lotMonthAuto(E.nouveau ? E.lot : ui.lot), nomM = function(v){ return v ? MOIS[+v - 1] + " (choisi)" : (am ? MOIS[am.m - 1] + " (lu dans le lot)" : "—"); }; out.push({info:"Mois : " + nomM(E.nouveau ? "" : (S.lots[ui.lot] || {}).mois) + " → " + nomM(E.mois)}); }
@@ -1655,9 +1659,10 @@ function vCmdSaisie(v, clients, cli, libs){
     var ch = changements(), lot = E.nouveau ? cleanTxt(E.lot).toUpperCase() : ui.lot, q = ch.filter(function(c){ return !c.info; });
     if (E.nouveau){
       if (!lot){ toast("Saisissez le N° de la commande (LOT / REF)."); var f = document.getElementById("mLot"); if (f) f.focus(); return; }
-      if (S.lines.some(function(l){ return l.lot === lot; })){ toast("La commande " + lot + " existe déjà : choisissez-la et utilisez « Modifier »."); return; }
+      var rf = refusNumero(lot, ""); if (rf){ toast(rf); return; }
       if (!q.some(function(c){ return c.n > 0; })){ toast("Aucune quantité saisie."); return; }
     } else if (!ch.length){ toast("Aucune modification à valider."); return; }
+    else if (E.lotN){ var rn = refusNumero(E.lotN, ui.lot); if (rn){ toast(rn); return; } }
     var tot = stageTotals(), ready = lotReady(lot), avance = !E.nouveau && S.moves.some(function(m){ var l = lineById(m.lineId); return l && l.lot === lot; });
     var nom = {}; STAGES.forEach(function(x){ nom[x[0]] = x[1]; });
     var box = sxModal(), av0 = 0, ap0 = 0;
@@ -1665,7 +1670,7 @@ function vCmdSaisie(v, clients, cli, libs){
     ap0 = av0; q.forEach(function(c){ ap0 += c.n - c.a; });
     box.appendChild(el("div", {class:"sx-cnum", style:"text-align:center", text:E.nouveau ? "➕ Créer la commande " + lot + " ?" : "✏️ Enregistrer les modifications de " + lot + " ?"}));
     box.appendChild(el("div", {class:"mut", style:"text-align:center;margin:4px 0 8px", text:E.nouveau ? q.length + " taille(s) · " + fmt(ap0) + " pièces" : ch.length + " modification(s) · total " + fmt(av0) + " → " + fmt(ap0) + " pièces"}));
-    if (ready) box.appendChild(el("div", {class:"cm-av", text:"Commande déjà validée : l'ordre de coupe et les consommations seront recalculés" + (avance ? " ; une pièce ajoutée rouvre la coupe pour le complément." : ".")}));
+    if (ready && (q.length || !E.lotN)) box.appendChild(el("div", {class:"cm-av", text:"Commande déjà validée : l'ordre de coupe et les consommations seront recalculés" + (avance ? " ; une pièce ajoutée rouvre la coupe pour le complément." : ".")}));
     else if (!E.nouveau) box.appendChild(el("div", {class:"cm-av", text:"Commande pas encore validée : pensez à la valider ensuite pour calculer les consommations."}));
     var lst = el("div", {class:"cm-chg"});
     ch.forEach(function(c){
@@ -1677,10 +1682,12 @@ function vCmdSaisie(v, clients, cli, libs){
       if (fait > c.n) lst.appendChild(el("div", {class:"cm-av", text:"⚠ " + c.lib + " " + c.z + " : " + fmt(fait) + " pièce(s) déjà passées à « " + et + " » — plus que la nouvelle quantité (" + fmt(c.n) + ")."}));
     });
     box.appendChild(lst);
+    if (!E.nouveau && E.lotN) box.appendChild(el("div", {class:"cm-av", text:"Le numéro change partout : étapes, cartons, exports et stock. Les fiches et étiquettes déjà imprimées gardent l'ancien numéro."}));
     box.appendChild(el("button", {class:"sx-go", style:"width:100%", text:E.nouveau ? "✔ Confirmer et créer la commande" : "✔ Confirmer et enregistrer", onclick:function(){
       sxClose();
       var Ed = E, ok = commit(function(){
-        var year = Ed.year !== undefined ? Ed.year : yr;
+        if (!Ed.nouveau && Ed.lotN){ renommerLot(lot, Ed.lotN); lot = Ed.lotN; }
+        var year = Ed.year !== undefined ? Ed.year : (S.lines.filter(function(l){ return l.lot === lot; })[0] || {}).year || yr;
         q.forEach(function(c){ setLine(lot, year, c.c, c.lib, c.z, c.n); });
         if (Ed.year !== undefined) S.lines.forEach(function(l){ if (l.lot === lot) l.year = Ed.year; });
         if (Ed.liv !== undefined){ ensureLot(lot); S.lots[lot].livraison = Ed.liv || ""; }
@@ -2074,6 +2081,7 @@ function chargerStock(){
   if (VUE === "gadh") return;
   if (STK){ var d = STK.lire(); S.mv = d.mv || {}; S.cf = d.cf || {}; S.sp = d.sp || {}; S.scfg = d.scfg || {}; S.hi = d.hi || {}; }
   else { try { var x = JSON.parse(localStorage.getItem("percko_stk") || "{}"); S.mv = x.mv || {}; S.cf = x.cf || {}; S.sp = x.sp || {}; S.scfg = x.scfg || {}; S.hi = x.hi || {}; } catch (e) {} }
+  relireMvLots();
 }
 /* aucun nouveau mouvement tant que le propriétaire de l'article n'est pas défini : il est figé dans chaque mouvement */
 function sansProp(refs){ var x = refs.filter(function(r){ return S.mat[r] && !propDefini(r); }); return x.length ? "Propriétaire non défini : " + x.slice(0, 5).map(artNom).join(", ") + (x.length > 5 ? " (+" + (x.length - 5) + ")" : "") + ". Définissez-le (PERCKO ou TEK-TREND) dans le tableau Articles." : ""; }
@@ -2087,11 +2095,13 @@ function stkEcrire(coll, id, rec){
     if (!rec.u) rec.u = utilisateur(); if (!rec.ts) rec.ts = Date.now();
     if (!rec.h && rec.d === today()) rec.h = new Date().toTimeString().slice(0, 5);
   }
+  if (coll === "mv" && rec && rec.lot0){ rec = Object.assign({}, rec, {lot:rec.lot0}); delete rec.lot0; }   /* commande renommée : le mouvement garde son numéro d'origine */
   var spAvant = coll === "sp" ? S.sp[id] : null, motifH = coll === "sp" ? stkEcrire.motif : "";
   if (STK){ if (!STK.ecrire(coll, id, rec)) throw new Error("Enregistrement impossible (données pas encore chargées ou droits insuffisants)."); }
   if (rec === null) delete S[coll][id]; else S[coll][id] = rec;
   if (coll === "sp") histArticle(id, histDiff(HIST_SP, spAvant || {}, rec || {}), motifH);
   if (!STK) try { localStorage.setItem("percko_stk", JSON.stringify({mv:S.mv, cf:S.cf, sp:S.sp, scfg:S.scfg, hi:S.hi})); } catch (e) {}
+  if (coll === "mv" && rec && rec.lot) relireMvLots();
 }
 /* historique des fiches articles (stk_hist) : ancienne valeur, nouvelle valeur, date, auteur, motif */
 var HIST_SP = {prop:"Propriétaire", seuil:"Stock minimum", smax:"Stock maximum", prix:"Prix d'achat", cond:"Conditionnement", fourn:"Fournisseur", refF:"Référence fournisseur", cb:"Code-barres", empl:"Emplacement", delai:"Délai", inactif:"Article masqué", fi:"Famille", clientVisible:"Visible client", pfam:"Familles produit"};

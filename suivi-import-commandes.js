@@ -31,7 +31,7 @@ function feuilleModele(lot){
   gset(g, 0, 0, "FICHE DE COMMANDE PERCKO — à remplir (cases jaunes)", {b:1, sz:13, fg:"1D3557", al:"l"}); gmerge(g, 0, 0, 0, 5); g.rows[0].h = 22;
   ["LOT", "ANNEE", "DATE COMMANDE", "STATUT", "DATE EXPÉDITION", ""].forEach(function(t, i){ if (t) gset(g, 2, i, t, H); });
   var lm = lotMonth(lot);
-  gset(g, 3, 0, lot, V); gset(g, 3, 1, lm ? lm.y : new Date().getFullYear(), V); gset(g, 3, 2, "", V); gset(g, 3, 3, "En cours", V); gset(g, 3, 4, "", V);
+  gset(g, 3, 0, LOT_OK.test(lot) ? lot : lot + "-1", V); gset(g, 3, 1, lm ? lm.y : new Date().getFullYear(), V); gset(g, 3, 2, "", V); gset(g, 3, 3, "En cours", V); gset(g, 3, 4, "", V);
   gset(g, 4, 0, "STATUT : « En cours » ou « Expédiée ». Dates au format jj/mm/aaaa. Quantités dans NEOLYS et ALLOGA (cases grises : taille non commandée par ALLOGA).", {sz:8, fg:"666666", al:"l"}); gmerge(g, 4, 0, 4, 5);
   g.rows[2].h = 26; g.rows[3].h = 20;
   TITRES.forEach(function(t, i){ gset(g, RH, i, t, {b:1, sz:10, al:"c", bd:"m", bg:"1D3557", fg:"FFFFFF"}); }); g.rows[RH].h = 18;
@@ -82,7 +82,7 @@ function lireClasseur(sheets){
     var info = {lot:"", annee:0, dc:"", statut:"", dexp:""};
     for (i = 0; i < hi; i++) rows[i].forEach(function(v, c){
       var h = upperHead(v), nx = rows[i + 1] ? rows[i + 1][c] : "";
-      if (h === "LOT") info.lot = cleanTxt(nx).toUpperCase();
+      if (h === "LOT"){ info.lot = cleanTxt(nx).toUpperCase(); if (info.lot){ var lu = lotLu(info.lot); if (lu) info.lot = lu; else info.lotKo = true; } }
       if (h === "ANNEE") info.annee = parseInt(nx, 10) || 0;
       if (h === "DATE COMMANDE") info.dc = dateIso(nx);
       if (h === "STATUT") info.statut = cleanTxt(nx);
@@ -102,7 +102,7 @@ function lireClasseur(sheets){
     }
     if (!q.length && !err.length) return;   /* feuille vide : ignorée */
     var hist = /exp[eé]di|histor|termin|livr/i.test(info.statut);
-    if (!info.lot) err.push("N° de lot manquant");
+    if (!info.lot) err.push("N° de lot manquant"); else if (info.lotKo) err.push("N° « " + info.lot + " » : " + LOT_AIDE);
     if (info.dc === null) err.push("date de commande illisible");
     if (info.dexp === null) err.push("date d'expédition illisible");
     if (hist && !info.dexp && !info.dc) err.push("date d'expédition manquante");
