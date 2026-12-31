@@ -354,6 +354,9 @@ function ficheDouaneDetailGrid(D){
   r++; gset(g, r, 0, "Calcul établi exclusivement à partir des coefficients unitaires validés (figés à la validation de chaque commande) et des quantités réellement exportées dans cet export ; les consommations réelles de production ne sont pas utilisées.", {sz:8, fg:"555555", wrap:1}); gmerge(g, r, 0, r, 9); g.rows[r].h = 24; r += 2;
   return g;
 }
+/* la fiche est sous la liste : on l'amène à l'écran (31/12/2026 : « Ouvrir » semblait ne rien faire) */
+function douVoir(id){ var x = document.getElementById(id); if (x) x.scrollIntoView({block:"start"}); }
+function douAller(id){ ui.s2Exp = id; render(true); douVoir("dou-fiche"); }
 function s2FicheDouane(v){
   var E = exportsListe(), c = carteS2("Fiches de consommation par export (douane)", "doc");
   if (!E.length){ c.appendChild(videS2("Aucun export saisi dans Suivi des commandes › Exports.")); v.appendChild(c); return; }
@@ -367,13 +370,13 @@ function s2FicheDouane(v){
   var sel0 = ui.s2Exp && E.some(function(e){ return e.id === ui.s2Exp; }) ? ui.s2Exp : (L[0] || E[0]).id;
   c.appendChild(tableS2([["N° export"], ["Destination"], ["Date"], ["Commandes"], ["Pièces", "n"], ["État"], ["Éditions"], [""]], L.map(function(e){
     var D0 = ficheDouaneDonnees(e), np = D0.produits.reduce(function(s, p){ return s + p.q; }, 0), na = stkDocs().filter(function(d){ return d.type === "douane" && d.cle === e.id; }).length;
-    return el("tr", {class:e.id === sel0 ? "s2-sel" : ""}, tdS2("N°" + e.n, "b"), tdS2(e.nat || e.cl || "", "b"), tdS2(dmy(e.d)), tdS2(D0.lots.join(", ")), tdS2(fmt(np, 0), "n"), tdS2(badgeS2(e.st === "fini" ? "Exporté" : "En cours", e.st === "fini" ? "ok" : "warn")), tdS2(na ? na + " archivée(s)" : "—"),
-      tdS2(el("button", {class:"btn small sec", text:"Ouvrir", onclick:function(){ ui.s2Exp = e.id; render(true); }})));
+    return el("tr", {class:e.id === sel0 ? "s2-sel" : "", style:"cursor:pointer", onclick:function(ev){ if (!/^BUTTON$/.test(ev.target.tagName)) douAller(e.id); }}, tdS2("N°" + e.n, "b"), tdS2(e.nat || e.cl || "", "b"), tdS2(dmy(e.d)), tdS2(D0.lots.join(", ")), tdS2(fmt(np, 0), "n"), tdS2(badgeS2(e.st === "fini" ? "Exporté" : "En cours", e.st === "fini" ? "ok" : "warn")), tdS2(na ? na + " archivée(s)" : "—"),
+      tdS2(el("button", {class:"btn small sec", text:"Ouvrir", onclick:function(){ douAller(e.id); }})));
   })));
-  v.appendChild(c);
+  c.id = "dou-liste"; v.appendChild(c);
   var ex = E.filter(function(e){ return e.id === sel0; })[0], D = ficheDouaneDonnees(ex);
-  var d = carteS2("Export N°" + ex.n + " · " + douNat(D) + " · " + dmy(ex.d) + " · " + D.lots.join(", "), "doc", boutonsDoc("Fiche_douane_export_" + ex.n + "_" + normEnt(douNat(D)).toUpperCase().replace(/ /g, "_"), "Fiche douane", function(){ return ficheDouaneGrid(D); }, function(k){ archiverDoc("douane", ex.id, k, D); }));
-  var vs = douVersions(ex.id), mj = douMemeJour(ex);
+  var d = carteS2("Export N°" + ex.n + " · " + douNat(D), "doc", boutonsDoc("Fiche_douane_export_" + ex.n + "_" + normEnt(douNat(D)).toUpperCase().replace(/ /g, "_"), "Fiche douane", function(){ return ficheDouaneGrid(D); }, function(k){ archiverDoc("douane", ex.id, k, D); }));
+  d.id = "dou-fiche"; var vs = douVersions(ex.id), mj = douMemeJour(ex);
   if (mj.length > 1) d.appendChild(el("div", {class:"msg cmd-msg"}, el("span", {text:"Même jour : " + mj.map(function(x){ return "N°" + x.n + " " + (x.nat || x.cl); }).join(" + ") + ". Une page commune, une colonne par export."}), boutonsDoc("Fiche_douane_exports_" + mj.map(function(x){ return x.n; }).join("_"), "Fiche douane", function(){ return ficheDouaneGrid(mj.map(ficheDouaneDonnees)); })));
   if (D.fini && vs.length) d.appendChild(el("p", {class:"s2-info", text:"Version " + D.version + " figée le " + dmy(D.figeLe) + " : les coefficients peuvent changer ensuite, cette fiche ne change plus."}));
   if (D.fini && !vs.length) d.appendChild(el("p", {class:"msg err", text:"Fiche pas encore figée : elle suit encore les coefficients de la commande. Figez-la pour qu'elle ne change plus."}));
@@ -381,10 +384,12 @@ function s2FicheDouane(v){
       if (douMemes(vs[0].D, ficheDouaneCalcul(ex))){ toast("Aucune différence avec la version figée : rien à corriger."); return; }
       demanderMotif("Version corrigée de la fiche · export N°" + ex.n, "La fiche est recalculée avec les coefficients actuels de la commande et les quantités de l'export. La version " + vs[0].v + " reste consultable.", function(x){ commit(function(){ douaneFiger(ex, x); }, "Version " + (vs[0].v + 1) + " créée"); }); }}) :
     el("button", {class:"btn small", text:"Figer cette fiche (version 1)", onclick:function(){ commit(function(){ douaneFiger(ex, "figée depuis Gestion de stock"); }, "Fiche figée"); }})));
+  d.classList.add("dou-carte"); d.insertBefore(el("p", {class:"s2-info", text:dmy(ex.d) + " · " + D.lots.join(", ") + " · " + fmt(D.produits.reduce(function(s, p){ return s + p.q; }, 0), 0) + " pièces"}), d.children[1] || null);
+  if (E.length > 1) d.insertBefore(el("button", {class:"btn small sec", text:"↑ Liste des exports", style:"margin-bottom:8px", onclick:function(){ douVoir("dou-liste"); }}), d.children[1] || null);
   if (!D.fini) d.appendChild(el("p", {class:"msg", text:"Export pas encore validé : la fiche est provisoire (elle se met à jour avec les cartons)."}));
   if (D.sansCoef.length) d.appendChild(el("p", {class:"msg err", text:"Sans nomenclature (non comptés) : " + D.sansCoef.join(", ")}));
   douResume(D).forEach(function(f){ d.appendChild(el("h4", {class:"s2-sous", text:f.t}));
-    d.appendChild(tableS2([["Désignation"], ["Quantité totale", "n"]], f.lignes.map(function(x){ return el("tr", null, tdS2(x.des), tdS2(fmt(x.q, 2) + " " + x.un, "n")); }).concat(f.tot.map(function(x){ return el("tr", {class:"s2-sel"}, tdS2("Total " + f.t.toLowerCase(), "b"), tdS2(fmt(x.q, 2) + " " + x.un, "n b")); })))); });
+    d.appendChild(tableS2([["Désignation"], ["Quantité", "n"]], f.lignes.map(function(x){ return el("tr", null, tdS2(x.des), tdS2(fmt(x.q, 2) + " " + x.un, "n")); }).concat(f.tot.map(function(x){ return el("tr", {class:"s2-sel"}, tdS2("Total " + f.t.toLowerCase(), "b"), tdS2(fmt(x.q, 2) + " " + x.un, "n b")); })))); });
   d.appendChild(el("div", {class:"actions"}, el("button", {class:"btn small sec", text:"Détail du calcul (Excel, interne)", onclick:function(){ exporterDoc("Detail_calcul_export_" + ex.n, "Détail du calcul", ficheDouaneDetailGrid(D)).then(function(x){ x.xlsx(); }).catch(function(e){ toast(e.message); }); }})));
   d.appendChild(el("p", {class:"mut s2-note", text:"Quantité exportée × coefficient unitaire figé de chaque commande. Un export partiel ne compte que ses propres cartons : les exports suivants de la même commande comptent les leurs, sans double comptage."}));
   v.appendChild(d);
