@@ -305,21 +305,33 @@ function douResume(D){
     L.forEach(function(x){ u[x.un] = r4((u[x.un] || 0) + x.q); }); return {k:f[0], t:f[1], lignes:L, tot:Object.keys(u).map(function(k){ return {un:k, q:u[k]}; })};
   }).filter(function(x){ return x.lignes.length; });
 }
-function ficheDouaneGrid(D){
-  var g = {cols:[26, 6, 40, 11, 17], rows:[], merges:[], onePage:true, fixeOri:true, pied:"TEK-TREND · Fiche de consommation · export N°" + D.n}, np = D.produits.reduce(function(s, p){ return s + p.q; }, 0);
-  var r = enteteDoc(g, "Fiche de consommation · Export N°" + D.n, "Date d'exportation : " + dmyL(D.d) + " · Client : PERCKO" + (D.dest ? " (" + D.dest + ")" : ""), 5);
-  var H = {b:1, bg:"0B2C4D", fg:"FFFFFF", al:"c", bd:"t"}, C = {bd:"t", al:"l"}, U = {bd:"t", al:"c"}, N = {bd:"t", al:"r"}, S1 = {b:1, bd:"t", al:"c", bg:"E8F0FB"}, F1 = {b:1, bd:"t", bg:"BDD7EE", fg:"0B2C4D", al:"l"}, T1 = {b:1, bd:"t", bg:"EEF3F9", al:"l"}, T2 = {b:1, bd:"t", bg:"EEF3F9", al:"r"}, T3 = {b:1, bd:"t", bg:"EEF3F9", al:"c"};
-  gset(g, r, 0, "Commande(s) : " + D.lots.join(", "), {b:1}); gmerge(g, r, 0, r, 4); r++;
-  gset(g, r, 0, "Quantité exportée : " + fmt(np, 0) + " pièces" + (D.fini ? (D.version ? " · fiche version " + D.version + " figée le " + dmyL(D.figeLe) : "") : " · EXPORT NON VALIDÉ (provisoire)"), {b:1, fg:D.fini ? "000000" : "C00000"}); gmerge(g, r, 0, r, 4); r += 2;
-  gset(g, r, 0, "Référence", H); gset(g, r, 1, "Désignation", H); gmerge(g, r, 1, r, 2); gset(g, r, 3, "Unité", H); gset(g, r, 4, "Quantité totale", H); r++;
-  douResume(D).forEach(function(f){
-    gset(g, r, 0, f.t, F1); gmerge(g, r, 0, r, 4); r++;
-    f.lignes.forEach(function(x){ gset(g, r, 0, x.ref, C); gset(g, r, 1, x.des, C); gmerge(g, r, 1, r, 2); gset(g, r, 3, x.un, U); gset(g, r, 4, x.q, N); r++; });
-    f.tot.forEach(function(x){ gset(g, r, 0, "Total " + f.t.toLowerCase(), T1); gmerge(g, r, 0, r, 2); gset(g, r, 3, x.un, T3); gset(g, r, 4, x.q, T2); r++; });
+/* destination de l'export : NEOLYS ou ALLOGA */
+function douNat(D){ var e = (S.exports || []).filter(function(x){ return x.id === D.id; })[0]; return (e && (e.nat || e.cl)) || D.dest || ""; }
+/* exports partis le même jour (NEOLYS d'abord) : une page commune, une colonne par export et le total */
+function douMemeJour(e){ var o = function(x){ return x.cl === "NEOLYS" ? 0 : x.cl === "ALLOGA" ? 1 : 2; }; return (S.exports || []).filter(function(x){ return x.d === e.d && (x.id === e.id || (x.cartons || []).some(function(c){ return (c.it || []).length; })); }).sort(function(x, y){ return o(x) - o(y) || x.n - y.n; }); }
+/* une fiche (D) ou une page commune ([D, D…]) */
+function ficheDouaneGrid(X){
+  var L = Array.isArray(X) ? X : [X], n = L.length, multi = n > 1, NC = multi ? 5 + n : 5, last = NC - 1, noms = L.map(function(D){ return "N°" + D.n + " " + douNat(D); }), prov = L.some(function(D){ return !D.fini; });
+  var g = {cols:multi ? [31, 5, Math.max(18, 42 - 8 * n), 9].concat(L.map(function(){ return 14; })).concat([13]) : [31, 5, 38, 10, 16], rows:[], merges:[], onePage:true, fixeOri:true, pied:"TEK-TREND · Fiche de consommation · export " + noms.join(" + ")};
+  var pieces = function(D){ return D.produits.reduce(function(s, p){ return s + p.q; }, 0); }, np = L.reduce(function(s, D){ return s + pieces(D); }, 0), lots = sortedUnique([].concat.apply([], L.map(function(D){ return D.lots; })));
+  var r = enteteDoc(g, "Fiche de consommation · " + (multi ? "Exports " + L.map(douNat).join(" + ") : "Export N°" + L[0].n + " · " + douNat(L[0])), "Date d'exportation : " + dmyL(L[0].d) + " · Client : PERCKO", NC);
+  var H = {b:1, bg:"0B2C4D", fg:"FFFFFF", al:"c", bd:"t", wrap:1}, C = {bd:"t", al:"l", wrap:1}, U = {bd:"t", al:"c"}, N = {bd:"t", al:"r"}, S1 = {b:1, bd:"t", al:"c", bg:"E8F0FB", wrap:1}, F1 = {b:1, bd:"t", bg:"BDD7EE", fg:"0B2C4D", al:"l"}, T1 = {b:1, bd:"t", bg:"EEF3F9", al:"l"}, T2 = {b:1, bd:"t", bg:"EEF3F9", al:"r"}, T3 = {b:1, bd:"t", bg:"EEF3F9", al:"c"};
+  gset(g, r, 0, "Commande(s) : " + lots.join(", "), {b:1}); gmerge(g, r, 0, r, last); r++;
+  gset(g, r, 0, "Quantité exportée : " + (multi ? L.map(function(D, i){ return noms[i] + " : " + fmt(pieces(D), 0); }).join(" · ") + " · total " : "") + fmt(np, 0) + " pièces" + (prov ? " · EXPORT NON VALIDÉ (provisoire)" : !multi && L[0].version ? " · fiche version " + L[0].version + " figée le " + dmyL(L[0].figeLe) : ""), {b:1, fg:prov ? "C00000" : "000000"}); gmerge(g, r, 0, r, last); r += 2;
+  gset(g, r, 0, "Référence", H); gset(g, r, 1, "Désignation", H); gmerge(g, r, 1, r, 2); gset(g, r, 3, "Unité", H);
+  if (multi) L.forEach(function(D, i){ gset(g, r, 4 + i, noms[i], H); }); gset(g, r, last, multi ? "Total" : "Quantité totale", H); r++;
+  var R = L.map(douResume), val = function(i, k, ref, un){ var f = R[i].filter(function(x){ return x.k === k; })[0], x = f && (ref ? f.lignes.filter(function(y){ return y.ref === ref; }) : f.tot.filter(function(y){ return y.un === un; }))[0]; return x ? x.q : 0; };
+  var poser = function(q, st){ if (multi) q.forEach(function(v, i){ gset(g, r, 4 + i, v || "", st); }); gset(g, r, last, r4(q.reduce(function(s, v){ return s + v; }, 0)), multi ? T2 : st); r++; };
+  DOU_FAM.forEach(function(f){
+    var vus = {}, un = []; R.forEach(function(Q){ Q.forEach(function(x){ if (x.k !== f[0]) return; x.lignes.forEach(function(y){ vus[y.ref] = vus[y.ref] || y; }); x.tot.forEach(function(y){ if (un.indexOf(y.un) < 0) un.push(y.un); }); }); }); var refs = Object.keys(vus).sort(ordreMat); if (!refs.length) return;
+    gset(g, r, 0, f[1], F1); gmerge(g, r, 0, r, last); r++;
+    refs.forEach(function(ref){ gset(g, r, 0, ref, C); gset(g, r, 1, vus[ref].des, C); gmerge(g, r, 1, r, 2); if (vus[ref].des.length > g.cols[1] + g.cols[2] - 2) g.rows[r].h = 28; gset(g, r, 3, vus[ref].un, U); poser(L.map(function(D, i){ return val(i, f[0], ref); }), N); });
+    un.forEach(function(u){ gset(g, r, 0, "Total " + f[1].toLowerCase(), T1); gmerge(g, r, 0, r, 2); gset(g, r, 3, u, T3); poser(L.map(function(D, i){ return val(i, f[0], "", u); }), T2); });
   });
-  if ((D.sansCoef || []).length){ gset(g, r, 0, "ATTENTION, matières non comptées (sans nomenclature) : " + D.sansCoef.join(", "), {b:1, sz:9, fg:"C00000", wrap:1}); gmerge(g, r, 0, r, 4); g.rows[r].h = 26; r++; }
-  r++; gset(g, r, 0, "Responsable TEK-TREND (nom, signature)", S1); gmerge(g, r, 0, r, 1); gset(g, r, 2, "Visa du douanier", S1); gset(g, r, 3, "Cachet et date", S1); gmerge(g, r, 3, r, 4); g.rows[r].h = 32; r++;
-  gset(g, r, 0, "", C); gmerge(g, r, 0, r, 1); gset(g, r, 2, "", C); gset(g, r, 3, "", C); gmerge(g, r, 3, r, 4); g.rows[r].h = 80;
+  var sc = sortedUnique([].concat.apply([], L.map(function(D){ return D.sansCoef || []; })));
+  if (sc.length){ gset(g, r, 0, "ATTENTION, matières non comptées (sans nomenclature) : " + sc.join(", "), {b:1, sz:9, fg:"C00000", wrap:1}); gmerge(g, r, 0, r, last); g.rows[r].h = 26; r++; }
+  r++; [["Responsable TEK-TREND (nom, signature)", 0, 1], ["Visa du douanier", 2, multi ? 3 : 2], ["Cachet et date", multi ? 4 : 3, last]].forEach(function(x){ gset(g, r, x[1], x[0], S1); gset(g, r + 1, x[1], "", C); if (x[2] > x[1]){ gmerge(g, r, x[1], r, x[2]); gmerge(g, r + 1, x[1], r + 1, x[2]); } });
+  g.rows[r].h = 32; g.rows[r + 1].h = 80;
   return g;
 }
 /* calcul complet, toutes matières, par produit et taille : contrôle interne, pas à signer */
@@ -344,23 +356,24 @@ function ficheDouaneDetailGrid(D){
 function s2FicheDouane(v){
   var E = exportsListe(), c = carteS2("Fiches de consommation par export (douane)", "doc");
   if (!E.length){ c.appendChild(videS2("Aucun export saisi dans Suivi des commandes › Exports.")); v.appendChild(c); return; }
-  var f = ui.s2DF || (ui.s2DF = {}), q = el("input", {type:"search", placeholder:"N° d'export ou commande", value:f.q || ""});
+  var f = ui.s2DF || (ui.s2DF = {}), q = el("input", {type:"search", placeholder:"N° d'export, NEOLYS, ALLOGA ou commande", value:f.q || ""});
   q.addEventListener("change", function(){ f.q = q.value; render(true); });
   var du = el("input", {type:"date", value:f.du || ""}), au = el("input", {type:"date", value:f.au || ""});
   du.addEventListener("change", function(){ f.du = du.value; render(true); }); au.addEventListener("change", function(){ f.au = au.value; render(true); });
   c.appendChild(el("div", {class:"s2-filtres"}, el("label", {class:"s2-rech"}, q), du, au));
   var t = normEnt(f.q || "");
-  var L = E.filter(function(e){ if (f.du && e.d < f.du) return false; if (f.au && e.d > f.au) return false; if (!t) return true; var D0 = ficheDouaneDonnees(e); return normEnt("n" + e.n + " " + e.n + " " + D0.lots.join(" ")).indexOf(t) >= 0; });
+  var L = E.filter(function(e){ if (f.du && e.d < f.du) return false; if (f.au && e.d > f.au) return false; if (!t) return true; var D0 = ficheDouaneDonnees(e); return normEnt("n" + e.n + " " + e.n + " " + (e.nat || e.cl || "") + " " + D0.lots.join(" ")).indexOf(t) >= 0; });
   var sel0 = ui.s2Exp && E.some(function(e){ return e.id === ui.s2Exp; }) ? ui.s2Exp : (L[0] || E[0]).id;
-  c.appendChild(tableS2([["N° export"], ["Date"], ["Commandes"], ["Pièces", "n"], ["État"], ["Éditions"], [""]], L.map(function(e){
+  c.appendChild(tableS2([["N° export"], ["Destination"], ["Date"], ["Commandes"], ["Pièces", "n"], ["État"], ["Éditions"], [""]], L.map(function(e){
     var D0 = ficheDouaneDonnees(e), np = D0.produits.reduce(function(s, p){ return s + p.q; }, 0), na = stkDocs().filter(function(d){ return d.type === "douane" && d.cle === e.id; }).length;
-    return el("tr", {class:e.id === sel0 ? "s2-sel" : ""}, tdS2("N°" + e.n, "b"), tdS2(dmy(e.d)), tdS2(D0.lots.join(", ")), tdS2(fmt(np, 0), "n"), tdS2(badgeS2(e.st === "fini" ? "Exporté" : "En cours", e.st === "fini" ? "ok" : "warn")), tdS2(na ? na + " archivée(s)" : "—"),
+    return el("tr", {class:e.id === sel0 ? "s2-sel" : ""}, tdS2("N°" + e.n, "b"), tdS2(e.nat || e.cl || "", "b"), tdS2(dmy(e.d)), tdS2(D0.lots.join(", ")), tdS2(fmt(np, 0), "n"), tdS2(badgeS2(e.st === "fini" ? "Exporté" : "En cours", e.st === "fini" ? "ok" : "warn")), tdS2(na ? na + " archivée(s)" : "—"),
       tdS2(el("button", {class:"btn small sec", text:"Ouvrir", onclick:function(){ ui.s2Exp = e.id; render(true); }})));
   })));
   v.appendChild(c);
   var ex = E.filter(function(e){ return e.id === sel0; })[0], D = ficheDouaneDonnees(ex);
-  var d = carteS2("Export N°" + ex.n + " du " + dmy(ex.d) + " · " + D.lots.join(", "), "doc", boutonsDoc("Fiche_douane_export_" + ex.n, "Fiche douane", function(){ return ficheDouaneGrid(D); }, function(k){ archiverDoc("douane", ex.id, k, D); }));
-  var vs = douVersions(ex.id);
+  var d = carteS2("Export N°" + ex.n + " · " + douNat(D) + " · " + dmy(ex.d) + " · " + D.lots.join(", "), "doc", boutonsDoc("Fiche_douane_export_" + ex.n + "_" + normEnt(douNat(D)).toUpperCase().replace(/ /g, "_"), "Fiche douane", function(){ return ficheDouaneGrid(D); }, function(k){ archiverDoc("douane", ex.id, k, D); }));
+  var vs = douVersions(ex.id), mj = douMemeJour(ex);
+  if (mj.length > 1) d.appendChild(el("div", {class:"msg cmd-msg"}, el("span", {text:"Même jour : " + mj.map(function(x){ return "N°" + x.n + " " + (x.nat || x.cl); }).join(" + ") + ". Une page commune, une colonne par export."}), boutonsDoc("Fiche_douane_exports_" + mj.map(function(x){ return x.n; }).join("_"), "Fiche douane", function(){ return ficheDouaneGrid(mj.map(ficheDouaneDonnees)); })));
   if (D.fini && vs.length) d.appendChild(el("p", {class:"s2-info", text:"Version " + D.version + " figée le " + dmy(D.figeLe) + " : les coefficients peuvent changer ensuite, cette fiche ne change plus."}));
   if (D.fini && !vs.length) d.appendChild(el("p", {class:"msg err", text:"Fiche pas encore figée : elle suit encore les coefficients de la commande. Figez-la pour qu'elle ne change plus."}));
   if (D.fini && !lectureSeule()) d.appendChild(el("div", {class:"actions"}, vs.length ? el("button", {class:"btn small sec", text:"Créer une version corrigée…", onclick:function(){

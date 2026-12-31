@@ -126,6 +126,9 @@ const CAP = process.env.CAPTURES || '';
     out.push(['douane : une seule page même avec toutes les matières', pages(G9) === 1 && refs9.length > 25]);
     out.push(['douane : tissus, colles et packs seulement, avec totaux, sans détail', refs9.every(r => S.mat[r][1] === 'Tissu' || /^(TIS|ADH|PAC-PACK)-/.test(r)) && refs9.indexOf('PAC-SAC-LAVAGE') < 0 && ['Total tissus', 'Total colles et adhésifs', 'Total packs'].every(x => v9.some(l => l[0] === x)) && !v9.some(l => l.indexOf('Taille') >= 0 || l.indexOf('Coefficient') >= 0)]);
     { const z = douResume(F2).find(x => x.k === 'pack'); out.push(['douane : total des packs = somme des packs', z.tot[0].q === z.lignes.reduce((a, x) => a + x.q, 0) && z.tot[0].q === 110]); }
+    { const nat0 = S.exports.map(e => [e.d, e.cl]); S.exports[1].d = S.exports[0].d; S.exports[1].cl = 'ALLOGA'; const J = douMemeJour(S.exports[1]).map(ficheDouaneDonnees), gj = ficheDouaneGrid(J), w = gj.rows.map(r => ((r && r.cells) || []).map(x => x && x.v)), lp = w.find(l => l[0] === 'Total packs'), t1 = ficheDouaneGrid(J[1]).rows[0].cells[2].v;
+      out.push(['douane : une fiche par export, destination en titre ; page commune NEOLYS + ALLOGA avec total', /ALLOGA/.test(t1) && !/NEOLYS/.test(t1) && pages(gj) === 1 && w.some(l => l[4] === 'N°12 NEOLYS' && l[5] === 'N°13 ALLOGA' && l[6] === 'Total') && lp[4] === 50 && lp[5] === 110 && lp[6] === 160]);
+      S.exports.forEach((e, i) => { e.d = nat0[i][0]; e.cl = nat0[i][1]; }); }
     archiverDoc('douane', 'X2', 'pdf', F2); out.push(['archive des éditions par export', stkDocs().some(d => d.type === 'douane' && d.cle === 'X2' && d.D.tot['PAC-PACK-GILET-NOIR'] === 60)]);
     // Sorties de la Gestion de stock : commande choisie, conso unitaire affichée
     window.parent.STOCK_ALLER = null; ui.stk = null; stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'GADH'; render();
