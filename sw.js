@@ -1,6 +1,6 @@
 // GTM Groupe — Service Worker
 // Version : change à chaque publication (outil : node outils/version-fichiers.js --version).
-const CACHE_NAME = 'groupe-v459';
+const CACHE_NAME = 'groupe-v460';
 
 // Fichiers de l'application et leur empreinte (contenu), tenues à jour par outils/version-fichiers.js
 // (un test vérifie qu'elles correspondent aux fichiers). Tous mis en cache à l'installation, pour que
@@ -38,8 +38,8 @@ const FICHIERS = {
   './suivi-exports.js': '9f4616e6dc92',
   './suivi-pilotage.js': '106c3735d42a',
   './stock-tek.js': 'fa0686980a96',
-  './stock-tek.css': '041114a07250',
-  './stock-docs.js': '390fde562ae6',
+  './stock-tek.css': '879ae36c71ea',
+  './stock-docs.js': '3305fc05ad2f',
   './logo-tek.jpg': '2e940329f287',
   './ordre-modeles.js': '55ec6e55c7cf',
   './suivi-fusion.js': '9e397a254eb2',

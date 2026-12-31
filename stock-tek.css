@@ -267,3 +267,4 @@ html.vue-stock .tbx,html.vue-stock .tbx td,html.vue-stock .tbx td *{text-transfo
 .tbx-cmd tbody tr:not(.tbx-pr):not(.tbx-sec):not(.tbx-sub) td:first-child{white-space:normal;min-width:120px;max-width:170px}
 /* consommation par modèle (stock-conso.js) */
 .conso-s{display:block;color:var(--mut)}.conso-m{border-bottom:1px solid var(--line);padding:8px 0}.conso-m>summary{cursor:pointer}.conso-c{padding:6px 0 0 12px}
+.dou-carte td:first-child{white-space:normal}.dou-carte table{min-width:0;width:100%}
