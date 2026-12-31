@@ -121,6 +121,11 @@ const CAP = process.env.CAPTURES || '';
     out.push(['douane : exports partiels séparés (P1 : 50 puis 40, jamais 90 deux fois)', F1.produits[0].q === 50 && F2.produits.filter(p => p.lib === 'PHARMA_HOMME COL V NOIR' && p.size === 'M')[0].q === 40 && !F2.fini]);
     let okD = true; try { pdfBuild([ficheDouaneGrid(F2)]); xlsxBuild([{name:'Douane', grid:ficheDouaneGrid(F2)}]); } catch (e) { okD = e.message; }
     out.push(['douane : PDF (zones signature, visa, cachet) ' + (okD === true ? '' : okD), okD === true && JSON.stringify(ficheDouaneGrid(F2).rows.map(r => r && r.cells && r.cells.map(c => c && c.v))).indexOf('Visa du douanier') >= 0]);
+    // une page, totaux des tissus, colles et packs seulement (31/12/2026)
+    const D9 = JSON.parse(JSON.stringify(F2)); Object.keys(S.mat).filter(r => douFamille(r, artNom(r)) || r === 'PAC-SAC-LAVAGE' || r === 'FIL-EPIC120-9700').forEach(r => { D9.tot[r] = 10; }); const pages = z => (String.fromCharCode(...pdfBuild([z]).slice(0, 4)) && Array.from(pdfBuild([z])).map(x => String.fromCharCode(x)).join('').match(/\/Type\s*\/Page\b/g) || []).length, G9 = ficheDouaneGrid(D9), v9 = G9.rows.map(r => ((r && r.cells) || []).map(x => x && x.v)), refs9 = v9.map(x => x[0]).filter(x => S.mat[x]);
+    out.push(['douane : une seule page même avec toutes les matières', pages(G9) === 1 && refs9.length > 25]);
+    out.push(['douane : tissus, colles et packs seulement, avec totaux, sans détail', refs9.every(r => S.mat[r][1] === 'Tissu' || /^(TIS|ADH|PAC-PACK)-/.test(r)) && refs9.indexOf('PAC-SAC-LAVAGE') < 0 && ['Total tissus', 'Total colles et adhésifs', 'Total packs'].every(x => v9.some(l => l[0] === x)) && !v9.some(l => l.indexOf('Taille') >= 0 || l.indexOf('Coefficient') >= 0)]);
+    { const z = douResume(F2).find(x => x.k === 'pack'); out.push(['douane : total des packs = somme des packs', z.tot[0].q === z.lignes.reduce((a, x) => a + x.q, 0) && z.tot[0].q === 110]); }
     archiverDoc('douane', 'X2', 'pdf', F2); out.push(['archive des éditions par export', stkDocs().some(d => d.type === 'douane' && d.cle === 'X2' && d.D.tot['PAC-PACK-GILET-NOIR'] === 60)]);
     // Sorties de la Gestion de stock : commande choisie, conso unitaire affichée
     window.parent.STOCK_ALLER = null; ui.stk = null; stockAller('sor'); ui.stLot = 'PK202612-1'; ui.stDest = 'GADH'; render();
