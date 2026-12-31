@@ -20,10 +20,11 @@ function logoTekJpg(){
   catch (e) { return Promise.resolve(null); }
 }
 /* en-tête TEK-TREND des documents (logo à gauche, titre, sous-titre) ; renvoie la ligne suivante */
-function enteteDoc(g, titre, sous, nc){
+function enteteDoc(g, titre, sous, nc, c0, sz){
+  c0 = c0 || 2;
   gset(g, 0, 0, "", {}); g.rows[0].h = 46;
-  gset(g, 0, 2, titre, {b:1, sz:15, fg:"0B2C4D"}); gmerge(g, 0, 2, 0, nc - 1);
-  gset(g, 1, 2, sous, {sz:10, fg:"333333"}); gmerge(g, 1, 2, 1, nc - 1);
+  gset(g, 0, c0, titre, {b:1, sz:sz || 15, fg:"0B2C4D"}); gmerge(g, 0, c0, 0, nc - 1);
+  gset(g, 1, c0, sous, {sz:10, fg:"333333"}); gmerge(g, 1, c0, 1, nc - 1);
   gset(g, 2, 0, "TEK-TREND · Technical wear · Gestion de stock GTM · édité le " + dmyL(today()) + " par " + (utilisateur() || "—"), {sz:8, fg:"666666"}); gmerge(g, 2, 0, 2, nc - 1);
   g.anchors = [{row:0, col:0, colOff:20000, rowOff:20000, cx:Math.round(520000 * 640 / 417), cy:520000}];
   return 4;
@@ -314,12 +315,12 @@ function ficheDouaneGrid(X){
   var L = Array.isArray(X) ? X : [X], n = L.length, multi = n > 1, NC = multi ? 5 + n : 5, last = NC - 1, noms = L.map(function(D){ return "N°" + D.n + " " + douNat(D); }), prov = L.some(function(D){ return !D.fini; });
   var g = {cols:multi ? [31, 5, Math.max(18, 42 - 8 * n), 9].concat(L.map(function(){ return 14; })).concat([13]) : [31, 5, 38, 10, 16], rows:[], merges:[], onePage:true, fixeOri:true, pied:"TEK-TREND · Fiche de consommation · export " + noms.join(" + ")};
   var pieces = function(D){ return D.produits.reduce(function(s, p){ return s + p.q; }, 0); }, np = L.reduce(function(s, D){ return s + pieces(D); }, 0), lots = sortedUnique([].concat.apply([], L.map(function(D){ return D.lots; })));
-  var r = enteteDoc(g, "Fiche de consommation · " + (multi ? "Exports " + L.map(douNat).join(" + ") : "Export N°" + L[0].n + " · " + douNat(L[0])), "Date d'exportation : " + dmyL(L[0].d) + " · Client : PERCKO", NC);
+  var r = enteteDoc(g, "Fiche de consommation · " + (multi ? "Exports " + L.map(douNat).join(" + ") : "Export N°" + L[0].n + " · " + douNat(L[0])), "Date d'exportation : " + dmyL(L[0].d) + " · Client : PERCKO", NC, 1, 13);
   var H = {b:1, bg:"0B2C4D", fg:"FFFFFF", al:"c", bd:"t", wrap:1}, C = {bd:"t", al:"l", wrap:1}, U = {bd:"t", al:"c"}, N = {bd:"t", al:"r"}, S1 = {b:1, bd:"t", al:"c", bg:"E8F0FB", wrap:1}, F1 = {b:1, bd:"t", bg:"BDD7EE", fg:"0B2C4D", al:"l"}, T1 = {b:1, bd:"t", bg:"EEF3F9", al:"l"}, T2 = {b:1, bd:"t", bg:"EEF3F9", al:"r"}, T3 = {b:1, bd:"t", bg:"EEF3F9", al:"c"};
   gset(g, r, 0, "Commande(s) : " + lots.join(", "), {b:1}); gmerge(g, r, 0, r, last); r++;
   gset(g, r, 0, "Quantité exportée : " + (multi ? L.map(function(D, i){ return noms[i] + " : " + fmt(pieces(D), 0); }).join(" · ") + " · total " : "") + fmt(np, 0) + " pièces" + (prov ? " · EXPORT NON VALIDÉ (provisoire)" : !multi && L[0].version ? " · fiche version " + L[0].version + " figée le " + dmyL(L[0].figeLe) : ""), {b:1, fg:prov ? "C00000" : "000000"}); gmerge(g, r, 0, r, last); r += 2;
   gset(g, r, 0, "Référence", H); gset(g, r, 1, "Désignation", H); gmerge(g, r, 1, r, 2); gset(g, r, 3, "Unité", H);
-  if (multi) L.forEach(function(D, i){ gset(g, r, 4 + i, noms[i], H); }); gset(g, r, last, multi ? "Total" : "Quantité totale", H); r++;
+  if (multi) L.forEach(function(D, i){ gset(g, r, 4 + i, noms[i], H); }); gset(g, r, last, multi ? "Total" : "Quantité totale", H); if (multi) g.rows[r].h = 30; r++;
   var R = L.map(douResume), val = function(i, k, ref, un){ var f = R[i].filter(function(x){ return x.k === k; })[0], x = f && (ref ? f.lignes.filter(function(y){ return y.ref === ref; }) : f.tot.filter(function(y){ return y.un === un; }))[0]; return x ? x.q : 0; };
   var poser = function(q, st){ if (multi) q.forEach(function(v, i){ gset(g, r, 4 + i, v || "", st); }); gset(g, r, last, r4(q.reduce(function(s, v){ return s + v; }, 0)), multi ? T2 : st); r++; };
   DOU_FAM.forEach(function(f){
